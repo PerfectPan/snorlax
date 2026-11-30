@@ -11,14 +11,15 @@ import { rebuildStartHour, REBUILD_MAX_DAYS } from "../src/commands/rebuild/flow
 import { ledgerPath, readLedgerStatus } from "../src/modules/ledger/ledger.ts";
 import { readSnapshotFile } from "../src/modules/snapshot-file/snapshot-file.ts";
 import type { Logger } from "../src/modules/log/log.ts";
-import { quietMtime, writeClaudeSession } from "./fixtures/agents.ts";
+import { quietMtime, writeClaudeSession, writeCodexRollout } from "./fixtures/agents.ts";
 import { readLedger, runRebuild, runRefresh } from "./fixtures/flows.ts";
 import { createRefreshSetup, type RefreshSetup } from "./fixtures/platform.ts";
 
 /**
- * `snorlax rebuild --days n`: the last n days of local buckets are zeroed and rescanned in one
- * transaction with the scan's own writes, so a killed rebuild changes nothing; usage older than the window
- * and deleted-log usage behave per Spec R4 (zeroed rows stay as zeros to replace later uploads).
+ * `snorlax rebuild --days n [--prune]`: rescans the last n days inside one transaction so a killed rebuild
+ * changes nothing. By default only rescanned `(agent, hour)` pairs are replaced — preserving previously
+ * recorded buckets whose source logs were deleted while clearing stale model rows inside rescanned hours.
+ * `--prune` zeroes every bucket in the window, leaving zero rows marked dirty to replace synced totals.
  */
 
 const NOW = Date.UTC(2026, 9, 22, 12, 0, 0);
@@ -107,14 +108,21 @@ describe("rebuild", () => {
     expect(await totalsOf()).toEqual(before);
   });
 
-  it("zeroes a deleted log's recent usage and keeps the older usage, leaving zero rows behind", async () => {
+  it("preserves a deleted log's usage by default and zeroes it when --prune is passed", async () => {
     const before = await rows();
+    const beforeTotals = await totalsOf();
     const oldRow = before.find((row) => row.requests > 0 && row.hour < rebuildStartHour(NOW, 3));
     expect(oldRow).toBeDefined();
 
     await rm(join(setup.home, ".claude", "projects", "-Users-tester-fixture", "recent-1.jsonl"));
 
+    // Default rebuild preserves hours whose source logs were deleted.
     await rebuild(3);
+    expect(await rows()).toEqual(before);
+    expect(await totalsOf()).toEqual(beforeTotals);
+
+    // Explicit --prune zeroes the deleted log's recent rows and marks them dirty while keeping older rows.
+    await rebuild(3, { prune: true });
     const after = await rows();
     // The old session's row is untouched, dirty included (it never uploaded in this milestone).
     expect(after.find((row) => row.hour === oldRow?.hour)).toEqual(oldRow);
@@ -204,6 +212,118 @@ describe("rebuild", () => {
     await rebuild(30);
     await rebuild(30);
     expect(await totalsOf()).toEqual(before);
+  });
+
+  it("clears stale model rows in rescanned hours while preserving other agents and split-file sessions", async () => {
+    const isolated = await createRefreshSetup({ now: NOW });
+    const deps = { platform: isolated.platform, dataDir: isolated.dataDir, log: SILENT_LOG, timeZone: TIME_ZONE };
+    const readRows = () => readLedger(isolated.platform, isolated.dataDir, (ledger) => ledger.readBuckets());
+    try {
+      const hourA = hourOf(1, 0);
+      const hourB = hourOf(0, -120);
+      const claudeMain = await writeClaudeSession(isolated.home, {
+        sessionId: "split-session",
+        mtimeMs: MTIME,
+        requests: [
+          {
+            requestId: "split-r1",
+            model: "claude-opus-5-5",
+            timestampMs: hourA * 1000,
+            usage: { inputTokens: 1000, outputTokens: 50 }
+          }
+        ]
+      });
+      await writeCodexRollout(isolated.home, {
+        sessionId: "codex-same-hour",
+        model: "gpt-6.1-sol",
+        mtimeMs: MTIME,
+        requests: [
+          {
+            responseId: "codex-r1",
+            timestampMs: hourA * 1000,
+            usage: { inputTokens: 800, outputTokens: 40 }
+          }
+        ]
+      });
+      // First refresh counts `split-session` as starting at hourA (recording first_hour = hourA).
+      await runRefresh(deps);
+
+      // A later subagent transcript in the same session arrives at hourB; its refresh must not add a second start.
+      await writeClaudeSession(isolated.home, {
+        sessionId: "split-session",
+        subagent: "sub-1",
+        mtimeMs: MTIME,
+        requests: [
+          {
+            requestId: "split-r2",
+            model: "claude-haiku-4-5",
+            timestampMs: hourB * 1000,
+            usage: { inputTokens: 500, outputTokens: 25 }
+          }
+        ]
+      });
+      await runRefresh(deps);
+      const before = await readRows();
+      expect(before.find((row) => row.hour === hourA && row.agent === "claude-code")?.sessionsStarted).toBe(1);
+      expect(before.find((row) => row.hour === hourB && row.agent === "claude-code")?.sessionsStarted).toBe(0);
+
+      // Plant a stale empty-model row in the same (agent, hour) as the surviving subagent log, mimicking a
+      // model-attribution fix where requests moved from "" to "claude-haiku-4-5".
+      const db = new DatabaseSync(ledgerPath(isolated.dataDir));
+      try {
+        db.prepare(
+          `INSERT INTO buckets (
+             hour, agent, model, input_tokens, cache_read_tokens, cache_write_tokens,
+             output_tokens, reasoning_tokens, requests, sessions_started, cost_usd, unpriced_requests, dirty
+           ) VALUES (?, 'claude-code', '', 500, 0, 0, 25, 0, 1, 0, 0, 1, 0)`
+        ).run(hourB);
+      } finally {
+        db.close();
+      }
+
+      // Delete the parent Claude log at hourA while keeping codex at hourA and the Claude subagent at hourB.
+      await rm(claudeMain);
+
+      await runRebuild(deps, 3);
+      await runRebuild(deps, 3);
+
+      const after = await readRows();
+      // Claude's deleted hourA bucket stays preserved intact (sessionsStarted = 1).
+      expect(after.find((row) => row.hour === hourA && row.agent === "claude-code")).toMatchObject({
+        model: "claude-opus-5-5",
+        inputTokens: 1000,
+        outputTokens: 50,
+        requests: 1,
+        sessionsStarted: 1
+      });
+      // Codex at hourA was rescanned independently without disturbing Claude at hourA.
+      expect(after.find((row) => row.hour === hourA && row.agent === "codex")).toMatchObject({
+        model: "gpt-6.1-sol",
+        inputTokens: 800,
+        outputTokens: 40,
+        requests: 1,
+        sessionsStarted: 1
+      });
+      // Stale empty-model row at Claude's rescanned hourB was zeroed and marked dirty (no double counting).
+      expect(after.find((row) => row.hour === hourB && row.agent === "claude-code" && row.model === "")).toMatchObject({
+        inputTokens: 0,
+        outputTokens: 0,
+        requests: 0,
+        sessionsStarted: 0,
+        dirty: true
+      });
+      // Surviving subagent at hourB did NOT double-count split-session's session start (preserved at hourA).
+      expect(
+        after.find((row) => row.hour === hourB && row.agent === "claude-code" && row.model === "claude-haiku-4-5")
+      ).toMatchObject({
+        inputTokens: 500,
+        outputTokens: 25,
+        requests: 1,
+        sessionsStarted: 0
+      });
+    } finally {
+      await isolated.remove();
+    }
   });
 });
 
@@ -340,7 +460,7 @@ describe("pricing_version", () => {
 });
 
 describe("180-day rebuild boundary", () => {
-  it("replays retained history exactly once, preserves older rows, and zeroes deleted sources", async () => {
+  it("replays retained history once, preserves older and deleted rows by default, and zeroes deleted rows with --prune", async () => {
     const history = await createRefreshSetup({ now: NOW });
     const deps = { platform: history.platform, dataDir: history.dataDir, log: SILENT_LOG, timeZone: TIME_ZONE };
     try {
@@ -369,16 +489,26 @@ describe("180-day rebuild boundary", () => {
       const outside = before.find((row) => row.hour < rebuildStartHour(NOW, 180));
       expect(outside).toBeDefined();
       expect(rebuilt.find((row) => row.hour === outside?.hour)).toEqual(outside);
+
       await rm(join(history.home, ".claude", "projects", "-Users-tester-fixture", "history-179.jsonl"));
       await runRebuild(deps, 180);
-      const afterDelete = await read();
-      expect(afterDelete.find((row) => row.hour === hourOf(179, 0))).toMatchObject({
+      const afterSafeRebuild = await read();
+      expect(afterSafeRebuild.find((row) => row.hour === hourOf(179, 0))).toMatchObject({
+        requests: 1,
+        inputTokens: 100,
+        outputTokens: 10
+      });
+      expect(afterSafeRebuild.find((row) => row.hour === outside?.hour)).toEqual(outside);
+
+      await runRebuild(deps, 180, { prune: true });
+      const afterPrune = await read();
+      expect(afterPrune.find((row) => row.hour === hourOf(179, 0))).toMatchObject({
         requests: 0,
         inputTokens: 0,
         outputTokens: 0,
         dirty: true
       });
-      expect(afterDelete.find((row) => row.hour === outside?.hour)).toEqual(outside);
+      expect(afterPrune.find((row) => row.hour === outside?.hour)).toEqual(outside);
     } finally {
       await history.remove();
     }

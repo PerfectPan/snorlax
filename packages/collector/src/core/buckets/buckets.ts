@@ -41,14 +41,27 @@ export interface RemoteDeviceRow {
 /** Sessions already counted in `sessions_seen`, by agent id then session id. */
 export type SeenSessions = Map<string, Set<string>>;
 
+/** One `sessions_seen` row: when an agent session was first counted. */
+export interface SessionSeenRow {
+  readonly agent: string;
+  readonly sessionId: string;
+  readonly firstHour: number;
+}
+
+/** One `(agent, hour)` pair: the granularity at which a safe rebuild replaces rescanned buckets. */
+export interface AgentHourKey {
+  readonly agent: string;
+  readonly hour: number;
+}
+
 /** A bucket delta being accumulated: the same fields, mutable while the scan runs. */
 type MutableBucket = { -readonly [Field in keyof BucketDelta]: BucketDelta[Field] };
 
 export interface Accumulator {
   /** Bucket deltas of this run, keyed by `${hour}|${agent}|${model}`. */
   readonly buckets: Map<string, MutableBucket>;
-  /** Sessions first seen in this run, to insert into `sessions_seen`. */
-  readonly newSessions: { agent: string; sessionId: string; firstHour: number }[];
+  /** Sessions first seen in this run, with the model bucket that received their `sessionsStarted` increment. */
+  readonly newSessions: { agent: string; sessionId: string; firstHour: number; model: string }[];
 }
 
 export const createAccumulator = (): Accumulator => ({ buckets: new Map(), newSessions: [] });
@@ -136,8 +149,9 @@ export function accumulateRecord(record: UsageRecord, pricing: Pricing, into: Ac
     const sessions = seen.get(record.agent) ?? new Set<string>();
     seen.set(record.agent, sessions);
     sessions.add(record.sessionId);
-    into.newSessions.push({ agent: record.agent, sessionId: record.sessionId, firstHour: hour });
-    bucketOf(parts[0]?.model).sessionsStarted += 1;
+    const model = parts[0]?.model ?? "";
+    into.newSessions.push({ agent: record.agent, sessionId: record.sessionId, firstHour: hour, model });
+    bucketOf(model).sessionsStarted += 1;
   }
 
   for (const [index, part] of parts.entries()) {
@@ -155,4 +169,65 @@ export function accumulateRecord(record: UsageRecord, pricing: Pricing, into: Ac
       bucket.unpricedRequests += counted;
     }
   }
+}
+
+/** Distinct `(agent, hour)` pairs present in `buckets` at or after `startHour`. */
+export function scannedAgentHours(buckets: Iterable<BucketDelta>, startHour: number): AgentHourKey[] {
+  const seen = new Map<string, Set<number>>();
+  const result: AgentHourKey[] = [];
+  for (const bucket of buckets) {
+    if (bucket.hour < startHour) {
+      continue;
+    }
+    let hours = seen.get(bucket.agent);
+    if (hours === undefined) {
+      hours = new Set<number>();
+      seen.set(bucket.agent, hours);
+    }
+    if (!hours.has(bucket.hour)) {
+      hours.add(bucket.hour);
+      result.push({ agent: bucket.agent, hour: bucket.hour });
+    }
+  }
+  return result;
+}
+
+/**
+ * Reconciles `sessionsStarted` and `newSessions` for a safe (non-pruning) rebuild. When a session was
+ * previously counted at an hour inside the rebuild window whose `(agent, hour)` was NOT rescanned (e.g.,
+ * its parent log was deleted while a continuation file at a later hour survived), its preserved bucket still
+ * carries `sessions_started = 1`, so we undo the duplicate count in the accumulator and leave its existing
+ * `sessions_seen` row intact.
+ */
+export function reconcilePreservedSessions(
+  into: Accumulator,
+  existingInWindow: readonly SessionSeenRow[],
+  replacedAgentHours: readonly AgentHourKey[]
+): SessionSeenRow[] {
+  const replaced = new Map<string, Set<number>>();
+  for (const entry of replacedAgentHours) {
+    const hours = replaced.get(entry.agent) ?? new Set<number>();
+    hours.add(entry.hour);
+    replaced.set(entry.agent, hours);
+  }
+  const preserved = new Map<string, Set<string>>();
+  for (const session of existingInWindow) {
+    if (replaced.get(session.agent)?.has(session.firstHour) !== true) {
+      const ids = preserved.get(session.agent) ?? new Set<string>();
+      ids.add(session.sessionId);
+      preserved.set(session.agent, ids);
+    }
+  }
+  const sessionsToAdd: SessionSeenRow[] = [];
+  for (const session of into.newSessions) {
+    if (preserved.get(session.agent)?.has(session.sessionId) === true) {
+      const bucket = into.buckets.get(`${session.firstHour}|${session.agent}|${session.model}`);
+      if (bucket !== undefined && bucket.sessionsStarted > 0) {
+        bucket.sessionsStarted -= 1;
+      }
+      continue;
+    }
+    sessionsToAdd.push({ agent: session.agent, sessionId: session.sessionId, firstHour: session.firstHour });
+  }
+  return sessionsToAdd;
 }
