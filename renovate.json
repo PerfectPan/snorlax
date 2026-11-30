@@ -2,9 +2,8 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   // Mirrors the retired .github/dependabot.yml: weekly schedule, grouped minor/patch and major
   // updates. minimumReleaseAge must not be shorter than minimumReleaseAge in pnpm-workspace.yaml
-  // (pnpm rejects versions published less than a day ago). Renovate extracts the vite catalog alias
-  // natively; the toolchain group keeps the alias, vite-plus and the bundled vitest on one release
-  // train — Dependabot proposed the alias separately and needed a manual bump on the branch.
+  // (pnpm rejects versions published less than a day ago). Standalone updates for vitest and
+  // @voidzero-dev/vite-plus-core are disabled because they must match vite-plus's exact dependencies.
   "extends": ["config:recommended"],
   "enabledManagers": ["npm", "github-actions"],
   "automerge": false,
@@ -43,15 +42,19 @@
       "groupName": "npm major"
     },
     {
-      // vite-plus and its vitest monorepo companions ship as one release unit; the preset covers
-      // both monorepos.
-      "extends": ["packages:vitePlus"],
-      "groupName": "vite-plus toolchain"
+      // Track vite-plus itself; align catalog.vite (`@voidzero-dev/vite-plus-core`) and any pinned
+      // vitest entries with `npm view vite-plus@<version> dependencies` when upgrading.
+      "matchPackageNames": ["vite-plus"],
+      "groupName": "vite-plus toolchain",
+      "prBodyNotes": [
+        "Align the `vite` catalog alias (`@voidzero-dev/vite-plus-core`) with `npm view vite-plus@<version> dependencies` before merging."
+      ]
     },
     {
-      // The catalog vite alias resolves to the vite-plus core package; group it with the toolchain.
-      "matchPackageNames": ["@voidzero-dev/vite-plus-core"],
-      "groupName": "vite-plus toolchain"
+      // vitest and @voidzero-dev/vite-plus-core ship in lockstep with vite-plus; standalone updates
+      // drift from vite-plus's bundled versions and break strict peer checks or duplicate core.
+      "matchPackageNames": ["vitest", "@vitest/**", "@voidzero-dev/vite-plus-core"],
+      "enabled": false
     },
     {
       "matchDepTypes": ["packageManager"],
