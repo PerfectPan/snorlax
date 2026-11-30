@@ -34,7 +34,7 @@
     "@changesets/changelog-github": "1.0.1",
     "@changesets/cli": "3.0.3",
     "@perfectpan/lint-config": "catalog:",
-    "jscpd": "5.4.2",
-    "knip": "6.45.1"
+    "jscpd": "5.4.3",
+    "knip": "6.48.0"
   }
 }
