@@ -127,10 +127,50 @@ public enum UsageSummaryBuilder {
         }
     }
 
+    /// Trailing reasoning-effort suffixes (`-minimal`, `-low`, `-medium`, `-high`, `-xhigh`,
+    /// or `-tiered-<effort>`) folded in the popover's Models list without altering the snapshot.
+    private static let effortSuffixes = [
+        "-tiered-minimal", "-tiered-low", "-tiered-medium", "-tiered-high", "-tiered-xhigh",
+        "-minimal", "-low", "-medium", "-high", "-xhigh"
+    ]
+
+    public static func displayModelName(_ raw: String) -> String {
+        let lower = raw.lowercased()
+        for suffix in effortSuffixes where lower.hasSuffix(suffix) {
+            let base = String(lower.dropLast(suffix.count))
+            return base.isEmpty ? lower : base
+        }
+        return lower
+    }
+
     private static func modelRows(_ entries: [ByModel]) -> [RankedUsage] {
-        entries.compactMap { entry in
-            guard entry.today.tokens > 0 else { return nil }
-            return rankedRow(id: entry.model, name: entry.model, total: entry.today, isThisDevice: false)
+        struct Totals {
+            var tokens = 0
+            var costUsd = 0.0
+            var requests = 0
+            var unpricedRequests = 0
+        }
+        var grouped: [String: Totals] = [:]
+        for entry in entries where entry.today.tokens > 0 {
+            let name = displayModelName(entry.model)
+            var totals = grouped[name, default: Totals()]
+            totals.tokens += entry.today.tokens
+            totals.costUsd += entry.today.costUsd
+            totals.requests += entry.today.requests
+            totals.unpricedRequests += entry.today.unpricedRequests
+            grouped[name] = totals
+        }
+        return grouped.map { name, totals in
+            RankedUsage(
+                id: name,
+                name: name,
+                tokensText: UsageFormat.shortTokens(totals.tokens),
+                costText: UsageFormat.cost(totals.costUsd),
+                requests: totals.requests,
+                unpricedRequests: totals.unpricedRequests,
+                tokens: totals.tokens,
+                isThisDevice: false
+            )
         }
     }
 

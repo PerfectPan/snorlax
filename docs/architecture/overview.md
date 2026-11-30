@@ -84,9 +84,7 @@ Custom model overrides are tracked separately in [#23](https://github.com/Perfec
 ## Snapshot and compatibility
 
 The snapshot combines local and remote buckets into today, 7-day and 30-day totals, per-agent/model/device rows,
-a 180-local-day daily series and today's hourly series. `byModel` folds casing differences and trailing reasoning-effort
-suffixes (`-minimal`, `-low`, `-medium`, `-high`, `-xhigh`, `-tiered-<effort>`) into one lowercase base model row while
-stored local and remote buckets keep their original model strings. Dates follow the viewing device's time zone. A UTC-hour bucket belongs
+a 180-local-day daily series and today's hourly series. Dates follow the viewing device's time zone. A UTC-hour bucket belongs
 to the local day/hour containing its start; non-whole-hour-offset zones therefore use an approximation.
 
 Write a temporary snapshot and rename it, preserving the last good snapshot on failure. The app watches the data
