@@ -14,9 +14,9 @@ catalog:
   # nothing in this repository imports it (see knip.ts).
   effect: 4.1.1
   # The bundled vitest peers on a real `vite` range, while vite-plus provides `vite` as this core alias;
-  # pnpm can only satisfy that peer through the override below. Keep the version in lockstep with the
-  # `vite-plus` entry (same release train; Dependabot does not see the mapping).
-  vite: npm:@voidzero-dev/vite-plus-core@1.6.0
+  # pnpm can only satisfy that peer through the override below. Keep the version aligned with
+  # `npm view vite-plus@<version> dependencies` (from vite-plus 1.7.0, vite-plus-core uses Vite 8.x numbering).
+  vite: npm:@voidzero-dev/vite-plus-core@8.3.8000
   '@date-fns/tz': 1.5.0
   '@hono/node-server': 2.1.6
   '@hono/standard-validator': 0.4.1
