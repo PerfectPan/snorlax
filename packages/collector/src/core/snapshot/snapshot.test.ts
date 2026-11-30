@@ -157,50 +157,6 @@ describe("windows", () => {
     expect(snapshot.byAgent.map((entry) => entry.agent)).toEqual(["claude-code"]);
     expect(snapshot.byModel.map((entry) => entry.model)).toEqual(["claude-opus-5-5"]);
   });
-
-  it("folds reasoning-effort suffixes and casing in byModel across local and remote buckets", () => {
-    const remoteBase = bucket("2026-10-22T03:00:00Z", {
-      agent: "agy",
-      model: "Gemini-4-Neon-High",
-      inputTokens: 2000,
-      outputTokens: 200,
-      requests: 2,
-      costUsd: 0.5
-    });
-    const snapshot = build({
-      now,
-      timeZone: "Asia/Shanghai",
-      buckets: [
-        bucket("2026-10-22T02:00:00Z", { agent: "agy", model: "gemini-4-neon-medium", requests: 3, costUsd: 1.0 }),
-        bucket("2026-10-20T02:00:00Z", { agent: "agy", model: "gemini-4-neon-xhigh", requests: 4, costUsd: 2.0 }),
-        bucket("2026-10-22T02:00:00Z", {
-          agent: "agy",
-          model: "gemini-4-hydrogen-tiered-high",
-          requests: 1,
-          costUsd: 0.1
-        }),
-        bucket("2026-10-22T02:00:00Z", { agent: "zcode", model: "GLM-5.3-Flash", requests: 5, costUsd: 0 }),
-        bucket("2026-10-22T03:00:00Z", { agent: "dsh", model: "glm-5.3-flash", requests: 2, costUsd: 0.2 }),
-        bucket("2026-10-22T02:00:00Z", { agent: "codex", model: "gpt-5.1-codex-max", requests: 1, costUsd: 0.3 }),
-        bucket("2026-10-22T02:00:00Z", { agent: "claude-code", model: "-high", requests: 1, costUsd: 0 })
-      ],
-      remoteBuckets: [{ ...remoteBase, deviceId: "22222222-2222-4333-8444-555555555555", seq: 1 }]
-    });
-    const byModel = new Map(snapshot.byModel.map((entry) => [entry.model, entry]));
-    expect([...byModel.keys()].sort()).toEqual([
-      "-high",
-      "gemini-4-hydrogen",
-      "gemini-4-neon",
-      "glm-5.3-flash",
-      "gpt-5.1-codex-max"
-    ]);
-    expect(byModel.get("gemini-4-neon")?.today).toMatchObject({ requests: 5, costUsd: 1.5, tokens: 3300 });
-    expect(byModel.get("gemini-4-neon")?.last7d).toMatchObject({ requests: 9, costUsd: 3.5, tokens: 4400 });
-    expect(byModel.get("gemini-4-hydrogen")?.today).toMatchObject({ requests: 1, costUsd: 0.1 });
-    expect(byModel.get("glm-5.3-flash")?.today).toMatchObject({ requests: 7, costUsd: 0.2 });
-    expect(byModel.get("gpt-5.1-codex-max")?.today).toMatchObject({ requests: 1, costUsd: 0.3 });
-    expect(byModel.get("-high")?.today).toMatchObject({ requests: 1, costUsd: 0 });
-  });
 });
 
 describe("daily and hourlyToday", () => {

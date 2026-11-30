@@ -59,20 +59,6 @@ const windowsOf = (now: number, timeZone: string): Windows => {
   };
 };
 
-/**
- * Trailing reasoning-effort tiers appended by clients such as Antigravity CLI and DeepSeek Harness
- * (`-minimal`, `-low`, `-medium`, `-high`, `-xhigh`, optionally prefixed by `-tiered-`).
- * `byModel` folds these variants and casing differences into one lowercase base model row so
- * rankings stay readable without changing the raw model keys stored in the ledger or backend.
- */
-const EFFORT_SUFFIX = /-(?:tiered-)?(?:minimal|low|medium|high|xhigh)$/;
-
-const canonicalModel = (model: string): string => {
-  const lower = model.toLowerCase();
-  const stripped = lower.replace(EFFORT_SUFFIX, "");
-  return stripped.length > 0 ? stripped : lower;
-};
-
 /** `tokens` is `inputTokens + outputTokens` in the kit convention. */
 const tokensOf = (bucket: SnapshotBucket): number => bucket.inputTokens + bucket.outputTokens;
 
@@ -215,14 +201,12 @@ export function buildSnapshot(input: BuildSnapshotInput): Snapshot {
     last7d: group.last7d,
     last30d: group.last30d
   }));
-  const byModel: ByModelEntry[] = groupEntries(inWindow, windows, (bucket) => canonicalModel(bucket.model)).map(
-    (group) => ({
-      model: group.key,
-      today: group.today,
-      last7d: group.last7d,
-      last30d: group.last30d
-    })
-  );
+  const byModel: ByModelEntry[] = groupEntries(inWindow, windows, (bucket) => bucket.model).map((group) => ({
+    model: group.key,
+    today: group.today,
+    last7d: group.last7d,
+    last30d: group.last30d
+  }));
   // `GET /v1/devices` includes this device. Its `lastPushAt` fills the local row; the row itself is not
   // listed again among the other devices. Revoked devices stay: R11 keeps their uploaded usage, and the
   // existing byDevice fields already describe them.

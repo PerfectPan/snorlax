@@ -90,6 +90,56 @@ final class UsageSummaryTests: XCTestCase {
         XCTAssertEqual(summary.devices.map(\.name), ["MacBook Pro", "Mac mini"])
     }
 
+    func testTopModelsFoldEffortSuffixesAndCasingForDisplay() throws {
+        func window(_ tokens: Int, cost: Double, requests: Int, unpriced: Int) -> String {
+            "{\"tokens\": \(tokens), \"inputTokens\": \(tokens), \"outputTokens\": 0, \"cacheReadTokens\": 0, \"costUsd\": \(cost), \"requests\": \(requests), \"sessions\": 0, \"unpricedRequests\": \(unpriced)}"
+        }
+        func model(_ name: String, _ tokens: Int, cost: Double, requests: Int, unpriced: Int) -> String {
+            let w = window(tokens, cost: cost, requests: requests, unpriced: unpriced)
+            return "{\"model\": \"\(name)\", \"today\": \(w), \"last7d\": \(w), \"last30d\": \(w)}"
+        }
+        let entries = [
+            model("gemini-4-neon-medium", 200_000, cost: 1.5, requests: 2, unpriced: 0),
+            model("Gemini-4-Neon-High", 300_000, cost: 2.0, requests: 3, unpriced: 0),
+            model("gemini-4-neon-xhigh", 500_000, cost: 4.5, requests: 4, unpriced: 0),
+            model("gemini-4-hydrogen-tiered-high", 150_000, cost: 0.4, requests: 1, unpriced: 0),
+            model("GLM-5.3-Flash", 400_000, cost: 0.0, requests: 5, unpriced: 5),
+            model("glm-5.3-flash", 200_000, cost: 0.25, requests: 2, unpriced: 0),
+            model("gpt-5.1-codex-max", 100_000, cost: 0.8, requests: 1, unpriced: 0),
+            model("-high", 50_000, cost: 0.0, requests: 1, unpriced: 1),
+            model("gemini-4-neon-low", 0, cost: 0.0, requests: 0, unpriced: 0)
+        ]
+        let total = window(1_900_000, cost: 9.45, requests: 19, unpriced: 6)
+        let text = """
+        {"schemaVersion": 1, "generatedAt": "2026-10-23T02:35:12.482Z", "timeZone": "Asia/Shanghai",
+         "totals": {"today": \(total), "last7d": \(total), "last30d": \(total)},
+         "byAgent": [],
+         "byModel": [\(entries.joined(separator: ","))],
+         "byDevice": [],
+         "daily": [], "hourlyToday": [],
+         "status": {"lastScanAt": null, "sync": {"state": "ok", "at": null}, "failuresByAgent": {}, "paired": false}}
+        """
+        let summary = try UsageSummaryBuilder.make(SnapshotLoader.load(Data(text.utf8)))
+
+        XCTAssertEqual(summary.topModels.map(\.name), [
+            "gemini-4-neon",
+            "glm-5.3-flash",
+            "gemini-4-hydrogen",
+            "gpt-5.1-codex-max",
+            "-high"
+        ])
+        XCTAssertEqual(summary.topModels[0].tokens, 1_000_000)
+        XCTAssertEqual(summary.topModels[0].costLabel, "$8.00")
+        XCTAssertEqual(summary.topModels[0].requests, 9)
+        XCTAssertEqual(summary.topModels[1].tokens, 600_000)
+        XCTAssertEqual(summary.topModels[1].costLabel, "≥ $0.25")
+        XCTAssertEqual(summary.topModels[1].requests, 7)
+        XCTAssertEqual(summary.topModels[1].unpricedRequests, 5)
+        XCTAssertEqual(summary.topModels[2].costLabel, "$0.40")
+        XCTAssertEqual(summary.topModels[3].costLabel, "$0.80")
+        XCTAssertEqual(summary.topModels[4].costLabel, "unpriced")
+    }
+
     func testUnnamedDevicesAreDescribed() throws {
         let snapshot = self.snapshot(
             agents: [("claude-code", 100)],
