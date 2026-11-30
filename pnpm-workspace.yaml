@@ -20,8 +20,8 @@ catalog:
   '@hono/node-server': 2.1.11
   '@hono/standard-validator': 0.4.1
   '@perfectpan/lint-config': github:PerfectPan/lint-config#v0.9.1
-  '@rivus/agent-kit': 0.29.0
-  '@rivus/agent-kit-collab': 0.29.0
+  '@rivus/agent-kit': 0.29.1
+  '@rivus/agent-kit-collab': 0.29.1
   '@types/node': 24.19.2
   # Pinned exactly: `cf` takes over from Wrangler as Cloudflare's CLI and delegates its
   # bundling to the package's Wrangler; both upgrade on purpose, not through a floating range.
