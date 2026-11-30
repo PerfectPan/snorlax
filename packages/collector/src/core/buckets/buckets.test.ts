@@ -3,7 +3,13 @@ import { litellmPrices } from "@rivus/agent-kit/cost/prices";
 import type { UsageRecord } from "@rivus/agent-kit/transcript/usage";
 import { describe, expect, it } from "vite-plus/test";
 
-import { accumulateRecord, createAccumulator, partRequestCounts } from "./buckets.ts";
+import {
+  accumulateRecord,
+  createAccumulator,
+  partRequestCounts,
+  reconcilePreservedSessions,
+  scannedAgentHours
+} from "./buckets.ts";
 import { snapshotCost, snapshotTierCost } from "../../../test/fixtures/pricing.ts";
 
 /**
@@ -238,5 +244,103 @@ describe("accumulateRecord prices a long-context request through the kit's tier"
       snapshotCost(tierModel, atThreshold),
       10
     );
+  });
+});
+
+describe("safe rebuild bucket helpers", () => {
+  const HOUR_10 = HOUR_9 + 3_600;
+  const HOUR_8 = HOUR_9 - 3_600;
+
+  it("scannedAgentHours deduplicates models per (agent, hour) and excludes hours before startHour", () => {
+    const accumulator = createAccumulator();
+    const seen = new Map<string, Set<string>>();
+    accumulateRecord(
+      record({
+        timestamp: HOUR_8 * 1000,
+        agent: "claude-code",
+        sessionId: "s0",
+        model: "m1",
+        usage: { inputTokens: 1 }
+      }),
+      snapshotPricing,
+      accumulator,
+      seen
+    );
+    accumulateRecord(
+      record({
+        timestamp: HOUR_9 * 1000,
+        agent: "claude-code",
+        sessionId: "s1",
+        model: "m1",
+        usage: { inputTokens: 1 }
+      }),
+      snapshotPricing,
+      accumulator,
+      seen
+    );
+    accumulateRecord(
+      record({
+        timestamp: HOUR_9 * 1000,
+        agent: "claude-code",
+        sessionId: "s1",
+        model: "m2",
+        usage: { inputTokens: 1 }
+      }),
+      snapshotPricing,
+      accumulator,
+      seen
+    );
+    accumulateRecord(
+      record({ timestamp: HOUR_9 * 1000, agent: "codex", sessionId: "c1", model: "m1", usage: { inputTokens: 1 } }),
+      snapshotPricing,
+      accumulator,
+      seen
+    );
+
+    expect(scannedAgentHours(accumulator.buckets.values(), HOUR_9)).toEqual([
+      { agent: "claude-code", hour: HOUR_9 },
+      { agent: "codex", hour: HOUR_9 }
+    ]);
+  });
+
+  it("reconcilePreservedSessions undoes duplicate session starts when the original firstHour was preserved", () => {
+    const accumulator = createAccumulator();
+    const seen = new Map<string, Set<string>>();
+    // s1 previously started at HOUR_9 (preserved, not rescanned), and only its HOUR_10 continuation survived.
+    // s2 started at HOUR_10 (rescanned), and s3 is brand new at HOUR_10.
+    accumulateRecord(
+      record({ timestamp: HOUR_10 * 1000, sessionId: "s1", model: "claude-haiku-4-5", usage: { inputTokens: 10 } }),
+      snapshotPricing,
+      accumulator,
+      seen
+    );
+    accumulateRecord(
+      record({ timestamp: HOUR_10 * 1000, sessionId: "s2", model: "claude-haiku-4-5", usage: { inputTokens: 20 } }),
+      snapshotPricing,
+      accumulator,
+      seen
+    );
+    accumulateRecord(
+      record({ timestamp: HOUR_10 * 1000, sessionId: "s3", model: "claude-haiku-4-5", usage: { inputTokens: 30 } }),
+      snapshotPricing,
+      accumulator,
+      seen
+    );
+
+    const replaced = scannedAgentHours(accumulator.buckets.values(), HOUR_9);
+    const sessionsToAdd = reconcilePreservedSessions(
+      accumulator,
+      [
+        { agent: "claude-code", sessionId: "s1", firstHour: HOUR_9 },
+        { agent: "claude-code", sessionId: "s2", firstHour: HOUR_10 }
+      ],
+      replaced
+    );
+
+    expect(sessionsToAdd).toEqual([
+      { agent: "claude-code", sessionId: "s2", firstHour: HOUR_10 },
+      { agent: "claude-code", sessionId: "s3", firstHour: HOUR_10 }
+    ]);
+    expect(accumulator.buckets.get(`${HOUR_10}|claude-code|claude-haiku-4-5`)?.sessionsStarted).toBe(2);
   });
 });

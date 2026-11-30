@@ -100,12 +100,12 @@ struct PopoverView: View {
         .frame(width: 440)
         .alert("Rebuild the last 180 days?", isPresented: $confirmingRebuild) {
             Button("Cancel", role: .cancel) {}
-            Button("Rebuild", role: .destructive) {
+            Button("Rebuild") {
                 guard !model.refreshing else { return }
                 Task { await pricingRebuild.rebuild() }
             }
         } message: {
-            Text("This replaces the last 180 days of local usage from the logs still on this Mac. Deleted logs cannot be recovered: their previously recorded usage will be removed. If paired, those changes also replace totals on other devices. This can take several minutes. Closing the menu does not stop it.")
+            Text("This rescans logs still on this Mac from the last 180 days and recalculates their costs. Hours whose logs were deleted keep their recorded usage, while rescanned hours replace local totals (and synced totals on other devices if paired). This can take several minutes. Closing the menu does not stop it.")
         }
         .onAppear {
             model.reloadSnapshot()

@@ -53,9 +53,9 @@ Automated tests and benchmarks use generated logs under a temporary HOME and rem
 ## Subsequent feature validation
 
 The pricing-change notice (#37), explicit 180-day rebuild and token heatmap are implemented together. Generated
-fixtures verify repeated rebuilds and sync retries without double counting, deleted-source zeroing, date/DST
-boundaries and unchanged summary windows. Native SwiftUI views were rendered with synthetic data in light and
-dark appearances for layout inspection. This is not a production-data run or signing validation.
+fixtures verify repeated rebuilds and sync retries without double counting, deleted-source preservation and `--prune`
+zeroing, date/DST boundaries and unchanged summary windows. Native SwiftUI views were rendered with synthetic data in
+light and dark appearances for layout inspection. This is not a production-data run or signing validation.
 
 ## Deferred follow-ups
 

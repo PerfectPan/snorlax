@@ -7,7 +7,14 @@ import { bucketColumnValues, type RefreshResult, type SyncState } from "@rivus/s
 import { Data, Effect, Exit, type Scope } from "effect";
 import * as z from "zod/mini";
 
-import type { BucketDelta, BucketRow, RemoteBucketRow, RemoteDeviceRow } from "../../core/buckets/buckets.ts";
+import type {
+  AgentHourKey,
+  BucketDelta,
+  BucketRow,
+  RemoteBucketRow,
+  RemoteDeviceRow,
+  SessionSeenRow
+} from "../../core/buckets/buckets.ts";
 import { errorMessage } from "../../core/error-message/error-message.ts";
 import { buildSnapshot } from "../../core/snapshot/snapshot.ts";
 import { readConfig, type ConfigInvalid } from "../config/config.ts";
@@ -35,6 +42,10 @@ export interface LedgerPlatform {
 
 const BUCKET_COLUMNS =
   "hour, agent, model, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, reasoning_tokens, requests, sessions_started, cost_usd, unpriced_requests";
+
+const ZERO_BUCKET_SET =
+  "input_tokens = 0, cache_read_tokens = 0, cache_write_tokens = 0, output_tokens = 0, " +
+  "reasoning_tokens = 0, requests = 0, sessions_started = 0, cost_usd = 0, unpriced_requests = 0, dirty = 1";
 
 /**
  * The persisted scan state (`scan_state`), read back with a schema at the boundary. The shape
@@ -104,9 +115,9 @@ export interface Ledger {
   /** Adds each bucket's numbers into its row and marks the row dirty (absolute totals). */
   addBuckets(buckets: readonly BucketDelta[]): Effect.Effect<void>;
   /** Records sessions first seen in this run; a row that exists already is ignored. */
-  addSessionsSeen(sessions: readonly { agent: string; sessionId: string; firstHour: number }[]): Effect.Effect<void>;
-  /** Every (agent, session id) the ledger has already counted a session start for. */
-  sessionsSeen(): Effect.Effect<Map<string, Set<string>>, LedgerUnreadable>;
+  addSessionsSeen(sessions: readonly SessionSeenRow[]): Effect.Effect<void>;
+  /** Every session the ledger has already counted a session start for, with its first hour. */
+  sessionsSeen(): Effect.Effect<SessionSeenRow[], LedgerUnreadable>;
   setScanState(state: unknown): Effect.Effect<void>;
   setLastScanCompleted(atMs: number): Effect.Effect<void>;
   /** Records the version of the pricing table that priced the buckets. */
@@ -114,10 +125,14 @@ export interface Ledger {
   readBuckets(): Effect.Effect<BucketRow[], LedgerUnreadable>;
   readRemoteBuckets(): Effect.Effect<RemoteBucketRow[], LedgerUnreadable>;
   readRemoteDevices(): Effect.Effect<RemoteDeviceRow[], LedgerUnreadable>;
-  /** Zeroes every bucket at or after `startHour` and marks it dirty, for `rebuild`. */
+  /** Zeroes every bucket at or after `startHour` and marks it dirty, for `rebuild --prune`. */
   zeroBucketsFrom(startHour: number): Effect.Effect<void>;
-  /** Drops session-first-seen rows at or after `startHour`, so a rescan counts those sessions again. */
+  /** Zeroes every model row for each rescanned `(agent, hour)` and marks it dirty, for safe `rebuild`. */
+  zeroBucketsForAgentHours(agentHours: readonly AgentHourKey[]): Effect.Effect<void>;
+  /** Drops session-first-seen rows at or after `startHour`, for `rebuild --prune`. */
   deleteSessionsSeenFrom(startHour: number): Effect.Effect<void>;
+  /** Drops session-first-seen rows whose `(agent, first_hour)` was rescanned, for safe `rebuild`. */
+  deleteSessionsSeenForAgentHours(agentHours: readonly AgentHourKey[]): Effect.Effect<void>;
   /** The next dirty rows, oldest hour first, at most `limit`. The upload reads them outside any transaction. */
   readDirtyBuckets(limit: number): Effect.Effect<BucketRow[], LedgerUnreadable>;
   /**
@@ -211,7 +226,7 @@ const bucketColumnsSchema = {
 
 const bucketRowSchema = z.object({ ...bucketColumnsSchema, dirty: z.number() });
 const remoteBucketRowSchema = z.object({ device_id: z.string(), seq: z.number(), ...bucketColumnsSchema });
-const sessionSeenRowSchema = z.object({ agent: z.string(), session_id: z.string() });
+const sessionSeenRowSchema = z.object({ agent: z.string(), session_id: z.string(), first_hour: z.number() });
 const remoteDeviceRowSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -403,18 +418,16 @@ const ledgerOn = (
           path,
           "sessions_seen",
           sessionSeenRowSchema,
-          db.prepare("SELECT agent, session_id FROM sessions_seen").all()
+          db.prepare("SELECT agent, session_id, first_hour FROM sessions_seen").all()
         )
       ).pipe(
-        Effect.map((rows) => {
-          const seen = new Map<string, Set<string>>();
-          for (const row of rows) {
-            const sessions = seen.get(row.agent) ?? new Set<string>();
-            sessions.add(row.session_id);
-            seen.set(row.agent, sessions);
-          }
-          return seen;
-        })
+        Effect.map((rows) =>
+          rows.map((row): SessionSeenRow => ({
+            agent: row.agent,
+            sessionId: row.session_id,
+            firstHour: row.first_hour
+          }))
+        )
       ),
     setScanState: (state) =>
       Effect.sync(() => {
@@ -480,17 +493,31 @@ const ledgerOn = (
       ),
     zeroBucketsFrom: (startHour) =>
       Effect.sync(() => {
-        db.prepare(
-          `UPDATE buckets SET
-           input_tokens = 0, cache_read_tokens = 0, cache_write_tokens = 0, output_tokens = 0,
-           reasoning_tokens = 0, requests = 0, sessions_started = 0, cost_usd = 0, unpriced_requests = 0,
-           dirty = 1
-         WHERE hour >= ?`
-        ).run(startHour);
+        db.prepare(`UPDATE buckets SET ${ZERO_BUCKET_SET} WHERE hour >= ?`).run(startHour);
+      }),
+    zeroBucketsForAgentHours: (agentHours) =>
+      Effect.sync(() => {
+        if (agentHours.length === 0) {
+          return;
+        }
+        const statement = db.prepare(`UPDATE buckets SET ${ZERO_BUCKET_SET} WHERE hour = ? AND agent = ?`);
+        for (const key of agentHours) {
+          statement.run(key.hour, key.agent);
+        }
       }),
     deleteSessionsSeenFrom: (startHour) =>
       Effect.sync(() => {
         db.prepare("DELETE FROM sessions_seen WHERE first_hour >= ?").run(startHour);
+      }),
+    deleteSessionsSeenForAgentHours: (agentHours) =>
+      Effect.sync(() => {
+        if (agentHours.length === 0) {
+          return;
+        }
+        const statement = db.prepare("DELETE FROM sessions_seen WHERE agent = ? AND first_hour = ?");
+        for (const key of agentHours) {
+          statement.run(key.agent, key.hour);
+        }
       }),
     readDirtyBuckets: (limit) =>
       Effect.suspend(() =>

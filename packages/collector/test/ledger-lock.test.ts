@@ -466,7 +466,7 @@ describe("an interrupted run", () => {
           run({ platform: counted.platform, dataDir: setup.dataDir, log: SILENT_LOG, timeZone: TIME_ZONE })
         );
         await probe.gateReached;
-        // Mid-scan, inside the transaction (a rebuild has zeroed its window by now), holding the lock.
+        // Mid-scan, inside the transaction, holding the lock.
         expect(counted.connections).toEqual({ opened: 1, closed: 0 });
 
         await Effect.runPromise(Fiber.interrupt(fiber));

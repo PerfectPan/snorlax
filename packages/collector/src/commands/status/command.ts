@@ -20,8 +20,8 @@ const humanStatus = (payload: Status): string =>
     `agents: ${payload.agents.map((agent) => `${agent.agent}=${agent.status}`).join(" ")}`,
     ...(payload.pricingChanged
       ? [
-          "pricing: the pricing table changed; run snorlax rebuild --days 180 to reprice the last 180 days",
-          "warning: deleted source logs cannot be recovered; rebuilding zeroes their recorded usage and replaces those totals on synced devices"
+          "pricing: the pricing table changed; run snorlax rebuild --days 180 to reprice surviving logs from the last 180 days",
+          "note: hours whose source logs were deleted keep their recorded usage unless --prune is passed; rescanned hours replace local and synced totals"
         ]
       : [])
   ].join("\n");

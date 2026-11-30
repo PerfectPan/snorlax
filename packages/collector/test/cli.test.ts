@@ -271,8 +271,9 @@ describe("refresh and rebuild", () => {
     expect(output.snapshot.totals.last30d.requests).toBe(0);
   });
 
-  it("rebuild accepts 1-180 days and rejects anything else with exit 2", () => {
+  it("rebuild accepts 1-180 days (with optional --prune) and rejects anything else with exit 2", () => {
     expect(runRefreshHome(["rebuild", "--days", "7", "--json"]).status).toBe(0);
+    expect(runRefreshHome(["rebuild", "--days", "7", "--prune", "--json"]).status).toBe(0);
     expect(runRefreshHome(["rebuild", "--days", "180", "--json"]).status).toBe(0);
     for (const days of ["0", "181", "many"]) {
       const result = runRefreshHome(["rebuild", "--days", days, "--json"]);
@@ -300,8 +301,8 @@ describe("refresh and rebuild", () => {
       }
       expect(status().pricingChanged).toBe(true);
       expect(run(["status"], pricingHome).stdout).toContain(
-        "pricing: the pricing table changed; run snorlax rebuild --days 180 to reprice the last 180 days\n" +
-          "warning: deleted source logs cannot be recovered; rebuilding zeroes their recorded usage and replaces those totals on synced devices\n"
+        "pricing: the pricing table changed; run snorlax rebuild --days 180 to reprice surviving logs from the last 180 days\n" +
+          "note: hours whose source logs were deleted keep their recorded usage unless --prune is passed; rescanned hours replace local and synced totals\n"
       );
 
       expect(run(["rebuild", "--days", "180", "--json"], pricingHome).status).toBe(0);
@@ -316,6 +317,7 @@ describe("refresh and rebuild", () => {
     try {
       expect(run(["refresh"], fresh).status).toBe(0);
       expect(run(["rebuild", "--days", "2"], fresh).status).toBe(0);
+      expect(run(["rebuild", "--days", "2", "--prune"], fresh).status).toBe(0);
       const events = (await readFile(join(fresh, "data", "logs", "snorlax.log"), "utf8"))
         .trimEnd()
         .split("\n")
@@ -324,6 +326,8 @@ describe("refresh and rebuild", () => {
         'refresh {"records":0,"failures":0,"pushed":0,"pulled":0,"sync":"unpaired","durationMs":0}',
         'command {"name":"refresh","exitCode":0,"durationMs":0}',
         'rebuild {"days":2,"records":0,"failures":0,"pushed":0,"pulled":0,"sync":"unpaired","durationMs":0}',
+        'command {"name":"rebuild","exitCode":0,"durationMs":0}',
+        'rebuild {"days":2,"prune":true,"records":0,"failures":0,"pushed":0,"pulled":0,"sync":"unpaired","durationMs":0}',
         'command {"name":"rebuild","exitCode":0,"durationMs":0}'
       ]);
     } finally {

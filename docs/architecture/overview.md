@@ -70,11 +70,13 @@ A refresh performs the following:
 
 The scan state holds source cursors and request hashes, not cached full transcripts.
 
-`rebuild --days n` accepts 1–180 days. Under the same lock it zeroes local buckets in that window, clears applicable
-session tracking and scan state, and rescans in one transaction. Empty rebuilt buckets are still uploaded as zero
-so the backend replaces stale totals. Deleted source logs cannot be recovered: rebuilding zeroes their recorded
-usage and propagates that replacement to synced devices. The app requires explicit destructive confirmation;
-the CLI status advice also warns about this risk. Rebuilding is never automatic.
+`rebuild --days n` accepts 1–180 days. Under the same lock it rescans the window from scratch in one transaction,
+ignoring saved scan state. By default it zeroes and replaces only the `(agent, hour)` pairs that yielded records
+during the scan (clearing stale model rows inside rescanned hours so attribution changes do not double-count, and
+uploading any zeroed model rows so the backend replaces them), while preserving previously recorded buckets and
+session tracking for hours whose source logs were deleted. Passing `--prune` zeroes every local bucket and drops all
+session tracking from the window start instead, propagating zeros for deleted logs to synced devices. The app asks
+for confirmation before running a 180-day rebuild without `--prune`; rebuilding is never automatic.
 
 New table prices apply to new usage. Ordinary refreshes preserve the ledger's historical pricing version. Only a
 full `rebuild --days 180` records the new version for an already scanned ledger; a shorter rebuild does not.

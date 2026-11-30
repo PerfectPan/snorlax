@@ -2,7 +2,7 @@ import { basename } from "node:path";
 
 import { Effect } from "effect";
 
-import { rebuildScan } from "../../src/commands/rebuild/flow.ts";
+import { rebuildScan, type RebuildOptions } from "../../src/commands/rebuild/flow.ts";
 import {
   openLedger,
   refreshScan,
@@ -28,7 +28,8 @@ export interface RunHooks {
 
 export const refreshRun = (deps: RunDeps) => scanAndCommit(deps, refreshScan);
 
-export const rebuildRun = (deps: RunDeps, days: number) => scanAndCommit(deps, rebuildScan(days));
+export const rebuildRun = (deps: RunDeps, days: number, options?: RebuildOptions) =>
+  scanAndCommit(deps, rebuildScan(days, options));
 
 /**
  * Fails the run's last ledger write before the commit — `last_scan_completed_at` — through the platform's SQLite,
@@ -67,8 +68,10 @@ const withHooks = (deps: RunDeps, hooks: RunHooks | undefined): RunDeps =>
 
 export const runRefresh = (deps: RunDeps, hooks?: RunHooks) => Effect.runPromise(refreshRun(withHooks(deps, hooks)));
 
-export const runRebuild = (deps: RunDeps, days: number, hooks?: RunHooks) =>
-  Effect.runPromise(rebuildRun(withHooks(deps, hooks), days));
+export const runRebuild = (deps: RunDeps, days: number, hooks?: RunHooks & RebuildOptions) =>
+  Effect.runPromise(
+    rebuildRun(withHooks(deps, hooks), days, hooks?.prune === undefined ? undefined : { prune: hooks.prune })
+  );
 
 /** Opens the ledger for one read and closes it again, as a separate run would. */
 export const readLedger = <A, E>(

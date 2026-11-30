@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { chmod, readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -371,6 +371,23 @@ describe("collector sync", () => {
       await harness.run(beta.setup);
       expect((await snapshotOf(beta.setup)).totals.today.tokens).toBe(before);
       expect(serverRows()).toBe(2);
+
+      // Delete Alpha's local log: default rebuild preserves Alpha's history locally and on D1/Beta;
+      // --prune zeroes Alpha's row and propagates the zero to Beta.
+      await rm(join(alpha.setup.home, ".claude", "projects", "-Users-tester-fixture", "session-Alpha.jsonl"));
+      const safeRebuild = await Effect.runPromise(rebuildFlow(180).pipe(Effect.provide(harness.layerFor(alpha.setup))));
+      expect(safeRebuild.result.sync).toMatchObject({ state: "ok", pushed: 0 });
+      expect((await snapshotOf(alpha.setup)).totals.today.tokens).toBe(before);
+      await harness.run(beta.setup);
+      expect((await snapshotOf(beta.setup)).totals.today.tokens).toBe(before);
+
+      const pruned = await Effect.runPromise(
+        rebuildFlow(180, { prune: true }).pipe(Effect.provide(harness.layerFor(alpha.setup)))
+      );
+      expect(pruned.result.sync).toMatchObject({ state: "ok", pushed: 1 });
+      expect((await snapshotOf(alpha.setup)).totals.today.tokens).toBe(55);
+      await harness.run(beta.setup);
+      expect((await snapshotOf(beta.setup)).totals.today.tokens).toBe(55);
     } finally {
       await harness.close();
     }
