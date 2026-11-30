@@ -8,9 +8,8 @@ packages:
 # does not declare — those install fine, so keep shared versions in the catalog deliberately.
 catalogMode: strict
 catalog:
-  # effect is pinned to the exact version @rivus/agent-kit's peerDependencies.effect
-  # names (plan 2.4 D12); it upgrades together with the kit's peer range. The kit's
-  # 0.25 peers name effect only, so no @effect/platform-node entry stays here —
+  # effect is kept at a single exact version satisfying @rivus/agent-kit's peerDependencies.effect (^4.0.0).
+  # The kit peers name effect only, so no @effect/platform-node entry stays here —
   # nothing in this repository imports it (see knip.ts).
   effect: 4.1.5
   # The bundled vitest peers on a real `vite` range, while vite-plus provides `vite` as this core alias;
@@ -21,8 +20,8 @@ catalog:
   '@hono/node-server': 2.1.11
   '@hono/standard-validator': 0.4.1
   '@perfectpan/lint-config': github:PerfectPan/lint-config#v0.9.1
-  '@rivus/agent-kit': 0.26.0
-  '@rivus/agent-kit-collab': 0.26.0
+  '@rivus/agent-kit': 0.29.0
+  '@rivus/agent-kit-collab': 0.29.0
   '@types/node': 24.19.2
   # Pinned exactly: `cf` takes over from Wrangler as Cloudflare's CLI and delegates its
   # bundling to the package's Wrangler; both upgrade on purpose, not through a floating range.
@@ -39,9 +38,6 @@ catalog:
 # Redirect whatever declares a `vite` range to the vite-plus core alias.
 overrides:
   vite@*: 'catalog:'
-  # @effect/platform-node's caret range would float @effect/platform-node-shared to a version whose
-  # effect peer no longer accepts the pinned 4.1.1; keep the whole effect 4.1.1 train together.
-  '@effect/platform-node-shared@*': 4.1.5
 
 peerDependencyRules:
   allowAny:
