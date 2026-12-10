@@ -520,9 +520,8 @@ describe("install and uninstall", () => {
           });
           // No timing assertion: the signal lands whenever the child is up, and the exit event waits.
           const timer = setTimeout(() => child.kill(signal), 500);
-          child.on("exit", (code, name) => {
+          child.on("exit", (_code, name) => {
             clearTimeout(timer);
-            void code;
             resolve({ name: name ?? "", stdout });
           });
         });
