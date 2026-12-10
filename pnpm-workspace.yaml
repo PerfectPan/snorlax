@@ -32,7 +32,7 @@ catalog:
   plist: 5.1.2
   quicktype: 26.0.0
   typescript: 7.0.2
-  vite-plus: 1.7.0
+  vite-plus: 1.9.0
   zod: 4.6.7
 
 # Redirect whatever declares a `vite` range to the vite-plus core alias.
