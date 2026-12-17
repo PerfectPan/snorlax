@@ -9,6 +9,7 @@ import {
   writeClaudeSession,
   writeGrokSession,
   writeOpencodeDatabase,
+  writeOpencodeV2Database,
   writePiSession
 } from "./fixtures/agents.ts";
 import { readLedger, runRefresh } from "./fixtures/flows.ts";
@@ -341,6 +342,104 @@ describe("a turn record with a per-model split (Grok fixtures)", () => {
       expect(grok4).toMatchObject({ requests: 2, unpricedRequests: 2 });
       const fast = rows.find((row) => row.agent === "grok" && row.model === "grok-4-fast");
       expect(fast).toMatchObject({ requests: 1, unpricedRequests: 1 });
+    } finally {
+      await setup.remove();
+    }
+  });
+});
+
+describe("opencode v2 SQLite tables (session_message)", () => {
+  it("reads assistant and compaction rows from session_message and upgrades a v1 cursor without replaying migrated rows", async () => {
+    const setup = await createRefreshSetup({ now: NOW });
+    try {
+      const hour11 = Date.UTC(2026, 9, 22, 11) / 1000;
+      const opencodeHome = join(setup.home, ".local", "share", "opencode");
+      const v1Message = {
+        messageId: "msg_v1_1",
+        sessionId: "ses_oc_1",
+        model: "gemini-4-neon",
+        timestampMs: (hour11 + 10 * 60) * 1000,
+        usage: {
+          inputTokens: 1000,
+          cacheReadTokens: 800,
+          cacheWriteTokens: 0,
+          outputTokens: 100,
+          reasoningTokens: 60
+        },
+        costUsd: 0
+      };
+      await writeOpencodeDatabase(opencodeHome, [v1Message], MTIME);
+
+      const first = await runRefresh({
+        platform: setup.platform,
+        dataDir: setup.dataDir,
+        log: silentLog,
+        timeZone: TIME_ZONE
+      });
+      expect(first.result.records).toBe(1);
+      expect(first.result.failures).toBe(0);
+
+      // Simulate OpenCode v2 migration in place: copy v1 rows into session_message and append v2 assistant + compaction.
+      await writeOpencodeV2Database(
+        opencodeHome,
+        [
+          v1Message,
+          {
+            messageId: "msg_v2_2",
+            sessionId: "ses_oc_1",
+            model: "gemini-4-neon",
+            timestampMs: (hour11 + 20 * 60) * 1000,
+            usage: {
+              inputTokens: 500,
+              cacheReadTokens: 400,
+              cacheWriteTokens: 0,
+              outputTokens: 50,
+              reasoningTokens: 20
+            },
+            costUsd: 0
+          },
+          {
+            messageId: "msg_v2_cmp",
+            sessionId: "ses_oc_1",
+            type: "compaction",
+            model: "gemini-4-neon",
+            timestampMs: (hour11 + 25 * 60) * 1000,
+            usage: {
+              inputTokens: 200,
+              cacheReadTokens: 150,
+              cacheWriteTokens: 0,
+              outputTokens: 30,
+              reasoningTokens: 10
+            },
+            costUsd: 0
+          }
+        ],
+        { mtimeMs: MTIME + 1000, preserveExisting: true }
+      );
+
+      const second = await runRefresh({
+        platform: setup.platform,
+        dataDir: setup.dataDir,
+        log: silentLog,
+        timeZone: TIME_ZONE
+      });
+      // Only the 2 new v2 rows are counted; migrated msg_v1_1 is inside the rescan window yet not replayed.
+      expect(second.result.records).toBe(2);
+      expect(second.result.failures).toBe(0);
+
+      const rows = await readLedger(setup.platform, setup.dataDir, (ledger) => ledger.readBuckets());
+      const opencode = rows.find((row) => row.agent === "opencode" && row.model === "gemini-4-neon");
+      expect(opencode).toMatchObject({
+        inputTokens: 1700,
+        cacheReadTokens: 1350,
+        cacheWriteTokens: 0,
+        outputTokens: 180,
+        reasoningTokens: 90,
+        requests: 3,
+        sessionsStarted: 1,
+        costUsd: 0,
+        unpricedRequests: 0
+      });
     } finally {
       await setup.remove();
     }
