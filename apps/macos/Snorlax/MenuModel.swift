@@ -2,8 +2,9 @@ import SnorlaxKit
 import SwiftUI
 import WidgetKit
 
-/// Menu bar state. Launch discovers Node and watches the data directory.
-/// It does not call `SMAppService.register()`.
+/// Menu bar state. Launch discovers Node, watches the data directory, and reloads an
+/// already-enabled `SMAppService` agent if the bundle path, plist content, or build
+/// version changed (never enabling a disabled login item on launch).
 @MainActor
 final class MenuModel: ObservableObject {
     @Published private(set) var menuTitle = "Snorlax"
@@ -35,6 +36,7 @@ final class MenuModel: ObservableObject {
     private var publisher: AppGroupSnapshotPublisher?
     let pairing: PairingModel
     let pricingRebuild: PricingRebuildModel
+    let loginItem: LoginItemModel
 
     init() {
         let directory = DataDirectory.resolve()
@@ -42,6 +44,7 @@ final class MenuModel: ObservableObject {
         let client = CollectorClient(executable: CollectorBundle.launcherURL())
         self.client = client
         pricingRebuild = PricingRebuildModel(client: client)
+        loginItem = LoginItemModel()
         reloader = WidgetCenterReloader()
         let watcher = SnapshotWatcher(scheduler: DispatchWatchScheduler())
         self.watcher = watcher
@@ -189,6 +192,7 @@ final class MenuModel: ObservableObject {
     }
 
     private func bootstrap() {
+        loginItem.syncIfNeeded()
         let directory = dataDirectory
         LaunchSequence.run(
             dataDirectory: directory,
