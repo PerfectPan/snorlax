@@ -1,8 +1,8 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "github>PerfectPan/renovate-config",
-    "github>PerfectPan/renovate-config:vite-plus-manual"
+    "github>PerfectPan/lint-config//renovate/default",
+    "github>PerfectPan/lint-config//renovate/vite-plus-manual"
   ],
   "prBodyNotes": [
     "Bot PRs carry no changeset. If this PR changes a published package's behavior, add a patch changeset before merging."
