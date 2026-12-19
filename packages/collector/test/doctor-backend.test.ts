@@ -306,6 +306,7 @@ describe("doctor backend checks", () => {
         "node-version",
         "data-dir",
         "config",
+        "prices",
         "schedule",
         "keychain",
         "backend",

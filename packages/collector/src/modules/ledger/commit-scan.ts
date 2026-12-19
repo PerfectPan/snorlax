@@ -1,5 +1,4 @@
-import { createPricing } from "@rivus/agent-kit/cost";
-import { litellmPrices, litellmPricesVersion } from "@rivus/agent-kit/cost/prices";
+import { litellmPricesVersion } from "@rivus/agent-kit/cost/prices";
 import type { Platform } from "@rivus/agent-kit/platform";
 import { Effect } from "effect";
 
@@ -11,13 +10,13 @@ import {
   type SeenSessions,
   type SessionSeenRow
 } from "../../core/buckets/buckets.ts";
+import { defaultPricing, type ResolvedPricing } from "../prices/prices.ts";
 import { collectUsage, type ScanOutcome } from "../scan/scan.ts";
 import type { Ledger, LedgerUnreadable, PersistedScanState } from "./ledger.ts";
 
 /**
- * The version of the table every run prices with: the kit's LiteLLM snapshot as it ships, without overrides or
- * family fallbacks, so a model the snapshot does not name is unpriced rather than priced as another
- * model. `meta.pricing_version` records the version that priced the ledger's buckets.
+ * The default version of the bundled LiteLLM snapshot without custom `<data>/prices.json` overrides.
+ * `meta.pricing_version` records the effective version (`ResolvedPricing.version`) that priced the ledger's buckets.
  */
 export const PRICING_VERSION = litellmPricesVersion;
 
@@ -44,10 +43,10 @@ export interface ScanWindow {
   /** Present on `rebuild`; omitted on incremental `refresh`. */
   readonly rebuild?: RebuildWindow;
   /**
-   * The run prices again the whole snapshot window (a full 180-day rebuild), so it records `PRICING_VERSION`
-   * as the version that priced the buckets. Any other run prices only newly scanned usage with the current
-   * table and keeps the recorded version, except the ledger's first scan, whose buckets the current table
-   * prices all. A ledger scanned before pricing existed keeps its null version until such a rebuild.
+   * The run prices again the whole snapshot window (a full 180-day rebuild), so it records the effective
+   * `ResolvedPricing.version` as the version that priced the buckets. Any other run prices only newly scanned usage
+   * with the current table and keeps the recorded version, except the ledger's first scan, whose buckets the current
+   * table prices all. A ledger scanned before pricing existed keeps its null version until such a rebuild.
    */
   readonly reprices?: boolean;
 }
@@ -73,7 +72,8 @@ export const commitScan = (
   platform: Platform,
   ledger: Ledger,
   window: ScanWindow,
-  now: number
+  now: number,
+  resolvedPricing: ResolvedPricing = defaultPricing()
 ): Effect.Effect<ScanOutcome, LedgerUnreadable> =>
   ledger.transaction(
     Effect.gen(function* () {
@@ -83,7 +83,7 @@ export const commitScan = (
         rebuild === undefined
           ? seenMap(existingSessions)
           : seenMap(existingSessions.filter((session) => session.firstHour < rebuild.startHour));
-      const pricing = createPricing(litellmPrices);
+      const { pricing, version } = resolvedPricing;
       const accumulator = createAccumulator();
       const outcome = yield* Effect.promise((signal) =>
         collectUsage(platform, { since: window.since, state: window.state, signal }, (record) =>
@@ -106,7 +106,7 @@ export const commitScan = (
       yield* ledger.addBuckets([...accumulator.buckets.values()]);
       yield* ledger.addSessionsSeen(sessionsToAdd);
       if (window.reprices === true || ledger.meta.lastScanCompletedAt === null) {
-        yield* ledger.setPricingVersion(PRICING_VERSION);
+        yield* ledger.setPricingVersion(version);
       }
       yield* ledger.setScanState(outcome.state);
       yield* ledger.setLastScanCompleted(now);

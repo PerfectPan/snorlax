@@ -11,6 +11,7 @@ import { errorMessage } from "../../core/error-message/error-message.ts";
 import { readConfig, type ConfigValue } from "../../modules/config/config.ts";
 import { resolveDataDir } from "../../modules/data-dir/data-dir.ts";
 import { readLedgerStatus } from "../../modules/ledger/ledger.ts";
+import { readPricing } from "../../modules/prices/prices.ts";
 import { readTextFile } from "../../modules/read-text-file/read-text-file.ts";
 import { NodeFiles, SnorlaxPlatform, type NodeFileOps } from "../../modules/platform/platform.ts";
 import { RuntimeInfo } from "../../modules/version/version.ts";
@@ -20,12 +21,14 @@ import {
   dataDirCheck,
   doctorPayload,
   nodeVersionCheck,
+  pricesCheck,
   scheduleCheck,
   type ConfigObservation,
   type DataDirObservation,
   type LauncherState,
   type NodeBinary,
-  type PairedBackendObservation
+  type PairedBackendObservation,
+  type PricesObservation
 } from "./checks.ts";
 
 /**
@@ -182,6 +185,10 @@ export const doctorFlow = Effect.gen(function* () {
   // The config read is a check of its own: a config that does not parse and a read that throws both fail it.
   const configRead: ConfigRead = yield* caught(readConfig(platform, path));
   const config: ConfigObservation = configRead.ok ? { ok: true } : { ok: false, message: configRead.message };
+  const pricesRead = yield* caught(readPricing(platform, path));
+  const prices: PricesObservation = pricesRead.ok
+    ? { ok: true, filePresent: pricesRead.value.filePresent, customCount: pricesRead.value.customCount }
+    : { ok: false, message: pricesRead.message };
   const job = yield* (yield* Scheduler).inspect;
   const launcherName = job.kind === "inspected" ? job.cliJob?.launcher : undefined;
   const launcher = launcherName === undefined ? undefined : yield* launcherScriptAt(platform, launcherName);
@@ -198,6 +205,7 @@ export const doctorFlow = Effect.gen(function* () {
     nodeVersionCheck(info.nodeVersion),
     dataDirCheck(observed),
     configCheck(config),
+    pricesCheck(prices),
     scheduleCheck({ job, dataDir: path, launcher, node }),
     ...sync
   ]);

@@ -74,6 +74,22 @@ export const configCheck = (observed: ConfigObservation): DoctorCheck =>
     ? { id: "config", status: "ok", detail: "config.json parses; missing sections default" }
     : { id: "config", status: "error", detail: observed.message };
 
+/** The outcome of reading optional `prices.json`, as the flow observed it. */
+export type PricesObservation =
+  | { readonly ok: true; readonly filePresent: boolean; readonly customCount: number }
+  | { readonly ok: false; readonly message: string };
+
+export const pricesCheck = (observed: PricesObservation): DoctorCheck => {
+  if (!observed.ok) {
+    return { id: "prices", status: "error", detail: observed.message };
+  }
+  if (!observed.filePresent) {
+    return { id: "prices", status: "ok", detail: "prices.json not present; using bundled pricing table" };
+  }
+  const noun = observed.customCount === 1 ? "entry" : "entries";
+  return { id: "prices", status: "ok", detail: `prices.json parses (${observed.customCount} custom ${noun})` };
+};
+
 /**
  * The Node binary the CLI's job file names, as the flow found it on disk; `unchecked` carries why the flow could not
  * look, such as EACCES from a directory on the path this user cannot search.
