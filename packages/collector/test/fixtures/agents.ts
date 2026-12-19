@@ -310,6 +310,19 @@ export interface OpencodeMessageFixture {
   readonly costUsd: number;
 }
 
+function opencodeTokenPayload(usage: UsageCounts, includeTotal: boolean): Record<string, unknown> {
+  const cacheRead = usage.cacheReadTokens ?? 0;
+  const cacheWrite = usage.cacheWriteTokens ?? 0;
+  const reasoning = usage.reasoningTokens ?? 0;
+  return {
+    input: usage.inputTokens - cacheRead - cacheWrite,
+    output: usage.outputTokens - reasoning,
+    reasoning,
+    ...(includeTotal ? { total: usage.inputTokens + usage.outputTokens } : {}),
+    cache: { read: cacheRead, write: cacheWrite }
+  };
+}
+
 /** opencode keeps a `message` table in `opencode.db` under its data home; `time` is epoch milliseconds. */
 export async function writeOpencodeDatabase(
   opencodeHome: string,
@@ -328,9 +341,6 @@ export async function writeOpencodeDatabase(
       "INSERT INTO message (id, session_id, time_created, time_updated, data) VALUES (?, ?, ?, ?, ?)"
     );
     for (const message of [...messages].sort((a, b) => a.timestampMs - b.timestampMs)) {
-      const cacheRead = message.usage.cacheReadTokens ?? 0;
-      const cacheWrite = message.usage.cacheWriteTokens ?? 0;
-      const reasoning = message.usage.reasoningTokens ?? 0;
       insert.run(
         message.messageId,
         message.sessionId,
@@ -344,13 +354,63 @@ export async function writeOpencodeDatabase(
           providerID: "fixture",
           cost: message.costUsd,
           time: { created: message.timestampMs, completed: message.timestampMs },
-          tokens: {
-            input: message.usage.inputTokens - cacheRead - cacheWrite,
-            output: message.usage.outputTokens - reasoning,
-            reasoning,
-            total: message.usage.inputTokens + message.usage.outputTokens,
-            cache: { read: cacheRead, write: cacheWrite }
-          }
+          tokens: opencodeTokenPayload(message.usage, true)
+        })
+      );
+    }
+  } finally {
+    db.close();
+  }
+  await utimes(path, new Date(mtimeMs), new Date(mtimeMs));
+  return path;
+}
+
+export interface OpencodeV2MessageFixture extends OpencodeMessageFixture {
+  readonly type?: "assistant" | "compaction";
+}
+
+/** OpenCode v2 stores messages in `session_message` with row-level `type` and nested `model.id`. */
+export async function writeOpencodeV2Database(
+  opencodeHome: string,
+  messages: readonly OpencodeV2MessageFixture[],
+  options: { readonly mtimeMs?: number; readonly preserveExisting?: boolean } = {}
+): Promise<string> {
+  const mtimeMs = options.mtimeMs ?? quietMtime(Date.now());
+  await mkdir(opencodeHome, { recursive: true });
+  const path = join(opencodeHome, "opencode.db");
+  if (options.preserveExisting !== true) {
+    await rm(path, { force: true });
+  }
+  const db = new DatabaseSync(path);
+  try {
+    db.exec(
+      "CREATE TABLE IF NOT EXISTS session_message (" +
+        "id TEXT PRIMARY KEY, session_id TEXT NOT NULL, type TEXT NOT NULL, seq INTEGER NOT NULL, " +
+        "time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL)"
+    );
+    const insert = db.prepare(
+      "INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    );
+    const sorted = [...messages].sort((a, b) => a.timestampMs - b.timestampMs);
+    for (let index = 0; index < sorted.length; index++) {
+      const message = sorted[index]!;
+      const type = message.type ?? "assistant";
+      insert.run(
+        message.messageId,
+        message.sessionId,
+        type,
+        index + 1,
+        message.timestampMs,
+        message.timestampMs,
+        JSON.stringify({
+          ...(type === "compaction" ? { status: "completed", reason: "auto" } : {}),
+          model: { id: message.model, providerID: "fixture" },
+          cost: message.costUsd,
+          time:
+            type === "compaction"
+              ? { created: message.timestampMs }
+              : { created: message.timestampMs, completed: message.timestampMs },
+          tokens: opencodeTokenPayload(message.usage, false)
         })
       );
     }

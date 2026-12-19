@@ -4,10 +4,42 @@ import SnorlaxKit
 import SwiftUI
 
 /// File name passed to `SMAppService.agent(plistName:)`. The plist is copied to
-/// `Contents/Library/LaunchAgents`. `register()` bootstraps the agent immediately,
-/// so only the Settings toggle calls it. Launching the app must not.
+/// `Contents/Library/LaunchAgents`. Launch never enables the login item on its own;
+/// when it is already enabled, `syncIfNeeded()` unregisters and re-registers once if
+/// the bundle path, plist content, or build version changed so `smd` drops any stale plist.
 enum LaunchAgentPlist {
     static let name = "io.github.perfectpan.snorlax.refresh.plist"
+}
+
+private final class SMAppServiceAdapter: LaunchAgentService {
+    private let service: SMAppService
+
+    init(plistName: String) {
+        service = SMAppService.agent(plistName: plistName)
+    }
+
+    var status: LaunchAgentStatus {
+        switch service.status {
+        case .notRegistered:
+            return .notRegistered
+        case .enabled:
+            return .enabled
+        case .requiresApproval:
+            return .requiresApproval
+        case .notFound:
+            return .notFound
+        @unknown default:
+            return .other
+        }
+    }
+
+    func register() throws {
+        try service.register()
+    }
+
+    func unregister() throws {
+        try service.unregister()
+    }
 }
 
 @MainActor
@@ -16,22 +48,41 @@ final class LoginItemModel: ObservableObject {
     @Published private(set) var enabled = false
     @Published private(set) var errorText: String?
 
-    private var service: SMAppService?
+    private var service: LaunchAgentService?
+    private let store: LaunchAgentFingerprintStore
+
+    init(store: LaunchAgentFingerprintStore = UserDefaultsLaunchAgentFingerprintStore()) {
+        self.store = store
+    }
 
     func refreshStatus() {
-        let service = currentService()
-        statusText = Self.describe(service.status)
-        enabled = service.status == .enabled || service.status == .requiresApproval
+        let status = currentService().status
+        statusText = Self.describe(status)
+        enabled = status == .enabled || status == .requiresApproval
+    }
+
+    func syncIfNeeded() {
+        let result = LaunchAgentSync.syncIfNeeded(
+            service: currentService(),
+            store: store,
+            current: LaunchAgentSync.fingerprint(plistName: LaunchAgentPlist.name)
+        )
+        if case let .failed(message) = result {
+            errorText = message
+        } else {
+            errorText = nil
+        }
+        refreshStatus()
     }
 
     func setEnabled(_ on: Bool) {
-        let service = currentService()
         do {
-            if on {
-                try service.register()
-            } else {
-                try service.unregister()
-            }
+            try LaunchAgentSync.setEnabled(
+                on,
+                service: currentService(),
+                store: store,
+                current: LaunchAgentSync.fingerprint(plistName: LaunchAgentPlist.name)
+            )
             errorText = nil
         } catch {
             errorText = error.localizedDescription
@@ -43,14 +94,14 @@ final class LoginItemModel: ObservableObject {
         SMAppService.openSystemSettingsLoginItems()
     }
 
-    private func currentService() -> SMAppService {
+    private func currentService() -> LaunchAgentService {
         if let service { return service }
-        let created = SMAppService.agent(plistName: LaunchAgentPlist.name)
+        let created = SMAppServiceAdapter(plistName: LaunchAgentPlist.name)
         service = created
         return created
     }
 
-    private static func describe(_ status: SMAppService.Status) -> String {
+    private static func describe(_ status: LaunchAgentStatus) -> String {
         switch status {
         case .notRegistered:
             return "not registered"
@@ -60,7 +111,7 @@ final class LoginItemModel: ObservableObject {
             return "requires approval in System Settings"
         case .notFound:
             return "not found (plist is missing from the bundle)"
-        default:
+        case .other:
             return "unknown"
         }
     }
@@ -68,7 +119,12 @@ final class LoginItemModel: ObservableObject {
 
 struct SettingsView: View {
     @ObservedObject var model: MenuModel
-    @StateObject private var loginItem = LoginItemModel()
+    @ObservedObject var loginItem: LoginItemModel
+
+    init(model: MenuModel) {
+        self.model = model
+        _loginItem = ObservedObject(wrappedValue: model.loginItem)
+    }
 
     var body: some View {
         Form {

@@ -5,7 +5,7 @@ Menu bar app and desktop widget. The generated `Snorlax.xcodeproj` is not commit
 ## Layout
 
 - `project.yml` — XcodeGen spec. Targets `Snorlax` (macOS 14+, `LSUIElement`, bundle id `io.github.perfectpan.snorlax`), `SnorlaxWidget`, and logic tests `SnorlaxKitTests`.
-- `Snorlax/` — SwiftUI `MenuBarExtra` and Settings. Not sandboxed. Launch does not call `SMAppService.register()`.
+- `Snorlax/` — SwiftUI `MenuBarExtra` and Settings. Not sandboxed. Launch never enables `SMAppService` on its own; when Launch at login is already enabled, launch reloads the agent once if the bundle path, plist content, or build version changed.
 - `SnorlaxWidget/` — WidgetKit extension, bundle id `io.github.perfectpan.snorlax.widget`, sandboxed. Kind `io.github.perfectpan.snorlax.usage`.
 - `SnorlaxKit/` — generated Codable types, snapshot loading, formatting, the collector client, pairing, the directory watcher, and the App Group copy. `swift test` runs here.
 - `Launcher/main.swift` — a compiled command-line tool target (`SnorlaxLauncher`), embedded as `Contents/Helpers/snorlax` and signed with Code Sign On Copy.
@@ -33,7 +33,17 @@ Swift types are generated from `packages/protocol/schema` by `pnpm --filter @riv
 
 The App Group entitlement on the app and the widget is `$(TeamIdentifierPrefix)io.github.perfectpan.snorlax`. Both Info.plists write the expanded value to `AppGroupIdentifier`. With no team, the prefix is empty and the id is `io.github.perfectpan.snorlax`.
 
-`register()` bootstraps the login item immediately. Only the Settings toggle calls it.
+Launch never registers a disabled login item on its own; only the Settings toggle enables or disables it. When Launch at login is already `.enabled`, launch compares `(bundlePath, plist SHA-256, CFBundleVersion)` against the last registered fingerprint in `UserDefaults` and runs `unregister()` + `register()` once if the app moved, the embedded plist changed, or the build version advanced, so `smd` and `launchd` drop stale plist registrations after an upgrade.
+
+## Release build and install
+
+Build a signed Release bundle with `MARKETING_VERSION` from `packages/collector/package.json` and a monotonic `CURRENT_PROJECT_VERSION` from `git rev-list --count HEAD`, and install it to `/Applications/Snorlax.app` so LaunchServices and BTM stay pinned to one stable path instead of `DerivedData`:
+
+```bash
+./apps/macos/build-release.sh --team <TEAM_ID> --install
+```
+
+When `/Applications/Snorlax.app` (or `DerivedData/Build/Products/Release/Snorlax.app`) is already signed with your team, `--team` can be omitted and the script reuses its `TeamIdentifier`. On launch, if Launch at login was already enabled, Snorlax automatically re-registers its agent from the installed bundle.
 
 ## Local verification (no Apple ID)
 
