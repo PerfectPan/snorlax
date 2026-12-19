@@ -9,6 +9,7 @@ import { readConfig } from "../../modules/config/config.ts";
 import { resolveDataDir } from "../../modules/data-dir/data-dir.ts";
 import { readLedgerStatus } from "../../modules/ledger/ledger.ts";
 import { SnorlaxPlatform } from "../../modules/platform/platform.ts";
+import { readPricing } from "../../modules/prices/prices.ts";
 import { readSnapshotFile } from "../../modules/snapshot-file/snapshot-file.ts";
 import { RuntimeInfo } from "../../modules/version/version.ts";
 
@@ -46,9 +47,10 @@ export const statusFlow = Effect.gen(function* () {
   const info = yield* RuntimeInfo;
   const dataDir = resolveDataDir(platform);
   const config = yield* readConfig(platform, dataDir);
+  const pricing = yield* readPricing(platform, dataDir);
   // Device id and last scan come from the ledger. Sync state and decode
   // failures are the last refresh's, persisted in the snapshot.
-  const ledger = yield* readLedgerStatus(platform, dataDir);
+  const ledger = yield* readLedgerStatus(platform, dataDir, pricing.version);
   const snapshot = yield* Effect.promise(() => readSnapshotFile(platform, dataDir));
   const installations = yield* Effect.promise(() => detectAgentsStatOnly(platform));
 

@@ -33,7 +33,7 @@ const humanDoctor = (payload: Doctor): string =>
 
 export const doctorCommand = {
   name: "doctor",
-  description: "checks: node, data directory, config, schedule, and the backend when paired",
+  description: "checks: node, data directory, config, prices, schedule, and the backend when paired",
   flags: {},
   run: () =>
     Effect.map(doctorFlow, (payload) => ({

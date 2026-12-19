@@ -26,6 +26,7 @@ each machine
 - **Your own backend.** Sync goes through a Worker deployed to your Cloudflare account. Without one, snorlax works
   on a single machine. Any service that implements the same HTTP interface can replace it.
 - **Linux too.** On Linux machines the collector runs headless and only uploads. Install and the systemd timer are described in [docs/guides/linux.md](docs/guides/linux.md). Pairing a machine is described in [docs/guides/pairing.md](docs/guides/pairing.md).
+- **Optional custom prices.** Models outside the bundled LiteLLM snapshot stay unpriced by default. To price private or gateway models on a machine, create `<data>/prices.json` mapping model names to either a bundled model alias (for example `"my-gateway/sonnet": "claude-sonnet-4-5"`) or USD-per-million-token rates (`{ "input": 2, "output": 8 }`), then run `snorlax rebuild --days 180`.
 
 ## Repository layout
 

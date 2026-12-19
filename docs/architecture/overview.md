@@ -80,8 +80,17 @@ for confirmation before running a 180-day rebuild without `--prune`; rebuilding 
 
 New table prices apply to new usage. Ordinary refreshes preserve the ledger's historical pricing version. Only a
 full `rebuild --days 180` records the new version for an already scanned ledger; a shorter rebuild does not.
-`status.pricingChanged` compares the ledger version to the bundled version, including a missing historic version.
-Custom model overrides are tracked separately in [#23](https://github.com/PerfectPan/snorlax/issues/23).
+`status.pricingChanged` compares the ledger version to the effective pricing version (the bundled snapshot version,
+plus a digest suffix when optional `<data>/prices.json` defines custom overrides or aliases), including a missing
+historic version.
+
+Optional `<data>/prices.json` lets each machine supply prices for models absent from the bundled table (or override
+bundled rates) by layering a custom `createPricing` table ahead of the bundled snapshot without changing the sync
+protocol. Entries map a model name to either an alias string naming a bundled model or an object of
+USD-per-million-token rates (`input`, `output`, optional `cacheRead`, `cacheWrite`, `cacheWrite1h`). Matching uses
+agent-kit's exact/date/effort/provider-prefix lookup rather than substring matching, so overriding a model does not
+reprice sibling variants. When the file is absent or empty, snorlax uses the bundled table unchanged. Invalid or
+unreadable files fail `refresh`, `rebuild`, `status`, and the `prices` check in `doctor`.
 
 ## Snapshot and compatibility
 

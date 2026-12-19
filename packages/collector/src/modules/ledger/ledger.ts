@@ -19,6 +19,7 @@ import { errorMessage } from "../../core/error-message/error-message.ts";
 import { buildSnapshot } from "../../core/snapshot/snapshot.ts";
 import { readConfig, type ConfigInvalid } from "../config/config.ts";
 import type { LogFieldValue, Logger } from "../log/log.ts";
+import { readPricing, type PricesInvalid } from "../prices/prices.ts";
 import { writeSnapshot, type SnapshotWriteFailed } from "../snapshot-file/snapshot-file.ts";
 import { holdLedgerLock, LedgerLockHeld } from "./lock.ts";
 import { LedgerBackupFailed, LedgerSchemaTooNew, prepareMigrations } from "./migrations.ts";
@@ -662,7 +663,8 @@ export const openLedger = (
  */
 export const readLedgerStatus = (
   platform: Pick<Platform, "fs"> & { readonly sqlite?: PlatformSqlite },
-  dataDir: string
+  dataDir: string,
+  currentPricingVersion: string = PRICING_VERSION
 ): Effect.Effect<
   { readonly deviceId: string; readonly lastScanCompletedAt: number | null; readonly pricingChanged: boolean } | null,
   LedgerUnreadable | LedgerNotSnorlax
@@ -698,7 +700,7 @@ export const readLedgerStatus = (
     return {
       deviceId: meta.deviceId,
       lastScanCompletedAt: meta.lastScanCompletedAt,
-      pricingChanged: meta.lastScanCompletedAt !== null && meta.pricingVersion !== PRICING_VERSION
+      pricingChanged: meta.lastScanCompletedAt !== null && meta.pricingVersion !== currentPricingVersion
     };
   });
 
@@ -802,6 +804,7 @@ export const scanAndCommit = <E>(
   | LedgerSchemaTooNew
   | LedgerBackupFailed
   | ConfigInvalid
+  | PricesInvalid
   | SnapshotWriteFailed
   | E
 > =>
@@ -816,9 +819,10 @@ export const scanAndCommit = <E>(
       }
       const startedAt = platform.clock.monotonic();
       yield* holdLedgerLock(platform, dataDir);
+      const pricing = yield* readPricing(platform, dataDir);
       const now = platform.clock.now();
       const ledger = yield* openLedger({ fs: platform.fs, sqlite }, dataDir);
-      const scanned = yield* commitScan(platform, ledger, run.window(ledger, now), now);
+      const scanned = yield* commitScan(platform, ledger, run.window(ledger, now), now, pricing);
       const report: SyncReport =
         deps.sync === undefined ? { state: "unpaired", pushed: 0, pulled: 0, at: null } : yield* deps.sync(ledger);
       const config = yield* readConfig(platform, dataDir);

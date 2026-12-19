@@ -40,6 +40,7 @@ export const FAILURES = {
   SnapshotUnreadable: { code: "data-dir", exit: 1 },
   StatusReadFailed: { code: "data-dir", exit: 1 },
   ConfigInvalid: { code: "data-dir", exit: 1 },
+  PricesInvalid: { code: "data-dir", exit: 1 },
   DataDirCreateFailed: { code: "data-dir", exit: 1 },
   SnapshotWriteFailed: { code: "data-dir", exit: 1 },
   LedgerLockHeld: { code: "locked", exit: 1 },

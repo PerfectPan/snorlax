@@ -168,6 +168,14 @@ describe("status", () => {
     expect(exitCode).toBe(1);
   });
 
+  it("exits 1 with code data-dir when prices.json is present but invalid", async () => {
+    const { exitCode, stdout } = await runCommand(["status", "--json"], {
+      [`${DATA_DIR}/prices.json`]: "{not json"
+    });
+    expect(z.parse(failureCodeSchema, JSON.parse(stdout)).error.code).toBe("data-dir");
+    expect(exitCode).toBe(1);
+  });
+
   it("writes one command line to the log for a successful and a failed run", async () => {
     const ok = await runCommand(["status", "--json"], {});
     expect(ok.nodeFiles.appended).toHaveLength(1);
@@ -182,7 +190,14 @@ describe("doctor", () => {
     const { exitCode, stdout } = await runCommand(["doctor", "--json"], withConfig());
     const doctor = z.parse(doctorSchema, JSON.parse(stdout));
     expect(doctor.healthy).toBe(true);
-    expect(doctor.checks.map((check) => check.id)).toEqual(["node-version", "data-dir", "config", "schedule", "sync"]);
+    expect(doctor.checks.map((check) => check.id)).toEqual([
+      "node-version",
+      "data-dir",
+      "config",
+      "prices",
+      "schedule",
+      "sync"
+    ]);
     expect(doctor.checks.find((check) => check.id === "sync")).toEqual({
       id: "sync",
       status: "ok",
@@ -230,6 +245,28 @@ describe("doctor", () => {
     expect(doctor.checks.find((check) => check.id === "config")?.status).toBe("error");
     expect(doctor.checks.find((check) => check.id === "sync")).toBeUndefined();
     expect(doctor.healthy).toBe(false);
+  });
+
+  it("reports valid and corrupt prices.json in the prices check", async () => {
+    const ok = await runCommand(["doctor", "--json"], {
+      ...withConfig(),
+      [`${DATA_DIR}/prices.json`]: JSON.stringify({ "private-model": { input: 1, output: 2 } })
+    });
+    const okDoctor = z.parse(doctorSchema, JSON.parse(ok.stdout));
+    expect(okDoctor.healthy).toBe(true);
+    expect(okDoctor.checks.find((check) => check.id === "prices")).toEqual({
+      id: "prices",
+      status: "ok",
+      detail: "prices.json parses (1 custom entry)"
+    });
+
+    const bad = await runCommand(["doctor", "--json"], {
+      ...withConfig(),
+      [`${DATA_DIR}/prices.json`]: JSON.stringify({ "private-model": "unknown-target" })
+    });
+    const badDoctor = z.parse(doctorSchema, JSON.parse(bad.stdout));
+    expect(badDoctor.healthy).toBe(false);
+    expect(badDoctor.checks.find((check) => check.id === "prices")?.status).toBe("error");
   });
 
   it("redacts the home directory out of check details", async () => {
@@ -299,6 +336,7 @@ describe("doctor", () => {
         ["node-version", "ok"],
         ["data-dir", "ok"],
         ["config", "ok"],
+        ["prices", "ok"],
         ["schedule", "error"],
         ["sync", "ok"]
       ]);
