@@ -195,13 +195,13 @@ publisher does not authorize another.
 - **Version PR**: see step 3 above. Its title already passes `gh repo-checks pr-title`; bot PRs skip the description check.
 - **Renovate npm PRs**: `renovate.json` enables the `npm` and `github-actions` managers, runs Mondays 00:00–06:59
   `Asia/Shanghai`, waits 7 days after a release (`minimumReleaseAge`, above `pnpm-workspace.yaml`'s 1-day install
-  policy), uses `rangeStrategy: "bump"`, caps concurrent PRs at 5, and keeps `automerge: false` (`osvVulnerabilityAlerts`
-  is enabled). Minor/patch updates and majors are grouped separately; dedicated groups cover the `vite-plus` toolchain
-  (`packages:vitePlus` plus the `@voidzero-dev/vite-plus-core` catalog alias so `vite-plus` and `vite` stay in lockstep)
-  and `pnpm` (`packageManager`). Node runtime pins (`engines`, `devEngines.runtime`, `.node-version`, major `@types/node`)
-  and `@perfectpan/lint-config` (Git dependency upgraded alongside code fixes) are disabled for bot updates. Bot PRs
-  carry no changeset; add a `patch` changeset for `@rivus/snorlax` before merging when an update changes bundled output
-  or runtime behavior.
+  policy; `vulnerabilityAlerts.minimumReleaseAge` is 2 days), uses `rangeStrategy: "bump"`, caps concurrent PRs at 5,
+  and keeps `automerge: false` (`osvVulnerabilityAlerts` is enabled). Minor/patch updates and majors are grouped
+  separately, and `pnpm` (`packageManager`) has its own group. The `vite-plus` release unit (`vite-plus`, `vite`,
+  `vitest`, `@voidzero-dev/vite-plus-core`) is disabled for bot PRs and upgraded manually with `vp migrate`. Node
+  runtime pins (`engines`, `devEngines.runtime`, `.node-version`, major `@types/node`) and `@perfectpan/lint-config`
+  (Git dependency upgraded alongside code fixes) are also disabled for bot updates. Bot PRs carry no changeset; add a
+  `patch` changeset for `@rivus/snorlax` before merging when an update changes bundled output or runtime behavior.
 - **Renovate GitHub Actions PRs**: minor/patch updates share one group and majors open individually. Workflows reference
   actions by their major version tag (for example `actions/checkout@v7` to `@v8`), and `publish.yml` references the shared
   release workflow's `@v1` tag. Merge updates for this repository's own workflows (`ci.yml`, `publish.yml`); keep `review.yml`
