@@ -60,10 +60,7 @@ export const pullBuckets = async (
   const rows = await readBucketsAfter(db, cursor.after, cursor.limit);
   const last = rows.at(-1);
   return {
-    buckets: rows.map(({ seq, ...bucket }) => {
-      void seq;
-      return bucket;
-    }),
+    buckets: rows.map(({ seq: _seq, ...bucket }) => bucket),
     next: last === undefined ? null : last.seq
   };
 };
