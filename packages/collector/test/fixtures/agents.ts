@@ -40,9 +40,7 @@ const claudeUsage = (usage: UsageCounts): Record<string, unknown> => {
     cache_read_input_tokens: cacheRead,
     cache_creation_input_tokens: cacheWrite,
     output_tokens: usage.outputTokens,
-    ...(usage.reasoningTokens === undefined
-      ? {}
-      : { output_tokens_details: { thinking_tokens: usage.reasoningTokens } })
+    output_tokens_details: usage.reasoningTokens === undefined ? undefined : { thinking_tokens: usage.reasoningTokens }
   };
 };
 
@@ -273,11 +271,11 @@ export async function writeGrokSession(home: string, fixture: GrokSessionFixture
           cacheCreationTokens: turn.usage.cacheWriteTokens ?? 0,
           reasoningTokens: turn.usage.reasoningTokens ?? 0,
           modelCalls: turn.modelCalls,
-          ...(turn.costUsdTicks === undefined ? {} : { costUsdTicks: turn.costUsdTicks }),
-          ...(turn.modelUsage === undefined
-            ? {}
-            : {
-                modelUsage: Object.fromEntries(
+          costUsdTicks: turn.costUsdTicks,
+          modelUsage:
+            turn.modelUsage === undefined
+              ? undefined
+              : Object.fromEntries(
                   Object.entries(turn.modelUsage).map(([model, share]) => [
                     model,
                     {
@@ -287,12 +285,11 @@ export async function writeGrokSession(home: string, fixture: GrokSessionFixture
                       cachedReadTokens: share.usage.cacheReadTokens ?? 0,
                       cacheCreationTokens: share.usage.cacheWriteTokens ?? 0,
                       reasoningTokens: share.usage.reasoningTokens ?? 0,
-                      ...(share.modelCalls === undefined ? {} : { modelCalls: share.modelCalls }),
-                      ...(share.costUsdTicks === undefined ? {} : { costUsdTicks: share.costUsdTicks })
+                      modelCalls: share.modelCalls,
+                      costUsdTicks: share.costUsdTicks
                     }
                   ])
                 )
-              })
         }
       }
     })),

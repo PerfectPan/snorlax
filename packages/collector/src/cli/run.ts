@@ -11,7 +11,7 @@ import type { Secrets } from "../capabilities/secrets/secrets.ts";
 import { PairStdin } from "../commands/pair/stdin.ts";
 import { errorMessage } from "../core/error-message/error-message.ts";
 import { resolveDataDir } from "../modules/data-dir/data-dir.ts";
-import { appendingLogger } from "../modules/log/log.ts";
+import { appendingLogger, type LogFieldValue } from "../modules/log/log.ts";
 import { NodeFiles, SnorlaxPlatform } from "../modules/platform/platform.ts";
 import { RuntimeInfo } from "../modules/version/version.ts";
 import { CliEnv } from "./env.ts";
@@ -217,12 +217,12 @@ export const runCli = (argv: readonly string[], base: Layer.Layer<CliBase>): Eff
       dataDirDeleted !== true
     ) {
       const log = appendingLogger(platform, yield* NodeFiles, resolveDataDir(platform));
-      yield* log.event("command", {
-        name: commandName,
-        exitCode,
-        ...(failureCode === undefined ? {} : { error: failureCode }),
-        durationMs: Math.round(platform.clock.monotonic() - startedAt)
-      });
+      const fields: Record<string, LogFieldValue> = { name: commandName, exitCode };
+      if (failureCode !== undefined) {
+        fields.error = failureCode;
+      }
+      fields.durationMs = Math.round(platform.clock.monotonic() - startedAt);
+      yield* log.event("command", fields);
     }
     return yield* Effect.fail(new CliExit(exitCode));
   }).pipe(

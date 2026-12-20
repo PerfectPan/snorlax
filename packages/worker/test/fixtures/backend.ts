@@ -55,15 +55,18 @@ export const call = async (handler: Handler, request: Request): Promise<CallResu
   return { status: response.status, body: text === "" ? null : (JSON.parse(text) as unknown), response };
 };
 
-export const jsonRequest = (method: string, path: string, options?: { body?: unknown; token?: string }): Request =>
-  new Request(`https://snorlax.test${path}`, {
-    method,
-    headers: {
-      ...(options?.token === undefined ? {} : { Authorization: `Bearer ${options.token}` }),
-      ...(options?.body === undefined ? {} : { "Content-Type": "application/json" })
-    },
-    ...(options?.body === undefined ? {} : { body: JSON.stringify(options.body) })
-  });
+export const jsonRequest = (method: string, path: string, options?: { body?: unknown; token?: string }): Request => {
+  const headers: Record<string, string> = {};
+  if (options?.token !== undefined) {
+    headers.Authorization = `Bearer ${options.token}`;
+  }
+  const init: RequestInit = { method, headers };
+  if (options?.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(options.body);
+  }
+  return new Request(`https://snorlax.test${path}`, init);
+};
 
 const DEVICE_A_ID = "6f1c8d2e-4a3b-4c5d-9e6f-7a8b9c0d1e2f";
 const DEVICE_B_ID = "0b2a4d6c-8e9f-4a1b-b3c5-d7e9f0a1b2c3";

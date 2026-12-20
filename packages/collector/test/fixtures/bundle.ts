@@ -73,19 +73,28 @@ export const bundleEnv = (where: BundleHome): Record<string, string> => {
       );
     }
   }
-  return {
+  const env: Record<string, string> = {
     ...where.extraEnv,
     HOME: where.home,
-    ...(where.omitSnorlaxHome === true ? {} : { SNORLAX_HOME: where.dataDir ?? join(where.home, "data") }),
     SNORLAX_LAUNCHCTL: launchctl,
     SNORLAX_SYSTEMCTL: systemctl,
     SNORLAX_SECURITY: security,
     SNORLAX_SECRET_TOOL: secretTool,
-    PATH: "/usr/bin:/bin",
-    ...(where.xdgConfigHome === undefined ? {} : { XDG_CONFIG_HOME: where.xdgConfigHome }),
-    ...(where.xdgDataHome === undefined ? {} : { XDG_DATA_HOME: where.xdgDataHome }),
-    ...(where.os === undefined ? {} : { SNORLAX_OS: where.os })
+    PATH: "/usr/bin:/bin"
   };
+  if (where.omitSnorlaxHome !== true) {
+    env.SNORLAX_HOME = where.dataDir ?? join(where.home, "data");
+  }
+  if (where.xdgConfigHome !== undefined) {
+    env.XDG_CONFIG_HOME = where.xdgConfigHome;
+  }
+  if (where.xdgDataHome !== undefined) {
+    env.XDG_DATA_HOME = where.xdgDataHome;
+  }
+  if (where.os !== undefined) {
+    env.SNORLAX_OS = where.os;
+  }
+  return env;
 };
 
 const requireBundle = (): void => {

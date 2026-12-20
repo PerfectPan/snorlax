@@ -1291,7 +1291,7 @@ describe("systemd user timer", () => {
       dataDir: overrides?.snorlaxHome ?? dataDirOf(env.home),
       systemctl: env.systemctl,
       os: "linux",
-      ...(overrides?.xdgConfigHome === undefined ? {} : { xdgConfigHome: overrides.xdgConfigHome })
+      xdgConfigHome: overrides?.xdgConfigHome
     });
 
   const unitDirOf = (home: string, xdgConfigHome?: string): string =>

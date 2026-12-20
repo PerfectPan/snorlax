@@ -281,7 +281,7 @@ const open = async (fail?: "put" | "register"): Promise<Harness> => {
               stdout: out.sink,
               stderr: err.sink,
               colors: false,
-              ...(stdin === undefined ? {} : { stdin })
+              stdin
             })
           ),
           Backend.layer(lab.fetchImpl),
