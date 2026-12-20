@@ -41,7 +41,7 @@ describe("partRequestCounts", () => {
       granularity: "turn",
       timestamp: 0,
       usage,
-      ...(overrides.modelCalls === undefined ? {} : { modelCalls: overrides.modelCalls }),
+      modelCalls: overrides.modelCalls,
       usageByModel: overrides.usageByModel
     });
 

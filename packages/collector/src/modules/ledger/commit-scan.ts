@@ -12,7 +12,8 @@ import {
 } from "../../core/buckets/buckets.ts";
 import { defaultPricing, type ResolvedPricing } from "../prices/prices.ts";
 import { collectUsage, type ScanOutcome } from "../scan/scan.ts";
-import type { Ledger, LedgerUnreadable, PersistedScanState } from "./ledger.ts";
+import type { LedgerUnreadable, PersistedScanState } from "./rows.ts";
+import type { Ledger } from "./store.ts";
 
 /**
  * The default version of the bundled LiteLLM snapshot without custom `<data>/prices.json` overrides.
@@ -21,7 +22,7 @@ import type { Ledger, LedgerUnreadable, PersistedScanState } from "./ledger.ts";
 export const PRICING_VERSION = litellmPricesVersion;
 
 /** How a rebuild replaces existing buckets inside its window. */
-export interface RebuildWindow {
+interface RebuildWindow {
   /** First UTC hour (seconds) included in the rebuild window. */
   readonly startHour: number;
   /**

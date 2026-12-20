@@ -317,13 +317,14 @@ describe("Authorization header", () => {
     ] as const;
     for (const authorization of ["Token x", "Basic dXNlcjpwYXNz", "Bearer", "Bearer two words"]) {
       for (const [method, path, body] of routes) {
-        const response = await handler(
-          new Request(`https://snorlax.test${path}`, {
-            method,
-            headers: { Authorization: authorization, "Content-Type": "application/json" },
-            ...(body === undefined ? {} : { body: JSON.stringify(body) })
-          })
-        );
+        const init: RequestInit = {
+          method,
+          headers: { Authorization: authorization, "Content-Type": "application/json" }
+        };
+        if (body !== undefined) {
+          init.body = JSON.stringify(body);
+        }
+        const response = await handler(new Request(`https://snorlax.test${path}`, init));
         expect(response.status, `${authorization} on ${method} ${path}`).toBe(401);
         expect(z.parse(httpErrorSchema, await response.json()).error.code).toBe("unauthorized");
       }

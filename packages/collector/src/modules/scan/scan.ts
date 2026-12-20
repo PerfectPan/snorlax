@@ -33,7 +33,7 @@ export async function collectUsage(
   const scan = scanUsage(platform, {
     since: options.since,
     signal: options.signal,
-    ...(options.state === undefined ? {} : { state: options.state })
+    state: options.state
   });
   let records = 0;
   let failures = 0;
