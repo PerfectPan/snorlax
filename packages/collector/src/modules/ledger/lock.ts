@@ -3,7 +3,11 @@ import { join } from "node:path";
 import { acquireProcessLock, type ProcessLockPlatform } from "@rivus/agent-kit-collab/process-lock";
 import { Data, Duration, Effect, type Scope } from "effect";
 
-/** How long a refresh waits for the ledger lock before giving up. */
+/**
+ * How long a refresh waits for the ledger lock before giving up.
+ *
+ * @internal
+ */
 export const LOCK_WAIT_MS = 60_000;
 
 /** The ledger lock could not be taken within `LOCK_WAIT_MS`: another snorlax process holds it. */

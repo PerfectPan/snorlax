@@ -32,11 +32,12 @@ import {
   renderRefreshLauncher
 } from "../src/capabilities/scheduler/launcher.ts";
 import { launchAgentLauncherPath, renderLaunchAgentPlist } from "../src/capabilities/scheduler/plist.ts";
-import { renderRefreshTimer, serviceEnvironment, serviceLauncherPath } from "../src/capabilities/scheduler/units.ts";
+import { renderRefreshTimer, serviceLauncherPath } from "../src/capabilities/scheduler/units.ts";
 import { DataDirNotDeletable, resolvedDeletableDataDir } from "../src/commands/uninstall/delete-data.ts";
 import { resolveDataDir } from "../src/modules/data-dir/data-dir.ts";
 import { quietMtime, writeClaudeSession, writeCodexRollout } from "./fixtures/agents.ts";
 import { bundle, runBundle, runBundleAsync, spawnBundle } from "./fixtures/bundle.ts";
+import { serviceEnvironment } from "./fixtures/scheduler.ts";
 import { writeSecretStubs } from "./fixtures/secret-stubs.ts";
 
 /**

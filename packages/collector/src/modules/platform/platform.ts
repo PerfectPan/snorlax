@@ -34,6 +34,7 @@ export interface NodeFileOps {
   mode(path: string): Promise<number | undefined>;
 }
 
+/** @internal */
 export const nodeFileOps: NodeFileOps = {
   async append(path, data) {
     await appendFile(path, data, "utf8");

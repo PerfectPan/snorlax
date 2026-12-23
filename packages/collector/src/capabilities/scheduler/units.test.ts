@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { LAUNCHER_SHELL, launcherPath } from "./launcher.ts";
+import { serviceEnvironment } from "../../../test/fixtures/scheduler.ts";
 import {
   parseSystemctlShow,
   parseSystemctlUnitPath,
   quoteSystemdWord,
   renderRefreshService,
   renderRefreshTimer,
-  serviceEnvironment,
   serviceLauncherPath,
   unquoteSystemdWord,
   userConfigUnitDir

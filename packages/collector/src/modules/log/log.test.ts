@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { Effect } from "effect";
 
-import { createLogger, LOG_FILES_KEPT } from "./log.ts";
+import { appendingLogger, LOG_FILES_KEPT, type LogOptions, type Logger } from "./log.ts";
 import { nodeFileOps } from "../platform/platform.ts";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
@@ -25,10 +25,19 @@ afterAll(async () => {
 
 const logPath = (): string => join(dataDir, "logs", "snorlax.log");
 
-describe("createLogger", () => {
+async function openTestLogger(
+  platform: ReturnType<typeof createNodePlatform>,
+  dir: string,
+  options?: LogOptions
+): Promise<Logger> {
+  await platform.fs.mkdir(join(dir, "logs"));
+  return appendingLogger(platform, nodeFileOps, dir, options);
+}
+
+describe("appendingLogger", () => {
   it("writes one line per event with an ISO timestamp prefix", async () => {
     const platform = createNodePlatform({ home: dataDir });
-    const logger = await Effect.runPromise(createLogger(platform, nodeFileOps, dataDir));
+    const logger = await openTestLogger(platform, dataDir);
     await Effect.runPromise(logger.event("command", { name: "status", exitCode: 0 }));
     await Effect.runPromise(logger.event("refresh-summary", { records: 412, failures: 0 }));
 
@@ -40,7 +49,7 @@ describe("createLogger", () => {
 
   it("redacts home paths and secret-shaped values from every line", async () => {
     const platform = createNodePlatform({ home: dataDir });
-    const logger = await Effect.runPromise(createLogger(platform, nodeFileOps, dataDir));
+    const logger = await openTestLogger(platform, dataDir);
     await Effect.runPromise(logger.event("probe", { path: `${dataDir}/sessions`, token: "sk-ant-api03-abcdef" }));
 
     const line = (await readFile(logPath(), "utf8")).trim().split("\n").at(-1) ?? "";
@@ -54,7 +63,7 @@ describe("createLogger", () => {
     const rotateDir = await mkdtemp(join(tmpdir(), "snorlax-rotate-"));
     try {
       const platform = createNodePlatform({ home: rotateDir });
-      const logger = await Effect.runPromise(createLogger(platform, nodeFileOps, rotateDir, { maxBytes: 240 }));
+      const logger = await openTestLogger(platform, rotateDir, { maxBytes: 240 });
       for (let index = 0; index < 12; index += 1) {
         await Effect.runPromise(logger.event("tick", { index }));
       }
@@ -78,7 +87,7 @@ describe("createLogger", () => {
 
   it("never fails the command when the log directory disappears", async () => {
     const platform = createNodePlatform({ home: dataDir });
-    const logger = await Effect.runPromise(createLogger(platform, nodeFileOps, dataDir));
+    const logger = await openTestLogger(platform, dataDir);
     await rm(join(dataDir, "logs"), { recursive: true, force: true });
     await expect(Effect.runPromise(logger.event("after-remove"))).resolves.toBeUndefined();
   });

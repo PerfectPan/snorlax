@@ -25,6 +25,7 @@ import {
 import type { PlatformSqlite } from "./sqlite.ts";
 import { ledgerOn, openConnection, type Ledger } from "./store.ts";
 
+/** @internal */
 export interface LedgerPlatform {
   readonly fs: Platform["fs"];
   /** The ledger needs SQLite; the Node platform has it, and refresh refuses to run without it. */
@@ -58,6 +59,8 @@ export class LedgerPlatformUnsupported extends Data.TaggedError("LedgerPlatformU
  * Opens (creating on first run) `<data>/ledger.db` for the rest of the scope, migrates it to `SCHEMA_VERSION`
  * with a backup first, and makes sure the `meta` row with its device id exists. The device id is generated once
  * per data directory and never derived from the host name. The connection closes with the scope.
+ *
+ * @internal
  */
 export const openLedger = (
   platform: LedgerPlatform,

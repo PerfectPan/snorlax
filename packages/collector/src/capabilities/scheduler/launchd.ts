@@ -5,8 +5,8 @@ import { Cause, Data, Effect, type Context } from "effect";
 
 import { errorMessage } from "../../core/error-message/error-message.ts";
 import {
-  runSchedulerCommand,
-  schedulerCommandFailure,
+  createSchedulerRunner,
+  schedulerBinary,
   runningCliPath,
   type SchedulerPlatform,
   UNIT_FILE_MODE
@@ -39,8 +39,6 @@ export class UserIdUnavailable extends Data.TaggedError("UserIdUnavailable")<{ r
 /** `launchctl` could not be started, did not finish, or exited non-zero. */
 export class LaunchctlFailed extends Data.TaggedError("LaunchctlFailed")<{ readonly message: string }> {}
 
-type LaunchctlResult = Awaited<ReturnType<SchedulerPlatform["process"]["run"]>>;
-
 /**
  * The loaded service with this label is not provably loaded from the CLI's own plist: Snorlax.app's Launch
  * at login owns it, or `launchctl print` names no plist.
@@ -55,14 +53,6 @@ export class PlistRemoveFailed extends Data.TaggedError("PlistRemoveFailed")<{ r
 
 const DEFAULT_LAUNCHCTL = "/bin/launchctl";
 
-const launchctlBinary = (platform: Pick<Platform, "env">): string => {
-  const override = platform.env.SNORLAX_LAUNCHCTL;
-  if (override === undefined || override === "") {
-    return DEFAULT_LAUNCHCTL;
-  }
-  return override;
-};
-
 const launchctlFailed = (message: string): LaunchctlFailed => new LaunchctlFailed({ message });
 
 const currentUid: Effect.Effect<number, UserIdUnavailable> = Effect.suspend(() => {
@@ -74,19 +64,11 @@ const currentUid: Effect.Effect<number, UserIdUnavailable> = Effect.suspend(() =
 
 const guiDomain = (uid: number): string => `gui/${uid}`;
 
-const runLaunchctl = (
-  platform: SchedulerPlatform,
-  args: readonly string[]
-): Effect.Effect<LaunchctlResult, LaunchctlFailed> =>
-  runSchedulerCommand(platform, {
-    program: launchctlBinary(platform),
-    name: "launchctl",
-    args,
-    fail: launchctlFailed
-  });
-
-const launchctlFailure = (result: LaunchctlResult, action: string): LaunchctlFailed =>
-  schedulerCommandFailure(result, { name: "launchctl", action, fail: launchctlFailed });
+const { run: runLaunchctl, failure: launchctlFailure } = createSchedulerRunner({
+  program: (platform) => schedulerBinary(platform, "SNORLAX_LAUNCHCTL", DEFAULT_LAUNCHCTL),
+  name: "launchctl",
+  fail: launchctlFailed
+});
 
 /**
  * The launchd target install and uninstall share: the data directory checked absolute, then this user's

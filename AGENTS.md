@@ -44,7 +44,7 @@ pnpm install
 # After adding or changing a dependency, refresh the lockfile and commit it:
 pnpm install
 
-# Aggregate gate: format:check, duplicates, build, lint, typecheck, test:
+# Aggregate gate: format:check, duplicates, build, lint, knip, knip:production, typecheck, test:
 pnpm run check
 
 # Pending change records (CI runs it before the aggregate gate; gh-repo-checks v1.4.0 or later):
@@ -54,6 +54,7 @@ gh repo-checks release-plan
 pnpm run format        # or format:check
 pnpm run build
 pnpm run lint          # vp lint: oxlint with type-aware rules and TypeScript diagnostics
+pnpm run knip          # or knip:production
 pnpm run typecheck
 pnpm run test
 
@@ -118,7 +119,7 @@ For non-trivial changes:
 - Organize code by domain boundaries, layer boundaries, and test boundaries before mechanical one-file-per-export preferences.
 - Put unit tests next to the code they test (for TypeScript, `foo.test.ts` beside `foo.ts`; other languages follow their own convention). Integration tests, which cross modules, run a built artifact, or go through an external boundary such as HTTP or a database, live in the package's `test/` directory, with shared fixtures under `test/fixtures/`.
 - Keep domain rules, application services, infrastructure adapters, UI/CLI entrypoints, persistence, and test fixtures separated when those responsibilities exist.
-- JavaScript or TypeScript projects take shared lint, format, and `tsconfig` rules from the `PerfectPan/lint-config` repository; see its README. Extend those shared configs instead of copying them.
+- JavaScript or TypeScript projects take shared lint, format, and `tsconfig` rules from the `PerfectPan/lint-config` repository; see its README. Extend those shared configs instead of copying them. Workspace `vite.config.ts` files must not relax shared `@perfectpan/lint-config/vite-plus` rules (`scripts/vite-config-policy.test.ts` enforces this).
 - Do not introduce a shared abstraction unless it removes real duplication, clarifies a boundary, or matches an existing project pattern.
 - When a file starts mixing multiple responsibilities or layers, split by responsibility rather than by arbitrary size.
 

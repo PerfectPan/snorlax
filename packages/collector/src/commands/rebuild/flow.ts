@@ -16,6 +16,8 @@ export interface RebuildOptions {
 /**
  * The first UTC hour a rebuild of `days` days rescans: the window is hour-aligned so no bucket
  * is half inside it. The window rolls back from now by whole days; source logs may already have been deleted.
+ *
+ * @internal
  */
 export function rebuildStartHour(now: number, days: number): number {
   return Math.floor((now - days * 86_400_000) / 3_600_000) * 3600;
@@ -29,6 +31,8 @@ export function rebuildStartHour(now: number, days: number): number {
  * `sessions_seen` rows from the window start so deleted logs become zero locally and on synced devices.
  * Only a rebuild of the longest window records the current pricing version; a shorter one leaves older days at
  * the prices they had.
+ *
+ * @internal
  */
 export const rebuildScan = (days: number, options?: RebuildOptions): ScanRun => {
   const prune = options?.prune === true;

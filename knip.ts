@@ -3,20 +3,25 @@ import type { KnipConfig } from 'knip';
 
 // Package entry points resolve from package.json bin/exports; the inline *.test.ts
 // files are discovered by vitest. apps/macos is the Swift host and has no
-// JavaScript for Knip to analyze. Unused exports/types are staged for a
-// dedicated cleanup pass; configuration and tag hints still fail the run.
+// JavaScript for Knip to analyze. Both `knip` and `knip --production` run in `pnpm run check`.
 const config: KnipConfig = {
   ...knip,
+  // `scripts` is repo-only automation (not shipped), so exclude it in `--production` runs.
+  ignoreWorkspaces: ['scripts!'],
   workspaces: {
     '.': {},
-    'packages/collector': {},
+    'packages/collector': {
+      project: ['**/*.{ts,mts,cts,js,mjs,cjs}!', '!test/**!']
+    },
     'packages/protocol': {
+      project: ['**/*.{ts,mts,cts,js,mjs,cjs}!', '!scripts/**!'],
       // quicktype is a CLI spawned by scripts/generate-swift.ts for Swift codegen.
       ignoreDependencies: ['quicktype']
     },
     'packages/worker': {
-      // cloudflare.config.ts is read by the Wrangler-based `cf` deploy CLI, not imported.
-      entry: ['cloudflare.config.ts'],
+      project: ['**/*.{ts,mts,cts,js,mjs,cjs}!', '!test/**!'],
+      // src/index.ts is the Worker entry built by `cf`; cloudflare.config.ts is read by the `cf` CLI.
+      entry: ['src/index.ts!', 'cloudflare.config.ts'],
       // wrangler is the bundling engine behind `cf` (see pnpm-workspace.yaml).
       ignoreDependencies: ['wrangler']
     },

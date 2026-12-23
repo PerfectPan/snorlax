@@ -86,7 +86,11 @@ const MIGRATIONS: readonly Migration[] = [
   }
 ];
 
-/** The schema version this build writes; the last entry of `MIGRATIONS`. */
+/**
+ * The schema version this build writes; the last entry of `MIGRATIONS`.
+ *
+ * @internal
+ */
 export const SCHEMA_VERSION = MIGRATIONS.at(-1)?.version ?? 0;
 
 /** How many `ledger.db.bak-v*` files the data directory keeps. */
@@ -101,6 +105,7 @@ export interface LedgerBackup {
   readonly path: string;
 }
 
+/** @internal */
 export async function listBackups(fs: Platform["fs"], dataDir: string): Promise<LedgerBackup[]> {
   const entries = await fs.list(dataDir);
   return entries

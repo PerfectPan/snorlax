@@ -1,12 +1,11 @@
 import { join } from "node:path";
 
-import type { Platform } from "@rivus/agent-kit/platform";
 import { Data, Effect, type Context } from "effect";
 
 import { errorMessage } from "../../core/error-message/error-message.ts";
 import {
-  runSchedulerCommand,
-  schedulerCommandFailure,
+  createSchedulerRunner,
+  schedulerBinary,
   runningCliPath,
   type SchedulerPlatform,
   UNIT_FILE_MODE
@@ -78,32 +77,14 @@ const ENABLE_ARGS = ["--user", "enable", "--now", TIMER_NAME] as const;
 const DISABLE_ARGS = ["--user", "disable", "--now", TIMER_NAME] as const;
 const SHOW_UNIT_PATH_ARGS = ["--user", "show", "--property=UnitPath", "--no-pager"] as const;
 
-const systemctlBinary = (platform: Pick<Platform, "env">): string => {
-  const override = platform.env.SNORLAX_SYSTEMCTL;
-  if (override === undefined || override === "") {
-    return DEFAULT_SYSTEMCTL;
-  }
-  return override;
-};
-
 const systemctlFailed = (message: string): SystemctlFailed => new SystemctlFailed({ message });
 
-type SystemctlResult = Awaited<ReturnType<SchedulerPlatform["process"]["run"]>>;
-
-const runSystemctl = (
-  platform: SchedulerPlatform,
-  args: readonly string[]
-): Effect.Effect<SystemctlResult, SystemctlFailed> =>
-  runSchedulerCommand(platform, {
-    program: systemctlBinary(platform),
-    name: "systemctl",
-    args,
-    actionArg: 1,
-    fail: systemctlFailed
-  });
-
-const systemctlFailure = (result: SystemctlResult, action: string): SystemctlFailed =>
-  schedulerCommandFailure(result, { name: "systemctl", action, fail: systemctlFailed });
+const { run: runSystemctl, failure: systemctlFailure } = createSchedulerRunner({
+  program: (platform) => schedulerBinary(platform, "SNORLAX_SYSTEMCTL", DEFAULT_SYSTEMCTL),
+  name: "systemctl",
+  actionArg: 1,
+  fail: systemctlFailed
+});
 
 /**
  * The manager's unit search path. A non-zero exit or a report that is not one `UnitPath=` line fails

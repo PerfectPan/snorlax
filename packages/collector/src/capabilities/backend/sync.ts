@@ -12,6 +12,8 @@ import { BackendInvalidResponse, type Backend, type BackendCallFailure } from ".
 /**
  * How many dirty rows one push sends. The bucket endpoint allows 1–200; the client never sends more, and it does not
  * send a push when nothing is dirty.
+ *
+ * @internal
  */
 export const PUSH_BATCH = 200;
 
