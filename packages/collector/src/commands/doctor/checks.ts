@@ -325,32 +325,31 @@ export interface PairedBackendObservation {
 /** Unpaired when config was readable and has no `backendUrl`. An invalid config is not this observation. */
 export type SyncObservation = { readonly paired: false } | ({ readonly paired: true } & PairedBackendObservation);
 
-const keychainCheck = (observed: PairedBackendObservation["keychain"]): DoctorCheck => {
-  if (observed.kind === "present") {
-    return { id: "keychain", status: "ok", detail: "the device token can be read" };
-  }
-  if (observed.kind === "missing") {
-    return { id: "keychain", status: "error", detail: "the device token is missing; run `snorlax pair` again" };
-  }
-  return { id: "keychain", status: "error", detail: observed.message };
-};
+const keychainCheck = (observed: PairedBackendObservation["keychain"]): DoctorCheck =>
+  observed.kind === "present"
+    ? { id: "keychain", status: "ok", detail: "the device token can be read" }
+    : {
+        id: "keychain",
+        status: "error",
+        detail: observed.kind === "missing" ? "the device token is missing; run `snorlax pair` again" : observed.message
+      };
 
 const healthCheck = (observed: PairedBackendObservation["health"]): DoctorCheck =>
   observed.kind === "ok"
     ? { id: "backend", status: "ok", detail: "GET /v1/health answered" }
     : { id: "backend", status: "error", detail: observed.message };
 
+const DEVICE_ERROR_DETAILS = {
+  unauthorized: "the device was revoked or the token is not valid",
+  "not-called": "GET /v1/devices was not called"
+} as const;
+
 const devicesCheck = (observed: PairedBackendObservation["devices"]): DoctorCheck => {
   if (observed.kind === "ok") {
     return { id: "devices", status: "ok", detail: "GET /v1/devices answered" };
   }
-  if (observed.kind === "unauthorized") {
-    return { id: "devices", status: "error", detail: "the device was revoked or the token is not valid" };
-  }
-  if (observed.kind === "not-called") {
-    return { id: "devices", status: "error", detail: "GET /v1/devices was not called" };
-  }
-  return { id: "devices", status: "error", detail: observed.message };
+  const detail = observed.kind === "error" ? observed.message : DEVICE_ERROR_DETAILS[observed.kind];
+  return { id: "devices", status: "error", detail };
 };
 
 /**

@@ -93,6 +93,8 @@ export const renderRefreshLauncher = (spec: RefreshLauncherSpec): string => {
  * fallback exists (a version manager's directory), and `snorlax install` with another Node re-seeds
  * the file. Snorlax.app's discovery keeps the same file current afterwards; the launcher only
  * reads it.
+ *
+ * @internal
  */
 export const renderNodePathSeed = (nodePath: string): string => `${nodePath}\n`;
 

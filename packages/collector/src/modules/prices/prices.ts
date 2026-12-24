@@ -12,6 +12,7 @@ import { readTextFile } from "../read-text-file/read-text-file.ts";
 
 type Price = NonNullable<ReturnType<Pricing["priceOf"]>>;
 
+/** @internal */
 export const PRICES_FILE = "prices.json";
 
 const nonNegativeRate = z.number().check(z.gte(0));

@@ -8,6 +8,7 @@ import type { NodeFileOps } from "../platform/platform.ts";
 
 /** Rotate at 5 MB, keep three files: `snorlax.log`, `snorlax.log.1`, `snorlax.log.2`. */
 const LOG_MAX_BYTES = 5 * 1024 * 1024;
+/** @internal */
 export const LOG_FILES_KEPT = 3;
 
 export type LogFieldValue = string | number | boolean | null;
@@ -88,14 +89,3 @@ export function appendingLogger(
     event: (name, fields) => Effect.promise(() => append(lineOf(platform, name, fields)))
   };
 }
-
-/** A logger that first makes sure the `logs` directory exists (the eager form). */
-export const createLogger = (
-  platform: Pick<Platform, "fs" | "clock" | "home">,
-  nodeFiles: NodeFileOps,
-  dataDir: string,
-  options?: LogOptions
-): Effect.Effect<Logger> =>
-  Effect.promise(() => platform.fs.mkdir(join(dataDir, "logs"))).pipe(
-    Effect.as(appendingLogger(platform, nodeFiles, dataDir, options))
-  );

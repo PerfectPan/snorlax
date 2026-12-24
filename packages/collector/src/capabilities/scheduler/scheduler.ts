@@ -209,4 +209,5 @@ export class Scheduler extends Context.Service<
   );
 }
 
+/** @internal */
 export { ForeignServiceLoaded };

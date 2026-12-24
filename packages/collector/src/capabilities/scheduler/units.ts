@@ -37,9 +37,13 @@ export interface SystemdUnitSpec {
  * `program` is the first `ExecStart` argument: `$` stays literal. `exec` is a later argument and
  * doubles `$`. `assign` is `Environment=` and leaves `$`.
  */
-export type SystemdWordKind = "program" | "exec" | "assign";
+type SystemdWordKind = "program" | "exec" | "assign";
 
-/** One double-quoted systemd word. See the file comment for which characters are escaped. */
+/**
+ * One double-quoted systemd word. See the file comment for which characters are escaped.
+ *
+ * @internal
+ */
 export const quoteSystemdWord = (value: string, kind: SystemdWordKind): string => {
   let escaped = "";
   for (const char of value) {
@@ -115,6 +119,8 @@ const unquoteDoubleQuotedBody = (
  * what systemd does to an `ExecStart` argument after the program. `program` and `assign` leave `$` in
  * place: the program is executed as written, and `Environment=` does not expand `$`. Any other shape
  * reads as undefined.
+ *
+ * @internal
  */
 export const unquoteSystemdWord = (quoted: string, kind: SystemdWordKind): string | undefined => {
   if (quoted.length < 2 || !quoted.startsWith('"') || !quoted.endsWith('"')) {
@@ -209,20 +215,6 @@ export const serviceLauncherPath = (text: string): string | undefined => {
     if (quoted !== undefined) {
       return unquoteSystemdWord(quoted, "exec");
     }
-  }
-  return undefined;
-};
-
-/**
- * The `Environment=` word of a service this module wrote, or undefined when the line is absent or not ours.
- * `$` is left as written: `Environment=` does not expand it, and a data directory may contain `$`.
- */
-export const serviceEnvironment = (text: string): string | undefined => {
-  for (const line of text.split("\n")) {
-    if (!line.startsWith("Environment=")) {
-      continue;
-    }
-    return unquoteSystemdWord(line.slice("Environment=".length), "assign");
   }
   return undefined;
 };

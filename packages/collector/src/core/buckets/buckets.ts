@@ -78,6 +78,8 @@ const partTokens = (part: PricedPart): number => (part.usage.inputTokens ?? 0) +
  * other missing parts count 0 (a Grok turn logs per-model calls only when the log carries them). Known counts
  * that already exceed the record's leave the missing parts at 0. Without the record's `modelCalls`, every part
  * counts its own, else 1.
+ *
+ * @internal
  */
 export function partRequestCounts(record: UsageRecord, parts: readonly PricedPart[]): number[] {
   if (record.granularity === "request") {

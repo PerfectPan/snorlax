@@ -16,7 +16,7 @@ export type SchedulerPlatform = Pick<Platform, "env" | "fs" | "home"> & {
   readonly process: Pick<Platform["process"], "run">;
 };
 
-export type SchedulerCommandResult = Awaited<ReturnType<SchedulerPlatform["process"]["run"]>>;
+type SchedulerCommandResult = Awaited<ReturnType<SchedulerPlatform["process"]["run"]>>;
 
 /** How long a scheduler child may run. */
 const SCHEDULER_TIMEOUT_MS = 15_000;
@@ -30,6 +30,15 @@ const CHILD_EXIT_LIMIT = Duration.seconds(5);
 
 /** Unit and plist files are data, not programs. */
 export const UNIT_FILE_MODE = 0o644;
+
+/** Resolves a scheduler manager binary from an optional environment override, falling back to `fallback`. */
+export const schedulerBinary = (platform: Pick<Platform, "env">, envVar: string, fallback: string): string => {
+  const override = platform.env[envVar];
+  if (override === undefined || override === "") {
+    return fallback;
+  }
+  return override;
+};
 
 /** The Node binary or the `snorlax.mjs` entry this process runs from has no absolute path. */
 export const runningCliPath = <E extends Error>(
@@ -54,7 +63,7 @@ export const runningCliPath = <E extends Error>(
  * the Effect clock, until it has exited — the kit settles `run` only after the child has closed — so whatever
  * the interrupted run reads from the manager next is no longer changing under it.
  */
-export const runSchedulerCommand = <E extends Error>(
+const runSchedulerCommand = <E extends Error>(
   platform: SchedulerPlatform,
   options: {
     /** The manager's binary, resolved. */
@@ -63,7 +72,7 @@ export const runSchedulerCommand = <E extends Error>(
     readonly name: string;
     readonly args: readonly string[];
     /** The argument a did-not-finish message names: launchctl's subcommand, systemctl's second word. */
-    readonly actionArg?: number;
+    readonly actionArg?: number | undefined;
     readonly fail: (message: string) => E;
   }
 ): Effect.Effect<SchedulerCommandResult, E> =>
@@ -97,7 +106,7 @@ export const runSchedulerCommand = <E extends Error>(
   );
 
 /** A non-zero exit as the manager's error: the detail is the stderr, or the stdout when stderr is empty. */
-export const schedulerCommandFailure = <E extends Error>(
+const schedulerCommandFailure = <E extends Error>(
   result: SchedulerCommandResult,
   options: { readonly name: string; readonly action: string; readonly fail: (message: string) => E }
 ): E => {
@@ -105,3 +114,24 @@ export const schedulerCommandFailure = <E extends Error>(
   const suffix = detail === "" ? "" : `: ${detail}`;
   return options.fail(`${options.name} ${options.action} failed (exit ${result.code ?? "unknown"})${suffix}`);
 };
+
+/** Binds `runSchedulerCommand` and `schedulerCommandFailure` to one scheduler manager binary. */
+export const createSchedulerRunner = <E extends Error>(options: {
+  readonly program: (platform: Pick<Platform, "env">) => string;
+  readonly name: string;
+  readonly actionArg?: number;
+  readonly fail: (message: string) => E;
+}): {
+  readonly run: (platform: SchedulerPlatform, args: readonly string[]) => Effect.Effect<SchedulerCommandResult, E>;
+  readonly failure: (result: SchedulerCommandResult, action: string) => E;
+} => ({
+  run: (platform, args) =>
+    runSchedulerCommand(platform, {
+      program: options.program(platform),
+      name: options.name,
+      args,
+      actionArg: options.actionArg,
+      fail: options.fail
+    }),
+  failure: (result, action) => schedulerCommandFailure(result, { name: options.name, action, fail: options.fail })
+});

@@ -327,6 +327,7 @@ export class Backend extends Context.Service<Backend, BackendShape>()("snorlax/b
   static readonly live: Layer.Layer<Backend> = Backend.layer();
 }
 
+/** @internal */
 export { PUSH_BATCH } from "./sync.ts";
 
 /**

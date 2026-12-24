@@ -6,6 +6,21 @@ import {
   type JobInspection,
   type SchedulerKind
 } from "../../src/capabilities/scheduler/scheduler.ts";
+import { unquoteSystemdWord } from "../../src/capabilities/scheduler/units.ts";
+
+/**
+ * The `Environment=` word of a service `renderRefreshService` wrote, or undefined when absent or not ours.
+ * `$` is left as written: `Environment=` does not expand it, and a data directory may contain `$`.
+ */
+export const serviceEnvironment = (text: string): string | undefined => {
+  for (const line of text.split("\n")) {
+    if (!line.startsWith("Environment=")) {
+      continue;
+    }
+    return unquoteSystemdWord(line.slice("Environment=".length), "assign");
+  }
+  return undefined;
+};
 
 /** One operation the fake scheduler completed, with the data directory of the job it was given. */
 export interface SchedulerCall {
