@@ -5,7 +5,7 @@ import { createMemoryPlatform } from "@rivus/agent-kit/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
-import { PRICES_FILE, PricesInvalid, readPricing } from "./prices.ts";
+import { defaultPricing, PRICES_FILE, PricesInvalid, readPricing } from "./prices.ts";
 
 const DATA_DIR = "/testroot/tester/snorlax-data";
 const PRICES_PATH = `${DATA_DIR}/${PRICES_FILE}`;
@@ -26,6 +26,13 @@ describe("readPricing", () => {
     expect(resolved.version).toBe(litellmPricesVersion);
     expect(resolved.pricing.priceOf("private-model-x")).toBeUndefined();
     expect(resolved.pricing.priceOf("claude-sonnet-4-5")).toBeDefined();
+  });
+
+  it("includes bundled prices for models added in the 0.32.0 LiteLLM snapshot", () => {
+    const { pricing } = defaultPricing();
+    for (const model of ["gemini-helium-high", "gemini-4-helium-eap", "gpt-6.3-astra", "glm-5.4"]) {
+      expect(pricing.priceOf(model)).toBeDefined();
+    }
   });
 
   it("keeps the bundled version when prices.json is an empty object", async () => {
