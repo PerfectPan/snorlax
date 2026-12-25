@@ -26,6 +26,9 @@ describe("readPricing", () => {
     expect(resolved.version).toBe(litellmPricesVersion);
     expect(resolved.pricing.priceOf("private-model-x")).toBeUndefined();
     expect(resolved.pricing.priceOf("claude-sonnet-4-5")).toBeDefined();
+    expect(resolved.canonicalModel(undefined)).toBe("");
+    expect(resolved.canonicalModel("")).toBe("");
+    expect(resolved.canonicalModel("claude-sonnet-4-5")).toBe("claude-sonnet-4-5");
   });
 
   it("includes bundled prices for models added in the 0.32.0 LiteLLM snapshot", () => {
@@ -40,6 +43,8 @@ describe("readPricing", () => {
     expect(resolved.filePresent).toBe(true);
     expect(resolved.customCount).toBe(0);
     expect(resolved.version).toBe(litellmPricesVersion);
+    expect(resolved.canonicalModel(undefined)).toBe("");
+    expect(resolved.canonicalModel("gateway-flash-261214")).toBe("gateway-flash-261214");
   });
 
   it("aliases an unknown model to a bundled model's full price (including cache and long-context)", async () => {
@@ -179,6 +184,103 @@ describe("readPricing", () => {
     expect(a.version).not.toBe(c.version);
   });
 
+  it("supports rename-only entries pointing to a bundled model", async () => {
+    const base = createPricing(litellmPrices).priceOf("claude-sonnet-4-5");
+    expect(base).toBeDefined();
+    const resolved = await load({
+      [PRICES_PATH]: JSON.stringify({
+        "gateway-sonnet-261214": { rename: "claude-sonnet-4-5" }
+      })
+    });
+    expect(resolved.customCount).toBe(1);
+    expect(resolved.pricing.priceOf("gateway-sonnet-261214")).toEqual(base);
+    expect(resolved.canonicalModel("gateway-sonnet-261214")).toBe("claude-sonnet-4-5");
+    expect(resolved.canonicalModel("GATEWAY-SONNET-261214")).toBe("claude-sonnet-4-5");
+  });
+
+  it("supports rename with alias pointing to a non-bundled canonical name priced by a bundled alias", async () => {
+    const base = createPricing(litellmPrices).priceOf("claude-sonnet-4-5");
+    expect(base).toBeDefined();
+    const resolved = await load({
+      [PRICES_PATH]: JSON.stringify({
+        "gateway-flash-261214": { rename: "canonical-flash", alias: "claude-sonnet-4-5" }
+      })
+    });
+    expect(resolved.customCount).toBe(1);
+    expect(resolved.pricing.priceOf("gateway-flash-261214")).toEqual(base);
+    expect(resolved.pricing.priceOf("canonical-flash")).toBeUndefined();
+    expect(resolved.canonicalModel("gateway-flash-261214")).toBe("canonical-flash");
+  });
+
+  it("supports rename on explicit rate entries without hijacking direct usage of the target model's price", async () => {
+    const basePricing = createPricing(litellmPrices);
+    const sonnet = basePricing.priceOf("claude-sonnet-4-5");
+    const longCtxModel = basePricing.priceOf("gemini-2.5-pro");
+    expect(sonnet?.cacheWrite1h).toBeDefined();
+    expect(longCtxModel?.longContext).toBeDefined();
+
+    const resolved = await load({
+      [PRICES_PATH]: JSON.stringify({
+        "my-gateway/sonnet": { input: 1, output: 5, rename: "claude-sonnet-4-5" },
+        "my-gateway/pro": { input: 2, output: 10, rename: "gemini-2.5-pro" }
+      })
+    });
+    expect(resolved.pricing.priceOf("my-gateway/sonnet")).toEqual({
+      ...sonnet,
+      input: 1,
+      output: 5
+    });
+    expect(resolved.pricing.priceOf("claude-sonnet-4-5")).toEqual(sonnet);
+    expect(resolved.pricing.priceOf("my-gateway/pro")).toEqual({
+      ...longCtxModel,
+      input: 2,
+      output: 10
+    });
+    expect(resolved.pricing.priceOf("gemini-2.5-pro")).toEqual(longCtxModel);
+    expect(resolved.canonicalModel("my-gateway/sonnet")).toBe("claude-sonnet-4-5");
+    expect(resolved.canonicalModel("my-gateway/pro")).toBe("gemini-2.5-pro");
+  });
+
+  it("preserves effort suffixes case-insensitively and prefers exact matches in canonicalModel", async () => {
+    const resolved = await load({
+      [PRICES_PATH]: JSON.stringify({
+        "gateway-flash-261214": { rename: "canonical-flash", alias: "claude-sonnet-4-5" },
+        "gateway-flash-261214-high": { rename: "canonical-flash-exact", alias: "claude-sonnet-4-5" }
+      })
+    });
+    expect(resolved.canonicalModel(undefined)).toBe("");
+    expect(resolved.canonicalModel("")).toBe("");
+    expect(resolved.canonicalModel("unmapped-model-high")).toBe("unmapped-model-high");
+    expect(resolved.canonicalModel("GATEWAY-FLASH-261214")).toBe("canonical-flash");
+    expect(resolved.canonicalModel("GATEWAY-FLASH-261214-high")).toBe("canonical-flash-exact");
+    expect(resolved.canonicalModel("gateway-flash-261214-MEDIUM")).toBe("canonical-flash-medium");
+    expect(resolved.canonicalModel("GATEWAY-FLASH-261214-TIERED-XHIGH")).toBe("canonical-flash-tiered-xhigh");
+  });
+
+  it("changes version when rename is added, changed, or removed even if the price is unchanged", async () => {
+    const withoutRename = await load({
+      [PRICES_PATH]: JSON.stringify({ "gateway-flash-261214": "claude-sonnet-4-5" })
+    });
+    const withRenameA = await load({
+      [PRICES_PATH]: JSON.stringify({
+        "gateway-flash-261214": { alias: "claude-sonnet-4-5", rename: "canonical-flash-a" }
+      })
+    });
+    const withRenameB = await load({
+      [PRICES_PATH]: JSON.stringify({
+        "gateway-flash-261214": { alias: "claude-sonnet-4-5", rename: "canonical-flash-b" }
+      })
+    });
+    const aliasOnlyObject = await load({
+      [PRICES_PATH]: JSON.stringify({
+        "gateway-flash-261214": { alias: "claude-sonnet-4-5" }
+      })
+    });
+    expect(withRenameA.version).not.toBe(withoutRename.version);
+    expect(withRenameA.version).not.toBe(withRenameB.version);
+    expect(aliasOnlyObject.version).toBe(withoutRename.version);
+  });
+
   it("rejects malformed JSON, unknown fields, negative/overflow rates, empty keys, case-duplicate keys, and unknown aliases", async () => {
     const invalidInputs = [
       "{not json",
@@ -190,7 +292,13 @@ describe("readPricing", () => {
       '{"private-a":{"input":1e309,"output":2}}',
       JSON.stringify({ "private-a": { input: 1, output: 2, cache_read: 0.1 } }),
       JSON.stringify({ "private-a": "" }),
-      JSON.stringify({ "private-a": "nonexistent-model-in-snapshot" })
+      JSON.stringify({ "private-a": "nonexistent-model-in-snapshot" }),
+      JSON.stringify({ "private-a": {} }),
+      JSON.stringify({ "private-a": { alias: "claude-sonnet-4-5", input: 1, output: 2 } }),
+      JSON.stringify({ "private-a": { rename: "nonexistent-model-in-snapshot" } }),
+      JSON.stringify({ "private-a": { rename: "canonical-flash", alias: "nonexistent-model-in-snapshot" } }),
+      JSON.stringify({ "private-a": { rename: " claude-sonnet-4-5 " } }),
+      JSON.stringify({ "private-a": { rename: "" } })
     ];
     for (const raw of invalidInputs) {
       const error = await loadError({ [PRICES_PATH]: raw });

@@ -88,7 +88,7 @@ export const commitScan = (
       const accumulator = createAccumulator();
       const outcome = yield* Effect.promise((signal) =>
         collectUsage(platform, { since: window.since, state: window.state, signal }, (record) =>
-          accumulateRecord(record, pricing, accumulator, seen)
+          accumulateRecord(record, pricing, accumulator, seen, resolvedPricing.canonicalModel)
         )
       );
       let sessionsToAdd: readonly SessionSeenRow[] = accumulator.newSessions;

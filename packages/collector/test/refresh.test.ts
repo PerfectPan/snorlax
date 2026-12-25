@@ -7,13 +7,15 @@ import * as z from "zod/mini";
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { REBUILD_MAX_DAYS } from "../src/commands/rebuild/flow.ts";
 import type { BucketRow } from "../src/core/buckets/buckets.ts";
 import { appendingLogger, type Logger } from "../src/modules/log/log.ts";
+import { PRICES_FILE, readPricing } from "../src/modules/prices/prices.ts";
 import { readSnapshotFile } from "../src/modules/snapshot-file/snapshot-file.ts";
 import { nodeFileOps } from "../src/modules/platform/platform.ts";
 import { appendClaudeRequests, quietMtime, writeClaudeSession, writeCodexRollout } from "./fixtures/agents.ts";
 import { runBundle } from "./fixtures/bundle.ts";
-import { readLedger, runRefresh } from "./fixtures/flows.ts";
+import { readLedger, runRebuild, runRefresh } from "./fixtures/flows.ts";
 import { createRefreshSetup, type RefreshSetup } from "./fixtures/platform.ts";
 import { snapshotCost } from "./fixtures/pricing.ts";
 
@@ -482,6 +484,102 @@ describe("a month of history", () => {
       console.log(`refresh over one month of generated fixtures: ${durationMs} ms (informational, not asserted)`);
     } finally {
       await month.remove();
+    }
+  });
+});
+
+describe("model rename via prices.json", () => {
+  it("normalizes an unnormalized model on rebuild --days 180, zeroes the old row dirty, and updates pricing_version", async () => {
+    const local = await createRefreshSetup({ now: NOW });
+    try {
+      const deps = { platform: local.platform, dataDir: local.dataDir, log: silentLog, timeZone: TIME_ZONE };
+      const usage1 = { inputTokens: 1_000_000, outputTokens: 100_000 };
+      const usage2 = { inputTokens: 500_000, outputTokens: 50_000 };
+      await writeClaudeSession(local.home, {
+        sessionId: "cc-rename",
+        mtimeMs: MTIME,
+        requests: [
+          {
+            requestId: "ren-1",
+            model: "gateway-flash-261214",
+            timestampMs: (HOUR_9 + 5 * 60) * 1000,
+            usage: usage1
+          },
+          {
+            requestId: "ren-2",
+            model: "gateway-flash-261214",
+            timestampMs: (HOUR_9 + 10 * 60) * 1000,
+            usage: usage2
+          }
+        ]
+      });
+
+      await runRefresh(deps);
+      const beforeRows = await readLedger(local.platform, local.dataDir, (ledger) => ledger.readBuckets());
+      const beforeOld = beforeRows.find((row) => row.model === "gateway-flash-261214");
+      expect(beforeOld).toMatchObject({
+        hour: HOUR_9,
+        agent: "claude-code",
+        model: "gateway-flash-261214",
+        inputTokens: 1_500_000,
+        outputTokens: 150_000,
+        requests: 2,
+        sessionsStarted: 1,
+        costUsd: 0,
+        unpricedRequests: 2
+      });
+
+      await writeFile(
+        join(local.dataDir, PRICES_FILE),
+        JSON.stringify({
+          "gateway-flash-261214": { rename: "canonical-flash", alias: "claude-sonnet-4-5" }
+        })
+      );
+
+      await runRebuild(deps, REBUILD_MAX_DAYS);
+
+      const expectedPricing = await Effect.runPromise(readPricing(local.platform, local.dataDir));
+      const afterLedger = await readLedger(local.platform, local.dataDir, (ledger) =>
+        Effect.all({
+          rows: ledger.readBuckets(),
+          pricingVersion: Effect.succeed(ledger.meta.pricingVersion)
+        })
+      );
+
+      expect(afterLedger.pricingVersion).toBe(expectedPricing.version);
+      expect(afterLedger.rows.find((row) => row.model === "gateway-flash-261214")).toEqual({
+        hour: HOUR_9,
+        agent: "claude-code",
+        model: "gateway-flash-261214",
+        inputTokens: 0,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        outputTokens: 0,
+        reasoningTokens: 0,
+        requests: 0,
+        sessionsStarted: 0,
+        costUsd: 0,
+        unpricedRequests: 0,
+        dirty: true
+      });
+      const canonical = afterLedger.rows.find((row) => row.model === "canonical-flash");
+      expect(canonical).toMatchObject({
+        hour: HOUR_9,
+        agent: "claude-code",
+        model: "canonical-flash",
+        inputTokens: 1_500_000,
+        outputTokens: 150_000,
+        requests: 2,
+        sessionsStarted: 1,
+        unpricedRequests: 0,
+        dirty: true
+      });
+      expect(canonical?.costUsd).toBeCloseTo(
+        snapshotCost("claude-sonnet-4-5", usage1) + snapshotCost("claude-sonnet-4-5", usage2),
+        10
+      );
+    } finally {
+      await local.remove();
     }
   });
 });

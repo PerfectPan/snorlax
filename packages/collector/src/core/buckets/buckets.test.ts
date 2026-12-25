@@ -166,6 +166,48 @@ describe("accumulateRecord", () => {
     );
     expect(accumulator.buckets.get(`${HOUR_9}|claude-code|`)).toMatchObject({ model: "", requests: 1 });
   });
+
+  it("prices the raw model before canonicalizing buckets, sessionsStarted, and merged multi-model parts", () => {
+    const pricing = createPricing({
+      "raw-a": { input: 2, output: 10, cacheRead: 0, cacheWrite: 0 },
+      "raw-b": { input: 4, output: 20, cacheRead: 0, cacheWrite: 0 },
+      canonical: { input: 100, output: 100, cacheRead: 0, cacheWrite: 0 }
+    });
+    const canonicalModel = (model: string | undefined): string =>
+      model === "raw-a" || model === "raw-b" ? "canonical" : (model ?? "");
+    const accumulator = createAccumulator();
+    accumulateRecord(
+      record({
+        granularity: "turn",
+        timestamp: HOUR_9 * 1000 + 60_000,
+        model: "raw-a",
+        usage: { inputTokens: 1_500_000, outputTokens: 0 },
+        usageByModel: {
+          "raw-a": { usage: { inputTokens: 1_000_000, outputTokens: 0 }, modelCalls: 1 },
+          "raw-b": { usage: { inputTokens: 500_000, outputTokens: 0 }, modelCalls: 2 }
+        }
+      }),
+      pricing,
+      accumulator,
+      new Map(),
+      canonicalModel
+    );
+
+    expect(accumulator.buckets.size).toBe(1);
+    const bucket = accumulator.buckets.get(`${HOUR_9}|claude-code|canonical`);
+    expect(bucket).toMatchObject({
+      model: "canonical",
+      inputTokens: 1_500_000,
+      requests: 3,
+      sessionsStarted: 1,
+      unpricedRequests: 0
+    });
+    // raw-a: 1M * $2 = $2; raw-b: 0.5M * $4 = $2; total = $4 (not canonical's $100/M).
+    expect(bucket?.costUsd).toBeCloseTo(4, 10);
+    expect(accumulator.newSessions).toEqual([
+      { agent: "claude-code", sessionId: "s1", firstHour: HOUR_9, model: "canonical" }
+    ]);
+  });
 });
 
 describe("accumulateRecord prices through the kit", () => {
