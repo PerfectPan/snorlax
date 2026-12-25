@@ -196,11 +196,11 @@ catalogs:
       specifier: github:PerfectPan/lint-config#v0.12.0
       version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/cd066abd210f95d9b69378ebfcff49fa0464cc52
     '@rivus/agent-kit':
-      specifier: 0.31.0
-      version: 0.31.0
+      specifier: 0.32.0
+      version: 0.32.0
     '@rivus/agent-kit-collab':
-      specifier: 0.31.0
-      version: 0.31.0
+      specifier: 0.32.0
+      version: 0.32.0
     '@types/node':
       specifier: 24.19.5
       version: 24.19.5
@@ -271,10 +271,10 @@ importers:
         version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/cd066abd210f95d9b69378ebfcff49fa0464cc52(jscpd@5.4.3)(knip@6.55.0(@clack/prompts@1.9.0))(oxfmt@0.81.0(vite-plus@1.9.0(@types/node@24.19.5)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)))(oxlint@1.96.0(vite-plus@1.9.0(@types/node@24.19.5)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)))(typescript@7.0.2)(vite-plus@1.9.0(@types/node@24.19.5)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))
       '@rivus/agent-kit':
         specifier: 'catalog:'
-        version: 0.31.0(effect@4.2.1)
+        version: 0.32.0(effect@4.2.1)
       '@rivus/agent-kit-collab':
         specifier: 'catalog:'
-        version: 0.31.0(@rivus/agent-kit@0.31.0(effect@4.2.1))(effect@4.2.1)
+        version: 0.32.0(@rivus/agent-kit@0.32.0(effect@4.2.1))(effect@4.2.1)
       '@rivus/snorlax-protocol':
         specifier: workspace:*
         version: link:../protocol
@@ -362,7 +362,7 @@ importers:
     dependencies:
       '@rivus/agent-kit':
         specifier: 'catalog:'
-        version: 0.31.0(effect@4.2.1)
+        version: 0.32.0(effect@4.2.1)
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
@@ -382,8 +382,8 @@ importers:
 
 packages:
 
-  '@agentclientprotocol/sdk@2.9.1':
-    resolution: {integrity: sha512-8iJdxGa3SunLfzqLLb3RfQFmr4hnmWeAyeAK6MbkJiXJbrRlMRgKsVnDl/7Hu48yu/30gAlytNDzh5W77rv5SA==}
+  '@agentclientprotocol/sdk@2.12.1':
+    resolution: {integrity: sha512-STHv/LxeTJaJyZkEsz0HxMxNY3Vmqflh4IZiJcmn/1XdzVRtV8Mte5AKbyNycK4eNav8/B20ThkzVxi2E8jmEg==}
     peerDependencies:
       '@modelcontextprotocol/server': ^2.4.0
       zod: ^3.25.76 || ^4.0.0
@@ -587,8 +587,8 @@ packages:
   '@date-fns/tz@1.5.0':
     resolution: {integrity: sha512-lwYN/vDPeNRULcepoE/LO2Pgx+7/RV+S9ARfbc9lr2DtGkOD7pAiruHvbR1RX3Qyf6ja47EWJDMsNK5vK08DJg==}
 
-  '@decimalturn/toml-patch@3.3.4':
-    resolution: {integrity: sha512-tdARniW9jYOcP65G7/7PDL2Zh4jTJXW3gqpEIgflBhHzsQ6DF95msULoL4s4jIBZ1ygbAG1jnHScmGEVd+nliw==}
+  '@decimalturn/toml-patch@3.3.6':
+    resolution: {integrity: sha512-x73HVxlKdeiM7bXkMbnfx/DrT8+T2Yao8YDLBTv+k/YlhBJFad+FbbX5olzjwveqUTyA2doJiUZXy7yI3V+QPg==}
     engines: {node: '>=16'}
 
   '@emnapi/core@2.0.0-beta.3':
@@ -1497,18 +1497,18 @@ packages:
   '@poppinss/exception@1.2.3':
     resolution: {integrity: sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw==}
 
-  '@rivus/agent-kit-collab@0.31.0':
-    resolution: {integrity: sha512-0EipqgDNdBdYKnHqMF9djzZaoD9rtItqn4nmlY5sodo/wQ6fCfiT9Nza6UzoOIeuLXAhPreFQHB39Fr9eb1jMQ==}
+  '@rivus/agent-kit-collab@0.32.0':
+    resolution: {integrity: sha512-XFwWMhztFEQo0fKw0Fp7gnaugr23ZS34W+UuegBa2gnVCpBPcw7m+Fozxm1WEV+HA8p3IOueg8AzUc/bwszrtg==}
     engines: {node: '>=22.13'}
     peerDependencies:
-      '@rivus/agent-kit': ^0.31.0
+      '@rivus/agent-kit': ^0.32.0
       effect: ^4.0.0
     peerDependenciesMeta:
       effect:
         optional: true
 
-  '@rivus/agent-kit@0.31.0':
-    resolution: {integrity: sha512-nYeW0e929qqBzpLSgEwZ93wnnFyVqv+ykUtmMIbq29SdfWcxspacPmL0JRBCyH3dAX37L3ZAbEj5C0j2I48FVg==}
+  '@rivus/agent-kit@0.32.0':
+    resolution: {integrity: sha512-9ebqlDEXpmRykaWRjSB67ZzUegv+G3AiGPLg+4QvKICNLATvvIP1cDFH60gCEIq1bBjznUU3l0PoRuUVrWkhaQ==}
     engines: {node: '>=22.13'}
     peerDependencies:
       effect: ^4.0.0
@@ -3055,7 +3055,7 @@ packages:
 
 snapshots:
 
-  '@agentclientprotocol/sdk@2.9.1(zod@4.6.7)':
+  '@agentclientprotocol/sdk@2.12.1(zod@4.6.7)':
     dependencies:
       zod: 4.6.7
 
@@ -3273,7 +3273,7 @@ snapshots:
 
   '@date-fns/tz@1.5.0': {}
 
-  '@decimalturn/toml-patch@3.3.4': {}
+  '@decimalturn/toml-patch@3.3.6': {}
 
   '@emnapi/core@2.0.0-beta.3':
     dependencies:
@@ -3792,17 +3792,17 @@ snapshots:
 
   '@poppinss/exception@1.2.3': {}
 
-  '@rivus/agent-kit-collab@0.31.0(@rivus/agent-kit@0.31.0(effect@4.2.1))(effect@4.2.1)':
+  '@rivus/agent-kit-collab@0.32.0(@rivus/agent-kit@0.32.0(effect@4.2.1))(effect@4.2.1)':
     dependencies:
-      '@rivus/agent-kit': 0.31.0(effect@4.2.1)
+      '@rivus/agent-kit': 0.32.0(effect@4.2.1)
       zod: 4.6.7
     optionalDependencies:
       effect: 4.2.1
 
-  '@rivus/agent-kit@0.31.0(effect@4.2.1)':
+  '@rivus/agent-kit@0.32.0(effect@4.2.1)':
     dependencies:
-      '@agentclientprotocol/sdk': 2.9.1(zod@4.6.7)
-      '@decimalturn/toml-patch': 3.3.4
+      '@agentclientprotocol/sdk': 2.12.1(zod@4.6.7)
+      '@decimalturn/toml-patch': 3.3.6
       es-toolkit: 1.53.2
       jsonc-parser: 3.3.1
       shell-quote: 1.12.0
