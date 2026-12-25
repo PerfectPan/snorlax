@@ -1,12 +1,13 @@
 # snorlax
 
-Snorlax eats 400 kg a day. snorlax counts what your coding agents eat: the tokens, requests and cost of Claude
-Code, Codex, Gemini CLI, Grok, DeepSeek Harness, ZCode, opencode and Pi, added up across every machine you use, on
-the macOS menu bar and in desktop widgets.
+Snorlax eats 400 kg a day. snorlax counts what your coding agents eat: the tokens, cache hit rate, generation
+speed (`tok/s`), requests and cost of Claude Code, Codex, Gemini CLI, Grok, DeepSeek Harness, ZCode, opencode and
+Pi, added up across every machine you use, on the macOS menu bar, in the Field Meter console window, and in
+desktop widgets.
 
-Status: the initial implementation is accepted; first npm publication remains tracked in
-[#35](https://github.com/PerfectPan/snorlax/issues/35). Current invariants and boundaries live in
-[architecture](docs/architecture/overview.md) and [validation scope](docs/development/validation.md).
+Status: `@rivus/snorlax` is published on npm with OIDC Trusted Publishing; current invariants and boundaries live
+in [architecture](docs/architecture/overview.md), [design system](DESIGN.md), and
+[validation scope](docs/development/validation.md).
 
 ## How it works
 

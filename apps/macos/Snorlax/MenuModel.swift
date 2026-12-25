@@ -8,7 +8,16 @@ import WidgetKit
 @MainActor
 final class MenuModel: ObservableObject {
     @Published private(set) var menuTitle = "Snorlax"
+    @Published private(set) var snapshot: Snapshot?
     @Published private(set) var summary: UsageSummary?
+    @Published var deviceScope: DeviceScope = .all
+    @Published var popoverWindow: TelemetryWindowKey = .today
+    @Published var consoleWindow: TelemetryWindowKey = .last30d
+    @Published var soloAgent: String?
+    @Published var unpricedOnly = false
+    @Published var sortColumn: ModelSortColumn = .cost
+    @Published var sortDirection: SortDirection = .descending
+    @Published var patchbayFilter = PatchbayFilter()
     @Published private(set) var loadError: String?
     @Published private(set) var nodeHint: String?
     @Published private(set) var discoveringNode = false
@@ -72,28 +81,76 @@ final class MenuModel: ObservableObject {
         appGroupIdentifier = AppGroup.identifier()
         let url = SnapshotFile.url(in: dataDirectory)
         guard FileManager.default.fileExists(atPath: url.path) else {
+            snapshot = nil
             summary = nil
             menuTitle = "Snorlax"
             loadError = nil
             snapshotStatus = nil
+            deviceScope = .all
+            soloAgent = nil
+            patchbayFilter.agentId = nil
             removeAppGroupCopy()
             return
         }
         do {
             let data = try Data(contentsOf: url)
-            let snapshot = try SnapshotLoader.load(data)
-            let next = UsageSummaryBuilder.make(snapshot)
+            let decoded = try SnapshotLoader.load(data)
+            let next = UsageSummaryBuilder.make(decoded)
+            snapshot = decoded
             summary = next
             menuTitle = next.menuTitle
             loadError = nil
-            snapshotStatus = snapshot.status
+            snapshotStatus = decoded.status
+            reconcileFilters(with: decoded)
             publish(data)
         } catch {
+            snapshot = nil
             summary = nil
             menuTitle = "Snorlax"
             loadError = Self.loadErrorMessage(error)
             snapshotStatus = nil
+            deviceScope = .all
+            soloAgent = nil
+            patchbayFilter.agentId = nil
             noteContainer()
+        }
+    }
+
+    func toggleSort(_ column: ModelSortColumn) {
+        if sortColumn == column {
+            sortDirection = sortDirection.toggled
+        } else {
+            sortColumn = column
+            sortDirection = (column == .model || column == .agent) ? .ascending : .descending
+        }
+    }
+
+    func toggleSoloAgent(_ agentId: String) {
+        if soloAgent == agentId {
+            soloAgent = nil
+        } else {
+            soloAgent = agentId
+        }
+    }
+
+    func resetPatchbayFilter() {
+        patchbayFilter = PatchbayFilter()
+    }
+
+    private func reconcileFilters(with decoded: Snapshot) {
+        if case let .device(id) = deviceScope,
+           !decoded.byDevice.contains(where: { $0.deviceId == id }) {
+            deviceScope = .all
+        }
+        let hasAgent: (String) -> Bool = { agent in
+            (decoded.breakdown?.contains(where: { $0.agent == agent }) ?? false)
+                || decoded.byAgent.contains(where: { $0.agent == agent })
+        }
+        if let agent = soloAgent, !hasAgent(agent) {
+            soloAgent = nil
+        }
+        if let agent = patchbayFilter.agentId, !hasAgent(agent) {
+            patchbayFilter.agentId = nil
         }
     }
 

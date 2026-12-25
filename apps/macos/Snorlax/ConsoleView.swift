@@ -1,0 +1,1587 @@
+import AppKit
+import SnorlaxKit
+import SwiftUI
+
+struct ConsoleView: View {
+    @ObservedObject var model: MenuModel
+    @ObservedObject private var pricingRebuild: PricingRebuildModel
+    var referenceNow: Date?
+    @State private var confirmingRebuild = false
+    @State private var usesOuterScroll = false
+    @State private var topbarWidth: CGFloat = 1200
+    @State private var upperContentHeight: CGFloat = 390
+    @State private var patchbayContainerWidth: CGFloat = 700
+    @State private var patchbayScrollContentWidth: CGFloat = 700
+    @FocusState private var patchbaySearchFocused: Bool
+    @Environment(\.openWindow) private var openWindow
+
+    init(model: MenuModel, referenceNow: Date? = nil) {
+        self.model = model
+        self.pricingRebuild = model.pricingRebuild
+        self.referenceNow = referenceNow
+    }
+
+    private var currentDeck: TelemetryDeck? {
+        guard let snapshot = model.snapshot else { return nil }
+        return TelemetryDeckBuilder.build(
+            snapshot: snapshot,
+            window: model.consoleWindow,
+            deviceScope: model.deviceScope,
+            soloAgent: model.soloAgent,
+            unpricedOnly: model.unpricedOnly,
+            sortColumn: model.sortColumn,
+            sortDirection: model.sortDirection,
+            now: referenceNow ?? Date(),
+            timeZone: .current
+        )
+    }
+
+    var body: some View {
+        let deck = currentDeck
+
+        GeometryReader { rootGeo in
+            let bodyHeight = max(0, rootGeo.size.height - 44)
+            VStack(spacing: 0) {
+                topbar(deck)
+
+                Group {
+                    if usesOuterScroll && deck != nil {
+                        ScrollView(.vertical, showsIndicators: true) {
+                            consoleBody(deck, minRow3Height: 240, expandsRow3: false)
+                        }
+                    } else {
+                        consoleBody(deck, minRow3Height: 200, expandsRow3: true)
+                    }
+                }
+                .frame(width: rootGeo.size.width, height: bodyHeight, alignment: .top)
+                .background(FieldMeterColor.chassisBg)
+            }
+            .frame(width: rootGeo.size.width, height: rootGeo.size.height, alignment: .top)
+            .onAppear {
+                if rootGeo.size.width > 0 {
+                    topbarWidth = rootGeo.size.width
+                }
+                updateOuterScroll(availableHeight: bodyHeight, hasDeck: deck != nil)
+            }
+            .onChange(of: rootGeo.size.width) { _, width in
+                if width > 0 && abs(width - topbarWidth) > 0.5 {
+                    topbarWidth = width
+                }
+            }
+            .onChange(of: bodyHeight) { _, height in
+                updateOuterScroll(availableHeight: height, hasDeck: deck != nil)
+            }
+            .onChange(of: upperContentHeight) { _, _ in
+                updateOuterScroll(availableHeight: bodyHeight, hasDeck: deck != nil)
+            }
+            .onChange(of: deck != nil) { _, hasDeck in
+                updateOuterScroll(availableHeight: bodyHeight, hasDeck: hasDeck)
+            }
+        }
+        .ignoresSafeArea(.container, edges: .top)
+        .background(ConsoleWindowConfigurator())
+        .background(FieldMeterColor.chassisBg)
+        .environment(\.colorScheme, .light)
+        .alert("Rebuild the last 180 days?", isPresented: $confirmingRebuild) {
+            Button("Cancel", role: .cancel) {}
+            Button("Rebuild") {
+                guard !model.refreshing else { return }
+                Task { await pricingRebuild.rebuild() }
+            }
+        } message: {
+            Text("This rescans logs still on this Mac from the last 180 days and recalculates their costs. Hours whose logs were deleted keep their recorded usage, while rescanned hours replace local totals (and synced totals on other devices if paired). This can take several minutes. Closing the menu does not stop it.")
+        }
+        .onAppear {
+            model.reloadSnapshot()
+            model.loadDeviceName()
+        }
+    }
+
+    private func updateOuterScroll(availableHeight: CGFloat, hasDeck: Bool) {
+        guard availableHeight > 0 else { return }
+        guard hasDeck else {
+            if usesOuterScroll { usesOuterScroll = false }
+            return
+        }
+        if availableHeight < upperContentHeight + 238 {
+            if !usesOuterScroll { usesOuterScroll = true }
+        } else if availableHeight > upperContentHeight + 258 {
+            if usesOuterScroll { usesOuterScroll = false }
+        }
+    }
+
+    private func consoleBody(_ deck: TelemetryDeck?, minRow3Height: CGFloat, expandsRow3: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let deck {
+                VStack(alignment: .leading, spacing: 8) {
+                    operationalBanners
+                        .fixedSize(horizontal: false, vertical: true)
+                    row1(deck)
+                        .fixedSize(horizontal: false, vertical: true)
+                    row2(deck)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .background(
+                    GeometryReader { geo in
+                        Color.clear.preference(key: ConsoleUpperHeightKey.self, value: geo.size.height)
+                    }
+                )
+                .onPreferenceChange(ConsoleUpperHeightKey.self) { height in
+                    if height > 0 && abs(height - upperContentHeight) > 0.5 {
+                        upperContentHeight = height
+                    }
+                }
+
+                row3(deck)
+                    .frame(
+                        maxWidth: .infinity,
+                        minHeight: minRow3Height,
+                        maxHeight: expandsRow3 ? .infinity : minRow3Height + 180,
+                        alignment: .top
+                    )
+            } else {
+                operationalBanners
+                    .fixedSize(horizontal: false, vertical: true)
+                if model.loadError == nil {
+                    emptyState
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: expandsRow3 ? .infinity : nil, alignment: .top)
+    }
+
+    // MARK: - Topbar
+
+    private func topbar(_ deck: TelemetryDeck?) -> some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 7) {
+                FieldMeterLED(color: FieldMeterColor.accentSignal, size: 7, glowing: true)
+                Text("SNORLAX METER")
+                    .font(FieldMeterFont.brand)
+                    .tracking(0.8)
+                    .foregroundStyle(FieldMeterColor.inkPrimary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+
+            // Range keys: Today | 7D | 30D | 180D
+            FieldMeterKeyGroup(
+                items: TelemetryWindowKey.allCases.map {
+                    FieldMeterKeyGroupItem(
+                        value: $0,
+                        label: $0 == .today ? "Today" : $0.shortLabel
+                    )
+                },
+                selection: $model.consoleWindow,
+                horizontalPadding: 9,
+                verticalPadding: 3,
+                fixedHeight: 24
+            )
+
+            // Device keys: inline when space allows, overflow Menu on narrow widths / many devices
+            if let deck, deck.allDeviceOptions.count > 1 {
+                deviceFilterControl(deck)
+            }
+
+            Spacer(minLength: 8)
+
+            // Unpriced filter toggle
+            if let deck {
+                let unpCount = deck.metrics.unpricedRequests
+                let label = unpCount > 0
+                    ? "Unpriced (\(UsageFormat.shortTokens(unpCount)))"
+                    : "Unpriced"
+                FieldMeterToggleCap(
+                    label: label,
+                    isActive: model.unpricedOnly
+                ) {
+                    model.unpricedOnly.toggle()
+                }
+            }
+
+            Button {
+                model.refreshNow()
+            } label: {
+                HStack(spacing: 4) {
+                    if model.refreshing {
+                        ProgressView().controlSize(.mini)
+                    }
+                    Text(model.refreshing ? "Syncing…" : "Sync")
+                }
+            }
+            .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 10, verticalPadding: 4, expands: false))
+            .keyboardShortcut("r", modifiers: .command)
+            .disabled(model.refreshing || pricingRebuild.running)
+
+            if model.pricingNotice != nil || pricingRebuild.running {
+                Button {
+                    confirmingRebuild = true
+                } label: {
+                    Text(pricingRebuild.running ? "Rebuilding…" : "Rebuild")
+                }
+                .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 10, verticalPadding: 4, expands: false))
+                .disabled(pricingRebuild.running || model.refreshing)
+            }
+
+            Button("Setup") {
+                NSApplication.shared.activate()
+                openWindow(id: "settings")
+            }
+            .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 10, verticalPadding: 4, expands: false))
+
+            if let deck {
+                HStack(spacing: 5) {
+                    FieldMeterLED(
+                        color: deck.isSyncHealthy ? FieldMeterColor.signalGood : FieldMeterColor.accentSignal,
+                        size: 6,
+                        glowing: false
+                    )
+                    Text(versionStamp(deck))
+                        .font(FieldMeterFont.stampBold)
+                        .foregroundStyle(deck.isSyncHealthy ? FieldMeterColor.signalGood : FieldMeterColor.accentCost)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .padding(.leading, 78)
+        .padding(.trailing, 13)
+        .frame(height: 44)
+        .background {
+            ZStack {
+                FieldMeterColor.topbarBg
+                WindowDragHandle()
+            }
+        }
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Color.white.opacity(0.65))
+                .frame(height: 1)
+                .allowsHitTesting(false)
+        }
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(FieldMeterColor.chassisBorder)
+                .frame(height: 1)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func estimatedMonoWidth(_ text: String, fontSize: CGFloat = 11) -> CGFloat {
+        var units: CGFloat = 0
+        for scalar in text.unicodeScalars {
+            units += scalar.isASCII ? 0.63 : 1.1
+        }
+        return units * fontSize
+    }
+
+    private func deviceChipBudget(_ deck: TelemetryDeck) -> CGFloat {
+        let chrome: CGFloat = 78 + 13
+        let brand: CGFloat = 124
+        let rangeKeys: CGFloat = 176
+        let unpCount = deck.metrics.unpricedRequests
+        let unpLabel = unpCount > 0 ? "Unpriced (\(UsageFormat.shortTokens(unpCount)))" : "Unpriced"
+        let syncLabel = model.refreshing ? "Syncing…" : "Sync"
+        let rebuildWidth: CGFloat = (model.pricingNotice != nil || pricingRebuild.running)
+            ? (estimatedMonoWidth(pricingRebuild.running ? "Rebuilding…" : "Rebuild") + 22 + 10)
+            : 0
+        let setupWidth: CGFloat = estimatedMonoWidth("Setup") + 22
+        let versionWidth: CGFloat = estimatedMonoWidth(versionStamp(deck)) + 16
+        let rightControls = (estimatedMonoWidth(unpLabel) + 20)
+            + 10
+            + (estimatedMonoWidth(syncLabel) + 22)
+            + rebuildWidth
+            + 10
+            + setupWidth
+            + 10
+            + versionWidth
+        let spacingSafety: CGFloat = 10 + 10 + 12 + 16
+        return max(0, topbarWidth - chrome - brand - rangeKeys - rightControls - spacingSafety)
+    }
+
+    private func inlineDeviceCount(_ devices: [DeviceRow], budget: CGFloat) -> Int {
+        let allChipWidth = estimatedMonoWidth("All (\(devices.count))") + 18 + 6
+        var best = 0
+        for count in 1...devices.count {
+            var width = allChipWidth
+            for dev in devices.prefix(count) {
+                width += estimatedMonoWidth(dev.consoleShortLabel) + 18 + 2
+            }
+            if count < devices.count {
+                let overflow = devices.dropFirst(count)
+                let activeOverflowWidth: CGFloat
+                if case let .device(id) = model.deviceScope,
+                   let dev = overflow.first(where: { $0.deviceId == id }) {
+                    activeOverflowWidth = estimatedMonoWidth(dev.shortLabel) + 20 + 6
+                } else {
+                    activeOverflowWidth = estimatedMonoWidth("+\(overflow.count)") + 20 + 6
+                }
+                width += 4 + activeOverflowWidth
+            }
+            if width <= budget {
+                best = count
+            } else {
+                break
+            }
+        }
+        return best
+    }
+
+    @ViewBuilder
+    private func deviceMenuItem(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            if isSelected {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func deviceFilterControl(_ deck: TelemetryDeck) -> some View {
+        let devices = deck.allDeviceOptions
+        let maxInline = inlineDeviceCount(devices, budget: deviceChipBudget(deck))
+        if maxInline == 0 {
+            let activeLabel: String = {
+                if case let .device(id) = model.deviceScope,
+                   let dev = devices.first(where: { $0.deviceId == id }) {
+                    return dev.consoleShortLabel
+                }
+                return "All (\(devices.count))"
+            }()
+            Menu {
+                deviceMenuItem(title: "All (\(devices.count))", isSelected: model.deviceScope == .all) {
+                    model.deviceScope = .all
+                }
+                Divider()
+                ForEach(devices) { dev in
+                    deviceMenuItem(title: dev.name, isSelected: model.deviceScope == .device(dev.deviceId)) {
+                        model.deviceScope = .device(dev.deviceId)
+                    }
+                }
+            } label: {
+                Text(activeLabel)
+                    .font(FieldMeterFont.stampBold)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .menuStyle(.borderlessButton)
+            .tint(FieldMeterColor.inkPrimary)
+            .foregroundStyle(FieldMeterColor.inkPrimary)
+            .fixedSize()
+            .padding(.horizontal, 8)
+            .frame(height: 24)
+            .background(
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(FieldMeterColor.capBg)
+                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(FieldMeterColor.keyGroupBorder, lineWidth: 1))
+            )
+        } else {
+            let inline = Array(devices.prefix(maxInline))
+            let overflow = Array(devices.dropFirst(maxInline))
+            let isOverflowActive: Bool = {
+                guard case let .device(id) = model.deviceScope else { return false }
+                return overflow.contains { $0.deviceId == id }
+            }()
+            let items = [FieldMeterKeyGroupItem(value: DeviceScope.all, label: "All (\(devices.count))")] +
+                inline.map {
+                    FieldMeterKeyGroupItem(value: DeviceScope.device($0.deviceId), label: $0.consoleShortLabel)
+                }
+            HStack(spacing: 4) {
+                FieldMeterKeyGroup(
+                    items: items,
+                    selection: $model.deviceScope,
+                    horizontalPadding: 8,
+                    verticalPadding: 3,
+                    fixedHeight: 24
+                )
+                if !overflow.isEmpty {
+                    let overflowTitle: String = {
+                        if case let .device(id) = model.deviceScope,
+                           let dev = overflow.first(where: { $0.deviceId == id }) {
+                            return dev.shortLabel
+                        }
+                        return "+\(overflow.count)"
+                    }()
+                    Menu {
+                        ForEach(overflow) { dev in
+                            deviceMenuItem(title: dev.name, isSelected: model.deviceScope == .device(dev.deviceId)) {
+                                model.deviceScope = .device(dev.deviceId)
+                            }
+                        }
+                    } label: {
+                        Text(overflowTitle)
+                            .font(FieldMeterFont.stampBold)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .tint(isOverflowActive ? FieldMeterColor.accentCost : FieldMeterColor.inkPrimary)
+                    .foregroundStyle(isOverflowActive ? FieldMeterColor.accentCost : FieldMeterColor.inkPrimary)
+                    .fixedSize()
+                    .padding(.horizontal, 7)
+                    .frame(height: 24)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(isOverflowActive ? FieldMeterColor.plateActive : FieldMeterColor.capBg)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 4)
+                                    .strokeBorder(
+                                        isOverflowActive ? FieldMeterColor.accentSignal : FieldMeterColor.keyGroupBorder,
+                                        lineWidth: 1
+                                    )
+                            )
+                    )
+                }
+            }
+        }
+    }
+
+    private func versionStamp(_ deck: TelemetryDeck) -> String {
+        if let version = model.collectorVersion, !version.isEmpty {
+            return "\(deck.syncBadgeText) · v\(version)"
+        }
+        return deck.syncBadgeText
+    }
+
+    // MARK: - Operational Banners
+
+    @ViewBuilder
+    private var operationalBanners: some View {
+        if let nodeHint = model.nodeHint {
+            banner(icon: "exclamationmark.triangle.fill", tint: FieldMeterColor.accentCost) {
+                HStack(spacing: 10) {
+                    Text(nodeHint)
+                        .font(FieldMeterFont.stampBold)
+                        .foregroundStyle(FieldMeterColor.inkPrimary)
+                    Spacer()
+                    Button(model.discoveringNode ? "Checking…" : "Try again") {
+                        model.retryNodeDiscovery()
+                    }
+                    .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 10, verticalPadding: 4, expands: false))
+                    .disabled(model.discoveringNode)
+                }
+            }
+        }
+
+        if let loadError = model.loadError {
+            banner(icon: "xmark.octagon.fill", tint: FieldMeterColor.accentCost) {
+                Text(loadError)
+                    .font(FieldMeterFont.stamp)
+                    .foregroundStyle(FieldMeterColor.inkPrimary)
+                    .textSelection(.enabled)
+            }
+        }
+
+        if let notice = model.pricingNotice {
+            banner(icon: "exclamationmark.triangle.fill", tint: FieldMeterColor.accentCost) {
+                Text("Pricing changed. Rebuild to update existing costs. \(notice)")
+                    .font(FieldMeterFont.stamp)
+                    .foregroundStyle(FieldMeterColor.inkPrimary)
+                    .textSelection(.enabled)
+            }
+        }
+
+        if let notice = pricingRebuild.notice {
+            banner(icon: "info.circle.fill", tint: FieldMeterColor.signalGood) {
+                Text(notice)
+                    .font(FieldMeterFont.stamp)
+                    .foregroundStyle(FieldMeterColor.inkPrimary)
+                    .textSelection(.enabled)
+            }
+        }
+
+        if let refreshError = model.refreshError {
+            banner(icon: "exclamationmark.circle.fill", tint: FieldMeterColor.accentCost) {
+                Text(refreshError)
+                    .font(FieldMeterFont.stamp)
+                    .foregroundStyle(FieldMeterColor.inkPrimary)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
+    private func banner<Content: View>(
+        icon: String,
+        tint: Color,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(tint)
+            content()
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .fieldMeterPlate()
+    }
+
+    private var emptyState: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("No snapshot yet.")
+                .font(FieldMeterFont.windowTotal)
+                .foregroundStyle(FieldMeterColor.inkPrimary)
+            Text("Run Sync to scan local coding-agent logs and build the telemetry deck.")
+                .font(FieldMeterFont.tableRow)
+                .foregroundStyle(FieldMeterColor.inkMuted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(20)
+        .fieldMeterPlate()
+    }
+
+    // MARK: - Row 1: Consumption Plate (1.24fr) | Efficiency Module (1fr)
+
+    private func row1(_ deck: TelemetryDeck) -> some View {
+        ProportionalHStack(ratios: [1.24, 1.0], spacing: 10) {
+            consumptionPlate(deck)
+            efficiencyModule(deck)
+        }
+    }
+
+    private func consumptionPlate(_ deck: TelemetryDeck) -> some View {
+        let scopeLabel: String = {
+            if let agent = deck.soloAgent {
+                return TelemetryDeckBuilder.agentDisplayName(agent)
+            }
+            if case let .device(id) = deck.deviceScope,
+               let dev = deck.allDeviceOptions.first(where: { $0.deviceId == id }) {
+                return dev.name
+            }
+            return "all"
+        }()
+        let m = deck.metrics
+
+        return VStack(spacing: 0) {
+            // Top hero band + 1D/7D/30D/180D reference strip
+            HStack(alignment: .center, spacing: 14) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text("Consumption · \(deck.window.shortLabel) · \(scopeLabel)")
+                            .font(FieldMeterFont.stamp)
+                            .foregroundStyle(FieldMeterColor.inkMuted)
+                            .lineLimit(1)
+                        if deck.unpricedOnly {
+                            Text("unpriced only")
+                                .font(FieldMeterFont.stampBold)
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(RoundedRectangle(cornerRadius: 3).fill(FieldMeterColor.accentSignal))
+                        }
+                        if deck.soloAgent != nil {
+                            Button("Clear solo") {
+                                model.soloAgent = nil
+                            }
+                            .buttonStyle(.plain)
+                            .font(FieldMeterFont.stampBold)
+                            .foregroundStyle(FieldMeterColor.accentCost)
+                        }
+                    }
+
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text(UsageFormat.shortTokens(m.tokens))
+                            .font(FieldMeterFont.consoleHeadline)
+                            .tracking(-1.0)
+                            .foregroundStyle(FieldMeterColor.inkPrimary)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                        Text(m.costLabel)
+                            .font(FieldMeterFont.consoleCost)
+                            .foregroundStyle(FieldMeterColor.accentCost)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                    }
+
+                    HStack(spacing: 5) {
+                        Text("\(m.requests.formatted(.number.locale(Locale(identifier: "en_US")))) req · \(m.avgCostPerRequestText)/req")
+                            .font(FieldMeterFont.stamp)
+                            .foregroundStyle(FieldMeterColor.inkMuted)
+                            .monospacedDigit()
+                        if m.unpricedRequests > 0 {
+                            Text("· \(m.unpricedRequests.formatted(.number.locale(Locale(identifier: "en_US")))) unp")
+                                .font(FieldMeterFont.stampBold)
+                                .foregroundStyle(FieldMeterColor.accentCost)
+                                .monospacedDigit()
+                        }
+                    }
+                    .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                // 4-window reference strip
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(deck.referenceWindows) { row in
+                        HStack(spacing: 8) {
+                            Text(row.key.shortLabel)
+                                .font(FieldMeterFont.stamp)
+                                .foregroundStyle(row.key == deck.window ? FieldMeterColor.inkPrimary : FieldMeterColor.inkMuted)
+                                .frame(width: 30, alignment: .leading)
+                            Text(UsageFormat.shortTokens(row.metrics.tokens))
+                                .font(FieldMeterFont.stampBold)
+                                .foregroundStyle(FieldMeterColor.inkPrimary)
+                                .monospacedDigit()
+                                .frame(width: 48, alignment: .trailing)
+                            Text(compactDollar(row.metrics))
+                                .font(FieldMeterFont.stampBold)
+                                .foregroundStyle(FieldMeterColor.accentCost)
+                                .monospacedDigit()
+                                .frame(width: 58, alignment: .trailing)
+                        }
+                    }
+                }
+                .padding(.leading, 12)
+                .overlay(alignment: .leading) {
+                    Rectangle()
+                        .fill(FieldMeterColor.plateHairline)
+                        .frame(width: 1)
+                }
+            }
+            .padding(EdgeInsets(top: 8, leading: 13, bottom: 8, trailing: 13))
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(FieldMeterColor.plateHairline)
+                    .frame(height: 1)
+            }
+
+            // 4-bucket token anatomy
+            HStack(spacing: 0) {
+                anatomyCell(
+                    label: "Cache read",
+                    value: UsageFormat.shortTokens(m.cacheReadTokens),
+                    valueColor: FieldMeterColor.signalGood,
+                    sub: "\(String(format: "%.1f%%", m.cacheHitPercent)) of in"
+                )
+                anatomyDivider
+                anatomyCell(
+                    label: "Cache write",
+                    value: UsageFormat.shortTokens(m.cacheWriteTokens),
+                    valueColor: FieldMeterColor.inkPrimary,
+                    sub: "\(String(format: "%.1f%%", m.cacheWritePercent)) of in"
+                )
+                anatomyDivider
+                anatomyCell(
+                    label: "Uncached in",
+                    value: UsageFormat.shortTokens(m.uncachedInputTokens),
+                    valueColor: FieldMeterColor.accentCost,
+                    sub: "\(String(format: "%.1f%%", m.cacheMissPercent)) of in"
+                )
+                anatomyDivider
+                anatomyCell(
+                    label: "Output / rsn",
+                    value: UsageFormat.shortTokens(m.outputTokens),
+                    valueColor: FieldMeterColor.inkPrimary,
+                    sub: m.reasoningTokens > 0
+                        ? "\(UsageFormat.shortTokens(m.reasoningTokens)) rsn"
+                        : "\(m.tokens > 0 ? String(format: "%.2f%%", Double(m.outputTokens) / Double(m.tokens) * 100.0) : "0%")"
+                )
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .fieldMeterPlate()
+    }
+
+    private var anatomyDivider: some View {
+        Rectangle()
+            .fill(FieldMeterColor.plateHairline)
+            .frame(width: 1)
+    }
+
+    private func anatomyCell(label: String, value: String, valueColor: Color, sub: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(FieldMeterFont.stamp)
+                .foregroundStyle(FieldMeterColor.inkMuted)
+                .lineLimit(1)
+            Text(value)
+                .font(FieldMeterFont.microValue)
+                .foregroundStyle(valueColor)
+                .monospacedDigit()
+                .lineLimit(1)
+            Text(sub)
+                .font(FieldMeterFont.stamp)
+                .foregroundStyle(FieldMeterColor.inkMuted)
+                .monospacedDigit()
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 6)
+    }
+
+    private func efficiencyModule(_ deck: TelemetryDeck) -> some View {
+        let m = deck.metrics
+        return VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                effCell(
+                    label: "Cache hit",
+                    value: m.inputTokens > 0 ? String(format: "%.1f%%", m.cacheHitPercent) : "—",
+                    valueColor: m.cacheHitPercent > 0 ? FieldMeterColor.signalGood : FieldMeterColor.inkPrimary,
+                    sub: "Eff \(m.costPerMillionText)"
+                )
+                effDivider
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Output speed*")
+                        .font(FieldMeterFont.stamp)
+                        .foregroundStyle(FieldMeterColor.inkMuted)
+                        .lineLimit(1)
+                    HStack(alignment: .firstTextBaseline, spacing: 2) {
+                        Text(UsageFormat.tokensPerSecond(m.tokensPerSecond))
+                            .font(FieldMeterFont.efficiencyValue)
+                            .tracking(-0.6)
+                            .foregroundStyle(FieldMeterColor.inkPrimary)
+                            .monospacedDigit()
+                        if m.tokensPerSecond != nil {
+                            Text("t/s")
+                                .font(FieldMeterFont.stamp)
+                                .foregroundStyle(FieldMeterColor.inkMuted)
+                        }
+                    }
+                    Text(m.timedRequests > 0
+                         ? "\(m.timedRequests.formatted(.number.locale(Locale(identifier: "en_US")))) timed"
+                         : "untimed")
+                        .font(FieldMeterFont.stamp)
+                        .foregroundStyle(FieldMeterColor.inkMuted)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 9)
+                effDivider
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Peak / off-peak")
+                        .font(FieldMeterFont.stamp)
+                        .foregroundStyle(FieldMeterColor.inkMuted)
+                        .lineLimit(1)
+                    if deck.hasProfile24h {
+                        HStack(alignment: .firstTextBaseline, spacing: 1) {
+                            Text(String(format: "%.0f", deck.peakSharePercent))
+                                .font(FieldMeterFont.efficiencyValue)
+                                .tracking(-0.6)
+                                .foregroundStyle(FieldMeterColor.inkPrimary)
+                                .monospacedDigit()
+                            Text(String(format: "/%.0f%%", deck.offPeakSharePercent))
+                                .font(FieldMeterFont.mono(14, weight: .medium))
+                                .foregroundStyle(FieldMeterColor.inkMuted)
+                                .monospacedDigit()
+                        }
+                    } else {
+                        Text("—")
+                            .font(FieldMeterFont.efficiencyValue)
+                            .foregroundStyle(FieldMeterColor.inkMuted)
+                    }
+                    Text("09–12 / 14–18")
+                        .font(FieldMeterFont.stamp)
+                        .foregroundStyle(FieldMeterColor.inkMuted)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 9)
+            }
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(FieldMeterColor.moduleDivider)
+                    .frame(height: 1)
+            }
+
+            CacheRulerView(
+                hitPercent: m.cacheHitPercent,
+                writePercent: m.cacheWritePercent,
+                missPercent: m.cacheMissPercent,
+                effCostPerMillionText: m.costPerMillionText
+            )
+            .padding(EdgeInsets(top: 10, leading: 12, bottom: 9, trailing: 12))
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .fieldMeterModule(padding: EdgeInsets())
+    }
+
+    private var effDivider: some View {
+        Rectangle()
+            .fill(FieldMeterColor.moduleDivider)
+            .frame(width: 1)
+    }
+
+    private func effCell(label: String, value: String, valueColor: Color, sub: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(FieldMeterFont.stamp)
+                .foregroundStyle(FieldMeterColor.inkMuted)
+                .lineLimit(1)
+            Text(value)
+                .font(FieldMeterFont.efficiencyValue)
+                .tracking(-0.6)
+                .foregroundStyle(valueColor)
+                .monospacedDigit()
+                .lineLimit(1)
+            Text(sub)
+                .font(FieldMeterFont.stamp)
+                .foregroundStyle(FieldMeterColor.inkMuted)
+                .monospacedDigit()
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+    }
+
+    // MARK: - Row 2: 30d Chart + 24h Profile (1.04fr) | 180d Heatmap + 6m Rollup (1.12fr)
+
+    private func row2(_ deck: TelemetryDeck) -> some View {
+        ProportionalHStack(ratios: [1.04, 1.12], spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                ConsoleDailyTrendSection(bars: deck.recent30dBars)
+
+                Rectangle()
+                    .fill(FieldMeterColor.wellBorder)
+                    .frame(height: 1)
+
+                ConsoleHourlyProfileChart(
+                    slots: deck.profile24h,
+                    hasData: deck.hasProfile24h,
+                    timeZone: deck.timeZone
+                )
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .fieldMeterWell(padding: EdgeInsets(top: 8, leading: 11, bottom: 6, trailing: 11))
+
+            if let telemetryHeatmap = deck.telemetryHeatmap {
+                UsageHeatmapView(telemetry: telemetryHeatmap, compact: false)
+                    .frame(maxHeight: .infinity, alignment: .top)
+            } else {
+                Text("Daily activity is unavailable in this snapshot.")
+                    .font(FieldMeterFont.stamp)
+                    .foregroundStyle(FieldMeterColor.inkMuted)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    .fieldMeterWell()
+            }
+        }
+    }
+
+    // MARK: - Row 3: Left Rack (416pt) | 9-column Model Patchbay
+
+    private func row3(_ deck: TelemetryDeck) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            VStack(spacing: 8) {
+                channelsModule(deck)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                devicesModule(deck)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(width: 416)
+            .frame(maxHeight: .infinity)
+
+            patchbayModule(deck)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func channelsModule(_ deck: TelemetryDeck) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .center) {
+                Text("Channels (\(deck.channels.count) agent\(deck.channels.count == 1 ? "" : "s"))")
+                    .font(FieldMeterFont.stampBold)
+                    .tracking(0.35)
+                    .foregroundStyle(FieldMeterColor.inkSecondary)
+                Spacer()
+                Text("Share / USD")
+                    .font(FieldMeterFont.stampBold)
+                    .foregroundStyle(FieldMeterColor.inkMuted)
+            }
+            .frame(height: 22)
+            .padding(.trailing, 4)
+            .padding(.bottom, 1)
+
+            if deck.channels.isEmpty {
+                Text("No active channels in this window.")
+                    .font(FieldMeterFont.stamp)
+                    .foregroundStyle(FieldMeterColor.inkMuted)
+                    .padding(.vertical, 4)
+                Spacer(minLength: 0)
+            } else {
+                ScrollView(.vertical, showsIndicators: true) {
+                    LazyVStack(spacing: 4) {
+                        ForEach(Array(deck.channels.enumerated()), id: \.element.id) { index, row in
+                            let isSolo = model.soloAgent == row.agentId
+                            VStack(spacing: 4) {
+                                HStack(spacing: 6) {
+                                    Text(row.displayName)
+                                        .font(FieldMeterFont.tableRowBold)
+                                        .foregroundStyle(FieldMeterColor.inkPrimary)
+                                        .lineLimit(1)
+                                        .frame(width: 84, alignment: .leading)
+                                    VUMeterBar(ratio: row.peakRatio, segments: 10, height: 9, spacing: 1.5)
+                                    Text(String(format: "%.0f%%", row.sharePercent))
+                                        .font(FieldMeterFont.tableRow)
+                                        .foregroundStyle(FieldMeterColor.inkMuted)
+                                        .monospacedDigit()
+                                        .lineLimit(1)
+                                        .frame(width: 32, alignment: .trailing)
+                                    Text(UsageFormat.shortTokens(row.metrics.tokens))
+                                        .font(FieldMeterFont.tableRow)
+                                        .foregroundStyle(FieldMeterColor.inkPrimary)
+                                        .monospacedDigit()
+                                        .lineLimit(1)
+                                        .frame(width: 48, alignment: .trailing)
+                                    Text(compactDollar(row.metrics))
+                                        .font(FieldMeterFont.tableRowBold)
+                                        .foregroundStyle(FieldMeterColor.inkPrimary)
+                                        .monospacedDigit()
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.85)
+                                        .frame(width: 58, alignment: .trailing)
+                                    Button {
+                                        model.toggleSoloAgent(row.agentId)
+                                    } label: {
+                                        Text("Solo")
+                                            .font(FieldMeterFont.stampBold)
+                                            .foregroundStyle(isSolo ? Color.white : FieldMeterColor.inkPrimary)
+                                            .frame(width: 40)
+                                            .padding(.vertical, 1.5)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: 3)
+                                                    .fill(isSolo ? FieldMeterColor.accentSignal : FieldMeterColor.soloBg)
+                                                    .overlay(
+                                                        RoundedRectangle(cornerRadius: 3)
+                                                            .strokeBorder(
+                                                                isSolo ? FieldMeterColor.soloActiveLip : FieldMeterColor.keyGroupBorder,
+                                                                lineWidth: 1
+                                                            )
+                                                    )
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                if index < deck.channels.count - 1 {
+                                    DashedRule()
+                                }
+                            }
+                        }
+                    }
+                    .padding(.trailing, 4)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .fieldMeterModule(padding: EdgeInsets(top: 6, leading: 11, bottom: 8, trailing: 7))
+    }
+
+    private func devicesModule(_ deck: TelemetryDeck) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Synced devices (\(deck.devices.count))")
+                    .font(FieldMeterFont.stampBold)
+                    .tracking(0.35)
+                    .foregroundStyle(FieldMeterColor.inkSecondary)
+                Spacer()
+                Text(deck.syncBadgeText)
+                    .font(FieldMeterFont.stampBold)
+                    .foregroundStyle(FieldMeterColor.inkMuted)
+            }
+            .padding(.bottom, 1)
+
+            if deck.devices.isEmpty {
+                Text("No devices reported.")
+                    .font(FieldMeterFont.stamp)
+                    .foregroundStyle(FieldMeterColor.inkMuted)
+                    .padding(.vertical, 4)
+            } else {
+                let deviceRowsContent = LazyVStack(spacing: 4) {
+                    ForEach(Array(deck.devices.enumerated()), id: \.element.id) { index, dev in
+                        VStack(spacing: 4) {
+                            HStack(spacing: 6) {
+                                HStack(spacing: 5) {
+                                    Circle()
+                                        .fill(dev.isActive ? FieldMeterColor.signalGood : FieldMeterColor.inkMuted.opacity(0.45))
+                                        .frame(width: 6, height: 6)
+                                    Text(dev.name)
+                                        .font(FieldMeterFont.tableRowBold)
+                                        .foregroundStyle(FieldMeterColor.inkPrimary)
+                                        .lineLimit(1)
+                                }
+                                .frame(width: 112, alignment: .leading)
+
+                                Text(dev.statusLabel)
+                                    .font(FieldMeterFont.stamp)
+                                    .foregroundStyle(FieldMeterColor.inkMuted)
+                                    .lineLimit(1)
+                                    .frame(width: 46, alignment: .leading)
+
+                                GeometryReader { geo in
+                                    ZStack(alignment: .leading) {
+                                        RoundedRectangle(cornerRadius: 1.5)
+                                            .fill(Color(hex: 0xDAD9D0))
+                                        RoundedRectangle(cornerRadius: 1.5)
+                                            .fill(FieldMeterColor.barLit)
+                                            .frame(width: geo.size.width * CGFloat(min(100, max(0, dev.sharePercent)) / 100.0))
+                                    }
+                                }
+                                .frame(height: 7)
+
+                                Text(UsageFormat.shortTokens(dev.metrics.tokens))
+                                    .font(FieldMeterFont.tableRow)
+                                    .foregroundStyle(FieldMeterColor.inkPrimary)
+                                    .monospacedDigit()
+                                    .lineLimit(1)
+                                    .frame(width: 46, alignment: .trailing)
+
+                                Text(dev.metrics.tokens > 0 || dev.metrics.costUsd > 0 ? compactDollar(dev.metrics) : "—")
+                                    .font(FieldMeterFont.tableRowBold)
+                                    .foregroundStyle(FieldMeterColor.inkPrimary)
+                                    .monospacedDigit()
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                                    .frame(width: 56, alignment: .trailing)
+                            }
+                            if index < deck.devices.count - 1 {
+                                DashedRule()
+                            }
+                        }
+                    }
+                }
+                if deck.devices.count > 4 {
+                    ScrollView(.vertical, showsIndicators: true) {
+                        deviceRowsContent
+                            .padding(.trailing, 4)
+                    }
+                    .frame(maxHeight: 100)
+                } else {
+                    deviceRowsContent
+                }
+            }
+        }
+        .fieldMeterModule(padding: EdgeInsets(top: 8, leading: 11, bottom: 8, trailing: 11))
+    }
+
+    private func patchbayModule(_ deck: TelemetryDeck) -> some View {
+        let showAgentMenu = deck.showsPatchbayAgentFilter
+        let effectiveFilter = PatchbayFilter(
+            query: model.patchbayFilter.query,
+            facet: model.patchbayFilter.facet,
+            agentId: showAgentMenu ? model.patchbayFilter.agentId : nil
+        )
+        let filtered = deck.filterPatchbay(effectiveFilter)
+        let total = filtered.summary
+        let isFiltered = effectiveFilter.isActive
+        let scrollbarWidth: CGFloat = filtered.rows.isEmpty
+            ? 0
+            : min(24, max(0, patchbayContainerWidth - patchbayScrollContentWidth))
+        let trailingInset: CGFloat = 8 + scrollbarWidth
+        let headerTitle = isFiltered
+            ? "Model patchbay · \(filtered.rows.count)/\(deck.models.count)"
+            : "Model patchbay · \(deck.models.count) model\(deck.models.count == 1 ? "" : "s")"
+        let shareFooterText: String = {
+            if filtered.rows.isEmpty { return "0%" }
+            if isFiltered && filtered.sharePercent < 99.95 {
+                return String(format: "%.1f%%", filtered.sharePercent)
+            }
+            return "100%"
+        }()
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .center, spacing: 6) {
+                Text(headerTitle)
+                    .font(FieldMeterFont.stampBold)
+                    .tracking(0.35)
+                    .foregroundStyle(FieldMeterColor.inkSecondary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+
+                Spacer(minLength: 6)
+
+                if showAgentMenu {
+                    patchbayAgentMenu(deck.channels)
+                }
+
+                FieldMeterKeyGroup(
+                    items: PatchbayFacet.allCases.map {
+                        FieldMeterKeyGroupItem(value: $0, label: $0.label)
+                    },
+                    selection: $model.patchbayFilter.facet,
+                    horizontalPadding: 7,
+                    verticalPadding: 0,
+                    fixedHeight: 22
+                )
+
+                HStack(spacing: 4) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(FieldMeterColor.inkMuted)
+                    TextField("Filter… ⌘F", text: $model.patchbayFilter.query)
+                        .font(FieldMeterFont.mono(11.5))
+                        .foregroundStyle(FieldMeterColor.inkPrimary)
+                        .textFieldStyle(.plain)
+                        .focused($patchbaySearchFocused)
+                        .onKeyPress(.escape) {
+                            if !model.patchbayFilter.query.isEmpty {
+                                model.patchbayFilter.query = ""
+                                return .handled
+                            }
+                            patchbaySearchFocused = false
+                            return .handled
+                        }
+                        .onExitCommand {
+                            if !model.patchbayFilter.query.isEmpty {
+                                model.patchbayFilter.query = ""
+                            } else {
+                                patchbaySearchFocused = false
+                            }
+                        }
+                    if !model.patchbayFilter.query.isEmpty {
+                        Button {
+                            model.patchbayFilter.query = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 11))
+                                .foregroundStyle(FieldMeterColor.inkMuted)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Clear filter")
+                    }
+                }
+                .padding(.horizontal, 6)
+                .frame(minWidth: 132, idealWidth: 164, maxWidth: 196, minHeight: 22, maxHeight: 22)
+                .background(
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(FieldMeterColor.plateBg)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4)
+                                .strokeBorder(
+                                    patchbaySearchFocused ? FieldMeterColor.accentSignal : FieldMeterColor.plateBorder,
+                                    lineWidth: 1
+                                )
+                        )
+                )
+            }
+            .frame(height: 22)
+            .background {
+                Button("") {
+                    patchbaySearchFocused = true
+                }
+                .keyboardShortcut("f", modifiers: .command)
+                .opacity(0)
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
+            }
+            .padding(.trailing, trailingInset)
+            .padding(.bottom, 3)
+
+            // Pinned table header
+            HStack(spacing: 4) {
+                sortHeader("Model", .model, alignment: .leading, width: nil)
+                sortHeader("Agent", .agent, alignment: .leading, width: 82)
+                sortHeader("Share", .share, alignment: .trailing, width: 48)
+                sortHeader("In", .input, alignment: .trailing, width: 50)
+                sortHeader("Hit%", .cacheHit, alignment: .trailing, width: 44)
+                sortHeader("Out", .output, alignment: .trailing, width: 46)
+                sortHeader("T/s*", .tps, alignment: .trailing, width: 44)
+                sortHeader("Req", .requests, alignment: .trailing, width: 54)
+                sortHeader("USD", .cost, alignment: .trailing, width: 62)
+            }
+            .padding(.bottom, 4)
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(FieldMeterColor.inkPrimary)
+                    .frame(height: 1.5)
+            }
+            .padding(.trailing, trailingInset)
+
+            if filtered.rows.isEmpty {
+                HStack(spacing: 10) {
+                    Text(isFiltered ? "No models match the patchbay filter." : "No models match the active filters.")
+                        .font(FieldMeterFont.tableRow)
+                        .foregroundStyle(FieldMeterColor.inkMuted)
+                    if isFiltered {
+                        Button("Reset") {
+                            model.resetPatchbayFilter()
+                        }
+                        .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 8, verticalPadding: 3, expands: false))
+                    }
+                }
+                .padding(.vertical, 12)
+                .padding(.trailing, trailingInset)
+                Spacer(minLength: 0)
+            } else {
+                ScrollView(.vertical, showsIndicators: true) {
+                    VStack(spacing: 0) {
+                        Color.clear
+                            .frame(height: 0)
+                            .background(
+                                GeometryReader { geo in
+                                    Color.clear.preference(key: PatchbayScrollWidthKey.self, value: geo.size.width)
+                                }
+                            )
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(filtered.rows.enumerated()), id: \.element.id) { index, row in
+                                PatchbayRowView(row: row, compactDollar: compactDollar(row.metrics))
+                                if index < filtered.rows.count - 1 {
+                                    Rectangle()
+                                        .fill(Color(hex: 0xE0DFD7))
+                                        .frame(height: 1)
+                                }
+                            }
+                        }
+                        .padding(.trailing, 8)
+                    }
+                }
+                .onPreferenceChange(PatchbayScrollWidthKey.self) { width in
+                    if width > 0 && abs(width - patchbayScrollContentWidth) > 0.5 {
+                        patchbayScrollContentWidth = width
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+
+            // Pinned footer: Total / weighted (or Filtered / weighted)
+            HStack(spacing: 4) {
+                Text(isFiltered ? "Filtered / weighted" : "Total / weighted")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("")
+                    .frame(width: 82, alignment: .leading)
+                Text(shareFooterText)
+                    .frame(width: 48, alignment: .trailing)
+                Text(UsageFormat.shortTokens(total.inputTokens))
+                    .frame(width: 50, alignment: .trailing)
+                Text(total.inputTokens > 0 ? String(format: "%.1f%%", total.cacheHitPercent) : "—")
+                    .foregroundStyle(total.cacheHitPercent > 0 ? FieldMeterColor.signalGood : FieldMeterColor.inkPrimary)
+                    .frame(width: 44, alignment: .trailing)
+                Text(UsageFormat.shortTokens(total.outputTokens))
+                    .frame(width: 46, alignment: .trailing)
+                Text(UsageFormat.tokensPerSecond(total.tokensPerSecond))
+                    .foregroundStyle(total.tokensPerSecond != nil ? FieldMeterColor.signalGood : FieldMeterColor.inkMuted)
+                    .frame(width: 44, alignment: .trailing)
+                Text(total.requests.formatted(.number.locale(Locale(identifier: "en_US"))))
+                    .frame(width: 54, alignment: .trailing)
+                Text(compactDollar(total))
+                    .foregroundStyle(FieldMeterColor.accentCost)
+                    .frame(width: 62, alignment: .trailing)
+            }
+            .font(FieldMeterFont.tableRowBold)
+            .foregroundStyle(FieldMeterColor.inkPrimary)
+            .monospacedDigit()
+            .lineLimit(1)
+            .padding(.top, 4)
+            .padding(.bottom, 3)
+            .background(FieldMeterColor.footerWash)
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(FieldMeterColor.inkPrimary)
+                    .frame(height: 1.5)
+            }
+            .padding(.trailing, trailingInset)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(key: PatchbayContainerWidthKey.self, value: geo.size.width)
+            }
+        )
+        .onPreferenceChange(PatchbayContainerWidthKey.self) { width in
+            if width > 0 && abs(width - patchbayContainerWidth) > 0.5 {
+                patchbayContainerWidth = width
+            }
+        }
+        .fieldMeterModule(padding: EdgeInsets(top: 6, leading: 11, bottom: 7, trailing: 3))
+    }
+
+    @ViewBuilder
+    private func patchbayAgentMenu(_ channels: [ChannelRow]) -> some View {
+        let activeId = model.patchbayFilter.agentId
+        let isActive = activeId != nil
+        let labelText = activeId.map { TelemetryDeckBuilder.agentDisplayName($0) } ?? "Agent"
+        Menu {
+            deviceMenuItem(title: "All agents", isSelected: activeId == nil) {
+                model.patchbayFilter.agentId = nil
+            }
+            Divider()
+            ForEach(channels) { channel in
+                deviceMenuItem(title: channel.displayName, isSelected: activeId == channel.agentId) {
+                    model.patchbayFilter.agentId = channel.agentId
+                }
+            }
+        } label: {
+            Text(labelText)
+                .font(FieldMeterFont.stampBold)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .menuStyle(.borderlessButton)
+        .tint(isActive ? FieldMeterColor.accentCost : FieldMeterColor.inkPrimary)
+        .foregroundStyle(isActive ? FieldMeterColor.accentCost : FieldMeterColor.inkPrimary)
+        .fixedSize()
+        .padding(.horizontal, 7)
+        .frame(height: 22)
+        .background(
+            RoundedRectangle(cornerRadius: 4)
+                .fill(isActive ? FieldMeterColor.plateActive : FieldMeterColor.capBg)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 4)
+                        .strokeBorder(
+                            isActive ? FieldMeterColor.accentSignal : FieldMeterColor.keyGroupBorder,
+                            lineWidth: 1
+                        )
+                )
+        )
+    }
+
+    @ViewBuilder
+    private func sortHeader(
+        _ title: String,
+        _ column: ModelSortColumn,
+        alignment: Alignment,
+        width: CGFloat?
+    ) -> some View {
+        let isSorted = model.sortColumn == column
+        let indicator = isSorted ? (model.sortDirection == .ascending ? " ↑" : " ↓") : ""
+        Button {
+            model.toggleSort(column)
+        } label: {
+            if let width {
+                Text(title + indicator)
+                    .font(FieldMeterFont.stampBold)
+                    .foregroundStyle(isSorted ? FieldMeterColor.inkPrimary : FieldMeterColor.inkMuted)
+                    .lineLimit(1)
+                    .frame(width: width, alignment: alignment)
+                    .contentShape(Rectangle())
+            } else {
+                Text(title + indicator)
+                    .font(FieldMeterFont.stampBold)
+                    .foregroundStyle(isSorted ? FieldMeterColor.inkPrimary : FieldMeterColor.inkMuted)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: alignment)
+                    .contentShape(Rectangle())
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func compactDollar(_ metrics: WindowMetrics) -> String {
+        if metrics.requests > 0 && metrics.unpricedRequests >= metrics.requests {
+            return "unp"
+        }
+        let prefix = metrics.unpricedRequests > 0 ? "≥" : ""
+        if metrics.costUsd >= 100 {
+            return "\(prefix)$\(Int(metrics.costUsd.rounded()).formatted(.number.locale(Locale(identifier: "en_US"))))"
+        }
+        return "\(prefix)\(UsageFormat.cost(metrics.costUsd))"
+    }
+}
+
+private struct ConsoleDailyTrendSection: View {
+    let bars: [TrendBar]
+    @State private var hoveredDailyBar: TrendBar?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(hoveredDailyBar.map { bar in
+                    "\(bar.date) · \(bar.costLabel) · \(UsageFormat.shortTokens(bar.tokens)) · 7d avg \(bar.avg7dCostText)"
+                } ?? "30-day spend + 7d avg · Hover bar to inspect")
+                .font(FieldMeterFont.stampBold)
+                .foregroundStyle(hoveredDailyBar != nil ? FieldMeterColor.inkPrimary : FieldMeterColor.inkSecondary)
+                .monospacedDigit()
+                .lineLimit(1)
+                Spacer()
+            }
+
+            ConsoleDailyChart(bars: bars, hoveredBar: $hoveredDailyBar)
+        }
+    }
+}
+
+private struct PatchbayRowView: View {
+    let row: ModelRow
+    let compactDollar: String
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            HStack(spacing: 5) {
+                Text(row.model)
+                    .font(FieldMeterFont.tableRowBold)
+                    .foregroundStyle(FieldMeterColor.inkPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if row.metrics.unpricedRequests > 0 {
+                    Text(UsageFormat.shortTokens(row.metrics.unpricedRequests))
+                        .font(FieldMeterFont.stampBold)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 0.5)
+                        .background(RoundedRectangle(cornerRadius: 3).fill(FieldMeterColor.accentSignal))
+                        .help("\(row.metrics.unpricedRequests) unpriced request(s)")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Text(row.agentName)
+                .font(FieldMeterFont.tableRow)
+                .foregroundStyle(FieldMeterColor.inkMuted)
+                .lineLimit(1)
+                .frame(width: 82, alignment: .leading)
+
+            Text(String(format: "%.1f%%", row.sharePercent))
+                .font(FieldMeterFont.tableRow)
+                .foregroundStyle(FieldMeterColor.inkPrimary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .frame(width: 48, alignment: .trailing)
+
+            Text(UsageFormat.shortTokens(row.metrics.inputTokens))
+                .font(FieldMeterFont.tableRow)
+                .foregroundStyle(FieldMeterColor.inkPrimary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .frame(width: 50, alignment: .trailing)
+
+            Text(row.metrics.inputTokens > 0 ? String(format: "%.1f%%", row.metrics.cacheHitPercent) : "—")
+                .font(FieldMeterFont.tableRow)
+                .foregroundStyle(row.metrics.cacheHitPercent > 0 ? FieldMeterColor.signalGood : FieldMeterColor.inkMuted)
+                .monospacedDigit()
+                .lineLimit(1)
+                .frame(width: 44, alignment: .trailing)
+
+            Text(UsageFormat.shortTokens(row.metrics.outputTokens))
+                .font(FieldMeterFont.tableRow)
+                .foregroundStyle(FieldMeterColor.inkPrimary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .frame(width: 46, alignment: .trailing)
+
+            Text(UsageFormat.tokensPerSecond(row.metrics.tokensPerSecond))
+                .font(FieldMeterFont.tableRow)
+                .foregroundStyle(row.metrics.tokensPerSecond != nil ? FieldMeterColor.signalGood : FieldMeterColor.inkMuted)
+                .monospacedDigit()
+                .lineLimit(1)
+                .frame(width: 44, alignment: .trailing)
+
+            Text(row.metrics.requests.formatted(.number.locale(Locale(identifier: "en_US"))))
+                .font(FieldMeterFont.tableRow)
+                .foregroundStyle(FieldMeterColor.inkPrimary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .frame(width: 54, alignment: .trailing)
+
+            Text(compactDollar)
+                .font(FieldMeterFont.tableRowBold)
+                .foregroundStyle(FieldMeterColor.inkPrimary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .frame(width: 62, alignment: .trailing)
+        }
+        .padding(.vertical, 2.5)
+        .background(hovering ? FieldMeterColor.rowHover : Color.clear)
+        .onHover { hovering = $0 }
+    }
+}
+
+private struct ConsoleUpperHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+private struct PatchbayContainerWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+private struct PatchbayScrollWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+/// Configures the Console `NSWindow` for a unified light hidden-titlebar chrome
+/// so native traffic lights sit inside `#DCDBD3` even in macOS Dark Mode.
+private struct ConsoleWindowConfigurator: NSViewRepresentable {
+    static let toolbarIdentifier = NSToolbar.Identifier("snorlax-console")
+
+    static func configure(_ window: NSWindow) {
+        if window.appearance?.name != .aqua {
+            window.appearance = NSAppearance(named: .aqua)
+        }
+        if window.titleVisibility != .hidden {
+            window.titleVisibility = .hidden
+        }
+        if !window.titlebarAppearsTransparent {
+            window.titlebarAppearsTransparent = true
+        }
+        if !window.styleMask.contains(.fullSizeContentView) {
+            window.styleMask.insert(.fullSizeContentView)
+        }
+        let targetBg = NSColor(FieldMeterColor.chassisBg)
+        if window.backgroundColor != targetBg {
+            window.backgroundColor = targetBg
+        }
+        if window.isMovableByWindowBackground {
+            window.isMovableByWindowBackground = false
+        }
+        if window.toolbar?.identifier != toolbarIdentifier {
+            let toolbar = NSToolbar(identifier: toolbarIdentifier)
+            toolbar.showsBaselineSeparator = false
+            toolbar.isVisible = true
+            window.toolbar = toolbar
+        } else if let toolbar = window.toolbar, !toolbar.isVisible {
+            toolbar.isVisible = true
+        }
+        if window.toolbarStyle != .unifiedCompact {
+            window.toolbarStyle = .unifiedCompact
+        }
+    }
+
+    func makeNSView(context: Context) -> ConfiguratorView {
+        ConfiguratorView()
+    }
+
+    func updateNSView(_ nsView: ConfiguratorView, context: Context) {
+        if let window = nsView.window {
+            Self.configure(window)
+        }
+    }
+
+    final class ConfiguratorView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window {
+                ConsoleWindowConfigurator.configure(window)
+            }
+        }
+    }
+}
+
+/// Drags the window only when pressing non-interactive topbar background space.
+private struct WindowDragHandle: NSViewRepresentable {
+    func makeNSView(context: Context) -> DragView {
+        DragView()
+    }
+
+    func updateNSView(_ nsView: DragView, context: Context) {}
+
+    final class DragView: NSView {
+        override var mouseDownCanMoveWindow: Bool { true }
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2 {
+                switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+                case "Minimize":
+                    window?.performMiniaturize(nil)
+                case "None":
+                    return
+                default:
+                    window?.performZoom(nil)
+                }
+            } else {
+                window?.performDrag(with: event)
+            }
+        }
+    }
+}
