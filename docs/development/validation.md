@@ -52,15 +52,19 @@ Automated tests and benchmarks use generated logs under a temporary HOME and rem
 
 ## Subsequent feature validation
 
-The pricing-change notice (#37), explicit 180-day rebuild and token heatmap are implemented together. Generated
-fixtures verify repeated rebuilds and sync retries without double counting, deleted-source preservation and `--prune`
-zeroing, date/DST boundaries and unchanged summary windows. Native SwiftUI views were rendered with synthetic data in
-light and dark appearances for layout inspection. This is not a production-data run or signing validation.
+- The pricing-change notice (#37), explicit 180-day rebuild and token heatmap are implemented together. Generated
+  fixtures verify repeated rebuilds and sync retries without double counting, deleted-source preservation and `--prune`
+  zeroing, date/DST boundaries and unchanged summary windows.
+- Custom model pricing and canonical `rename` support (`<data>/prices.json`, #23) were delivered in PR #99.
+- First npm publication (`@rivus/snorlax@0.2.0`, #35) completed via OIDC Trusted Publishing with SLSA provenance.
+- Request timing (`timedOutputTokens`, `durationMs`, `timedRequests`), SQLite ledger `v2` / D1 `0002_bucket_timing.sql`
+  migrations, enriched snapshot breakdowns, and the macOS Field Meter popover + Console window are covered by
+  protocol/worker/collector tests, `SnorlaxKitTests` (`TelemetryDeckTests` and legacy snapshot decoding tests),
+  unsigned `xcodebuild test`, ad-hoc signed `xcodebuild build`, and offscreen SwiftUI PNG visual checks using
+  synthetic data (not a production-data run or Personal Team signing validation).
 
 ## Deferred follow-ups
 
-- [#23](https://github.com/PerfectPan/snorlax/issues/23): custom prices for unknown models.
-- [#35](https://github.com/PerfectPan/snorlax/issues/35): first npm publication and Linux installation validation.
 - [#50](https://github.com/PerfectPan/snorlax/issues/50): second-Apple-ID signing verification.
 
-These issues retain their own completion criteria and remain open outside the accepted baseline.
+This issue retains its own completion criteria and remains open outside the accepted baseline.

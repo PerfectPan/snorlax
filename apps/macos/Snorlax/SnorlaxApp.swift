@@ -1,3 +1,4 @@
+import AppKit
 import SnorlaxKit
 import SwiftUI
 
@@ -9,13 +10,45 @@ struct SnorlaxApp: App {
         MenuBarExtra {
             PopoverView(model: model)
         } label: {
-            Text(model.menuTitle)
+            HStack(spacing: 4) {
+                Image(nsImage: MenuBarMeterIcon.templateImage)
+                    .accessibilityHidden(true)
+                Text(model.menuTitle)
+                    .monospacedDigit()
+            }
         }
         .menuBarExtraStyle(.window)
+
+        Window("Snorlax", id: "console") {
+            ConsoleView(model: model)
+                .frame(minWidth: 980, minHeight: 680)
+        }
+        .defaultSize(width: 1200, height: 820)
 
         Window("Settings", id: "settings") {
             SettingsView(model: model)
                 .frame(minWidth: 440, minHeight: 560)
         }
     }
+}
+
+private enum MenuBarMeterIcon {
+    static let templateImage: NSImage = {
+        let size = NSSize(width: 12, height: 12)
+        let image = NSImage(size: size, flipped: false) { _ in
+            NSColor.black.setFill()
+            let bars: [(x: CGFloat, height: CGFloat)] = [
+                (1.2, 5.0),
+                (4.9, 10.5),
+                (8.6, 7.5)
+            ]
+            for bar in bars {
+                let rect = NSRect(x: bar.x, y: 0.75, width: 2.2, height: bar.height)
+                NSBezierPath(roundedRect: rect, xRadius: 0.75, yRadius: 0.75).fill()
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }()
 }

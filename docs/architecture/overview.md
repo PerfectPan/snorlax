@@ -49,12 +49,16 @@ create WAL sidecars and migration backups can copy one database file. Connection
 Migrations are forward-only; backups are made before migration and the latest two are retained.
 
 The ledger stores local and remote buckets, remote devices, scan state, session-first-seen records and metadata
-(device identity, last completed scan, pull cursor and pricing version). A local bucket is keyed by UTC hour,
-agent and model; remote buckets add device id. Agent-kit token conventions apply: input includes cache reads and
-writes; output includes reasoning. When an agent logs its own cost for a request, that logged cost wins over the
-bundled pricing table; unknown models remain unpriced rather than being invented as zero-cost usage, and totals
-that include unpriced requests are marked. Ordinary refreshes retain already-counted usage even after an agent
-deletes its old logs.
+(device identity, last completed scan, pull cursor and pricing version). Ledger schema `v2` adds
+`timed_output_tokens`, `duration_ms` (`REAL`, allowing fractional milliseconds), and `timed_requests` to both
+`buckets` and `remote_buckets`; migration `v1 -> v2` writes `ledger.db.bak-v1` before altering tables. A local
+bucket is keyed by UTC hour, agent and model; remote buckets add device id. Agent-kit token conventions apply:
+input includes cache reads and writes; output includes reasoning. Request timing mirrors `@rivus/agent-kit/cost`
+`pairOf`: only single-part `request` records with finite `outputTokens >= 0` and finite `durationMs > 0`
+contribute to `timedOutputTokens`, `durationMs`, and `timedRequests` (after `canonicalModel` renaming). When an
+agent logs its own cost for a request, that logged cost wins over the bundled pricing table; unknown models remain
+unpriced rather than being invented as zero-cost usage, and totals that include unpriced requests are marked.
+Ordinary refreshes retain already-counted usage even after an agent deletes its old logs.
 
 A refresh performs the following:
 
@@ -97,9 +101,17 @@ Invalid or unreadable files fail `refresh`, `rebuild`, `status`, and the `prices
 
 ## Snapshot and compatibility
 
-The snapshot combines local and remote buckets into today, 7-day and 30-day totals, per-agent/model/device rows,
-a 180-local-day daily series and today's hourly series. Dates follow the viewing device's time zone. A UTC-hour bucket belongs
-to the local day/hour containing its start; non-whole-hour-offset zones therefore use an approximation.
+The snapshot combines local and remote buckets into today, 7-day, 30-day and optional 180-day totals,
+per-agent/model/device rows, a 180-local-day daily series and today's hourly series. Keeping `schemaVersion: 1`,
+additive optional fields carry `cacheWriteTokens`, `reasoningTokens`, `timedOutputTokens`, `durationMs`, and
+`timedRequests` on each `WindowTotal`, `costUsd` and `requests` on `hourlyToday`, a 24-bucket local-zone
+`hourlyProfile30d`, per-device `last180d`/`daily`/`hourlyToday`/`hourlyProfile30d` series, and a
+`(deviceId, agent, model)` `breakdown` array (aggregated via nested maps so model names containing delimiters
+cannot collide). Because every new snapshot field is optional, upgraded macOS builds decode older `v0.2.0`
+`snapshot.json` files without errors. Bucket fields use `z._default(..., 0)` for the three timing fields so older
+13-field collectors can still push to an upgraded Worker (`0002_bucket_timing.sql`) while `strictBucketSchema`
+continues rejecting unknown keys. Dates follow the viewing device's time zone. A UTC-hour bucket belongs to the
+local day/hour containing its start; non-whole-hour-offset zones therefore use an approximation.
 
 Write a temporary snapshot and rename it, preserving the last good snapshot on failure. The app watches the data
 directory because replacement changes the file, with a 60-second fallback timer. It publishes the widget's copy
@@ -151,9 +163,11 @@ Turn off the app-owned job before installing/uninstalling the CLI fallback. Linu
 Refresh stays every 300 seconds. Interrupted installation stops child processes and cleans up its own partial job.
 The collector's rotating log is capped at 5 MB with three files kept; launchd must not create unbounded redirects.
 
-The popover places a 180-day token-intensity heatmap below today's, 7-day and 30-day totals. It shows date,
-tokens and estimated cost on hover, and distinguishes missing daily history from zero usage. The pricing-change
-notice offers an explicit asynchronous 180-day rebuild, with duplicate-click protection and no automatic retry.
+The Field Meter popover (`448pt`) places a window-linked bar chart and 4-cell telemetry micro-grid inside a
+light daylight-paper readout plate above the 180-day GitHub-style heatmap, agents, devices, and top 5 models. The
+`Snorlax` Console window (`1200 × 820`, `⌘O`) cross-filters solely from `snapshot.json` without reading the
+ledger directly; visual tokens live in [`DESIGN.md`](../../DESIGN.md). The pricing-change notice offers an
+explicit asynchronous 180-day rebuild, with duplicate-click protection and no automatic retry.
 
 The main app is not sandboxed because it invokes Node. The widget is sandboxed and reads the App Group snapshot.
 An ad-hoc build is not proof that Personal Team signing, App Group access or widget registration works. A second

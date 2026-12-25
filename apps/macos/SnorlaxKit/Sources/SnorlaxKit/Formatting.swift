@@ -51,6 +51,58 @@ public enum UsageFormat {
         return "≥ \(costText)"
     }
 
+    /// Cost per request with 3 fraction digits below `$1` and 2 at `$1+`.
+    public static func costPerRequest(_ usd: Double, requests: Int, unpricedRequests: Int) -> String {
+        guard requests > 0 else { return "—" }
+        if unpricedRequests >= requests {
+            return "unpriced"
+        }
+        let unit = usd / Double(requests)
+        let amount = unitCost(unit)
+        return unpricedRequests > 0 ? "≥ \(amount)" : amount
+    }
+
+    /// Effective cost per million tokens (`$3.84/M`, `≥ $3.84/M`, `unpriced`, or `—`).
+    public static func costPerMillion(_ usd: Double, tokens: Int, requests: Int, unpricedRequests: Int) -> String {
+        guard tokens > 0 else { return "—" }
+        if requests > 0, unpricedRequests >= requests {
+            return "unpriced"
+        }
+        let perMillion = usd / (Double(tokens) / 1_000_000.0)
+        let amount = "\(unitCost(perMillion))/M"
+        return unpricedRequests > 0 ? "≥ \(amount)" : amount
+    }
+
+    /// Formatted output generation speed (`76.4`) or `"—"` when untimed.
+    public static func tokensPerSecond(_ tps: Double?, decimals: Int = 1) -> String {
+        guard let tps, tps.isFinite else { return "—" }
+        return String(format: "%.\(decimals)f", locale: Locale(identifier: "en_US_POSIX"), tps)
+    }
+
+    /// Compact token text for tight instrument cells (same 1000-based rules as `shortTokens`).
+    public static func shortTokensCompact(_ tokens: Int) -> String {
+        shortTokens(tokens)
+    }
+
+    private static func unitCost(_ usd: Double) -> String {
+        let negative = usd < 0
+        let absValue = abs(usd)
+        let places = absValue < 1.0 ? 3 : 2
+        let factor = pow(10.0, Double(places))
+        let rounded = (absValue * factor).rounded() / factor
+        let formatted: String
+        if rounded >= 1000 {
+            let scaled = Int((rounded * pow(10.0, Double(places))).rounded())
+            let scaleInt = Int(factor)
+            let whole = scaled / scaleInt
+            let frac = scaled % scaleInt
+            formatted = "$\(grouped(whole)).\(String(format: "%0\(places)d", frac))"
+        } else {
+            formatted = "$\(String(format: "%.\(places)f", locale: Locale(identifier: "en_US_POSIX"), rounded))"
+        }
+        return negative ? "-\(formatted)" : formatted
+    }
+
     /// A daily date like `2026-10-22` as the start of that day in `timeZone`
     /// (R8: the snapshot cut its days there). Days whose midnight does not
     /// exist in a DST-switching zone resolve to that zone's first moment of
