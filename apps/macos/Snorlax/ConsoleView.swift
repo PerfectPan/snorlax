@@ -7,6 +7,11 @@ struct ConsoleView: View {
     @ObservedObject private var pricingRebuild: PricingRebuildModel
     var referenceNow: Date?
     @State private var confirmingRebuild = false
+    @State private var usesOuterScroll = false
+    @State private var topbarWidth: CGFloat = 1200
+    @State private var upperContentHeight: CGFloat = 390
+    @State private var patchbayContainerWidth: CGFloat = 700
+    @State private var patchbayScrollContentWidth: CGFloat = 700
     @Environment(\.openWindow) private var openWindow
 
     init(model: MenuModel, referenceNow: Date? = nil) {
@@ -33,25 +38,45 @@ struct ConsoleView: View {
     var body: some View {
         let deck = currentDeck
 
-        VStack(spacing: 0) {
-            topbar(deck)
+        GeometryReader { rootGeo in
+            let bodyHeight = max(0, rootGeo.size.height - 44)
+            VStack(spacing: 0) {
+                topbar(deck)
 
-            ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 8) {
-                    operationalBanners
-
-                    if let deck {
-                        row1(deck)
-                        row2(deck)
-                        row3(deck)
-                    } else if model.loadError == nil {
-                        emptyState
+                Group {
+                    if usesOuterScroll && deck != nil {
+                        ScrollView(.vertical, showsIndicators: true) {
+                            consoleBody(deck, minRow3Height: 240, expandsRow3: false)
+                        }
+                    } else {
+                        consoleBody(deck, minRow3Height: 200, expandsRow3: true)
                     }
                 }
-                .padding(10)
+                .frame(width: rootGeo.size.width, height: bodyHeight, alignment: .top)
+                .background(FieldMeterColor.chassisBg)
             }
-            .background(FieldMeterColor.chassisBg)
+            .frame(width: rootGeo.size.width, height: rootGeo.size.height, alignment: .top)
+            .onAppear {
+                topbarWidth = rootGeo.size.width
+                updateOuterScroll(availableHeight: bodyHeight, hasDeck: deck != nil)
+            }
+            .onChange(of: rootGeo.size.width) { _, width in
+                if width > 0 && abs(width - topbarWidth) > 0.5 {
+                    topbarWidth = width
+                }
+            }
+            .onChange(of: bodyHeight) { _, height in
+                updateOuterScroll(availableHeight: height, hasDeck: deck != nil)
+            }
+            .onChange(of: upperContentHeight) { _, _ in
+                updateOuterScroll(availableHeight: bodyHeight, hasDeck: deck != nil)
+            }
+            .onChange(of: deck != nil) { _, hasDeck in
+                updateOuterScroll(availableHeight: bodyHeight, hasDeck: hasDeck)
+            }
         }
+        .ignoresSafeArea(.container, edges: .top)
+        .background(ConsoleWindowConfigurator())
         .background(FieldMeterColor.chassisBg)
         .environment(\.colorScheme, .light)
         .alert("Rebuild the last 180 days?", isPresented: $confirmingRebuild) {
@@ -69,6 +94,60 @@ struct ConsoleView: View {
         }
     }
 
+    private func updateOuterScroll(availableHeight: CGFloat, hasDeck: Bool) {
+        guard hasDeck else {
+            if usesOuterScroll { usesOuterScroll = false }
+            return
+        }
+        if availableHeight < upperContentHeight + 238 {
+            if !usesOuterScroll { usesOuterScroll = true }
+        } else if availableHeight > upperContentHeight + 258 {
+            if usesOuterScroll { usesOuterScroll = false }
+        }
+    }
+
+    private func consoleBody(_ deck: TelemetryDeck?, minRow3Height: CGFloat, expandsRow3: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let deck {
+                VStack(alignment: .leading, spacing: 8) {
+                    operationalBanners
+                        .fixedSize(horizontal: false, vertical: true)
+                    row1(deck)
+                        .fixedSize(horizontal: false, vertical: true)
+                    row2(deck)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .background(
+                    GeometryReader { geo in
+                        Color.clear.preference(key: ConsoleUpperHeightKey.self, value: geo.size.height)
+                    }
+                )
+                .onPreferenceChange(ConsoleUpperHeightKey.self) { height in
+                    if height > 0 && abs(height - upperContentHeight) > 0.5 {
+                        upperContentHeight = height
+                    }
+                }
+
+                row3(deck)
+                    .frame(
+                        maxWidth: .infinity,
+                        minHeight: minRow3Height,
+                        maxHeight: expandsRow3 ? .infinity : minRow3Height + 180,
+                        alignment: .top
+                    )
+            } else {
+                operationalBanners
+                    .fixedSize(horizontal: false, vertical: true)
+                if model.loadError == nil {
+                    emptyState
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: expandsRow3 ? .infinity : nil, alignment: .top)
+    }
+
     // MARK: - Topbar
 
     private func topbar(_ deck: TelemetryDeck?) -> some View {
@@ -79,6 +158,8 @@ struct ConsoleView: View {
                     .font(FieldMeterFont.brand)
                     .tracking(0.8)
                     .foregroundStyle(FieldMeterColor.inkPrimary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
 
             // Range keys: Today | 7D | 30D | 180D
@@ -94,18 +175,9 @@ struct ConsoleView: View {
                 verticalPadding: 3
             )
 
-            // Device keys: All (n) | <devices>
+            // Device keys: inline when space allows, overflow Menu on narrow widths / many devices
             if let deck, deck.allDeviceOptions.count > 1 {
-                let items = [FieldMeterKeyGroupItem(value: DeviceScope.all, label: "All (\(deck.allDeviceOptions.count))")] +
-                    deck.allDeviceOptions.prefix(4).map {
-                        FieldMeterKeyGroupItem(value: DeviceScope.device($0.deviceId), label: $0.shortLabel)
-                    }
-                FieldMeterKeyGroup(
-                    items: items,
-                    selection: $model.deviceScope,
-                    horizontalPadding: 8,
-                    verticalPadding: 3
-                )
+                deviceFilterControl(deck)
             }
 
             Spacer(minLength: 8)
@@ -168,18 +240,192 @@ struct ConsoleView: View {
                 }
             }
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 9)
-        .background(FieldMeterColor.topbarBg)
+        .padding(.leading, 78)
+        .padding(.trailing, 13)
+        .frame(height: 44)
+        .background {
+            ZStack {
+                FieldMeterColor.topbarBg
+                WindowDragHandle()
+            }
+        }
         .overlay(alignment: .top) {
             Rectangle()
                 .fill(Color.white.opacity(0.65))
                 .frame(height: 1)
+                .allowsHitTesting(false)
         }
         .overlay(alignment: .bottom) {
             Rectangle()
                 .fill(FieldMeterColor.chassisBorder)
                 .frame(height: 1)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func estimatedMonoWidth(_ text: String, fontSize: CGFloat = 11) -> CGFloat {
+        CGFloat(text.count) * fontSize * 0.63
+    }
+
+    private func deviceChipBudget(_ deck: TelemetryDeck) -> CGFloat {
+        let chrome: CGFloat = 78 + 13
+        let brand: CGFloat = 124
+        let rangeKeys: CGFloat = 176
+        let unpCount = deck.metrics.unpricedRequests
+        let unpLabel = unpCount > 0 ? "Unpriced (\(UsageFormat.shortTokens(unpCount)))" : "Unpriced"
+        let syncLabel = model.refreshing ? "Syncing…" : "Sync"
+        let rebuildWidth: CGFloat = (model.pricingNotice != nil || pricingRebuild.running)
+            ? (estimatedMonoWidth(pricingRebuild.running ? "Rebuilding…" : "Rebuild") + 22 + 10)
+            : 0
+        let setupWidth: CGFloat = estimatedMonoWidth("Setup") + 22
+        let versionWidth: CGFloat = estimatedMonoWidth(versionStamp(deck)) + 16
+        let rightControls = (estimatedMonoWidth(unpLabel) + 20)
+            + 10
+            + (estimatedMonoWidth(syncLabel) + 22)
+            + rebuildWidth
+            + 10
+            + setupWidth
+            + 10
+            + versionWidth
+        let spacingSafety: CGFloat = 10 + 10 + 12 + 16
+        return max(0, topbarWidth - chrome - brand - rangeKeys - rightControls - spacingSafety)
+    }
+
+    private func inlineDeviceCount(_ devices: [DeviceRow], budget: CGFloat) -> Int {
+        let allChipWidth = estimatedMonoWidth("All (\(devices.count))") + 18 + 6
+        var best = 0
+        for count in 1...devices.count {
+            var width = allChipWidth
+            for dev in devices.prefix(count) {
+                width += estimatedMonoWidth(dev.consoleShortLabel) + 18 + 2
+            }
+            if count < devices.count {
+                let overflow = devices.dropFirst(count)
+                let activeOverflowWidth: CGFloat
+                if case let .device(id) = model.deviceScope,
+                   let dev = overflow.first(where: { $0.deviceId == id }) {
+                    activeOverflowWidth = estimatedMonoWidth(dev.shortLabel) + 20 + 6
+                } else {
+                    activeOverflowWidth = estimatedMonoWidth("+\(overflow.count)") + 20 + 6
+                }
+                width += 4 + activeOverflowWidth
+            }
+            if width <= budget {
+                best = count
+            } else {
+                break
+            }
+        }
+        return best
+    }
+
+    @ViewBuilder
+    private func deviceMenuItem(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            if isSelected {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func deviceFilterControl(_ deck: TelemetryDeck) -> some View {
+        let devices = deck.allDeviceOptions
+        let maxInline = inlineDeviceCount(devices, budget: deviceChipBudget(deck))
+        if maxInline == 0 {
+            let activeLabel: String = {
+                if case let .device(id) = model.deviceScope,
+                   let dev = devices.first(where: { $0.deviceId == id }) {
+                    return dev.consoleShortLabel
+                }
+                return "All (\(devices.count))"
+            }()
+            Menu {
+                deviceMenuItem(title: "All (\(devices.count))", isSelected: model.deviceScope == .all) {
+                    model.deviceScope = .all
+                }
+                Divider()
+                ForEach(devices) { dev in
+                    deviceMenuItem(title: dev.name, isSelected: model.deviceScope == .device(dev.deviceId)) {
+                        model.deviceScope = .device(dev.deviceId)
+                    }
+                }
+            } label: {
+                Text(activeLabel)
+                    .font(FieldMeterFont.stampBold)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .menuStyle(.borderlessButton)
+            .tint(FieldMeterColor.inkPrimary)
+            .foregroundStyle(FieldMeterColor.inkPrimary)
+            .fixedSize()
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(FieldMeterColor.capBg)
+                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(FieldMeterColor.keyGroupBorder, lineWidth: 1))
+            )
+        } else {
+            let inline = Array(devices.prefix(maxInline))
+            let overflow = Array(devices.dropFirst(maxInline))
+            let isOverflowActive: Bool = {
+                guard case let .device(id) = model.deviceScope else { return false }
+                return overflow.contains { $0.deviceId == id }
+            }()
+            let items = [FieldMeterKeyGroupItem(value: DeviceScope.all, label: "All (\(devices.count))")] +
+                inline.map {
+                    FieldMeterKeyGroupItem(value: DeviceScope.device($0.deviceId), label: $0.consoleShortLabel)
+                }
+            HStack(spacing: 4) {
+                FieldMeterKeyGroup(
+                    items: items,
+                    selection: $model.deviceScope,
+                    horizontalPadding: 8,
+                    verticalPadding: 3
+                )
+                if !overflow.isEmpty {
+                    let overflowTitle: String = {
+                        if case let .device(id) = model.deviceScope,
+                           let dev = overflow.first(where: { $0.deviceId == id }) {
+                            return dev.shortLabel
+                        }
+                        return "+\(overflow.count)"
+                    }()
+                    Menu {
+                        ForEach(overflow) { dev in
+                            deviceMenuItem(title: dev.name, isSelected: model.deviceScope == .device(dev.deviceId)) {
+                                model.deviceScope = .device(dev.deviceId)
+                            }
+                        }
+                    } label: {
+                        Text(overflowTitle)
+                            .font(FieldMeterFont.stampBold)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .tint(isOverflowActive ? FieldMeterColor.accentCost : FieldMeterColor.inkPrimary)
+                    .foregroundStyle(isOverflowActive ? FieldMeterColor.accentCost : FieldMeterColor.inkPrimary)
+                    .fixedSize()
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(isOverflowActive ? FieldMeterColor.plateActive : FieldMeterColor.capBg)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 4)
+                                    .strokeBorder(
+                                        isOverflowActive ? FieldMeterColor.accentSignal : FieldMeterColor.keyGroupBorder,
+                                        lineWidth: 1
+                                    )
+                            )
+                    )
+                }
+            }
         }
     }
 
@@ -609,19 +855,23 @@ struct ConsoleView: View {
         }
     }
 
-    // MARK: - Row 3: Left Rack (432pt) | 9-column Model Patchbay
+    // MARK: - Row 3: Left Rack (416pt) | 9-column Model Patchbay
 
     private func row3(_ deck: TelemetryDeck) -> some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(spacing: 8) {
                 channelsModule(deck)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 devicesModule(deck)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(width: 432)
+            .frame(width: 416)
+            .frame(maxHeight: .infinity)
 
             patchbayModule(deck)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private func channelsModule(_ deck: TelemetryDeck) -> some View {
@@ -636,6 +886,7 @@ struct ConsoleView: View {
                     .font(FieldMeterFont.stampBold)
                     .foregroundStyle(FieldMeterColor.inkMuted)
             }
+            .padding(.trailing, 4)
             .padding(.bottom, 1)
 
             if deck.channels.isEmpty {
@@ -643,66 +894,74 @@ struct ConsoleView: View {
                     .font(FieldMeterFont.stamp)
                     .foregroundStyle(FieldMeterColor.inkMuted)
                     .padding(.vertical, 4)
+                Spacer(minLength: 0)
             } else {
-                ForEach(Array(deck.channels.enumerated()), id: \.element.id) { index, row in
-                    let isSolo = model.soloAgent == row.agentId
-                    VStack(spacing: 4) {
-                        HStack(spacing: 6) {
-                            Text(row.displayName)
-                                .font(FieldMeterFont.tableRowBold)
-                                .foregroundStyle(FieldMeterColor.inkPrimary)
-                                .lineLimit(1)
-                                .frame(width: 84, alignment: .leading)
-                            VUMeterBar(ratio: row.peakRatio, segments: 10, height: 9, spacing: 1.5)
-                            Text(String(format: "%.0f%%", row.sharePercent))
-                                .font(FieldMeterFont.tableRow)
-                                .foregroundStyle(FieldMeterColor.inkMuted)
-                                .monospacedDigit()
-                                .lineLimit(1)
-                                .frame(width: 32, alignment: .trailing)
-                            Text(UsageFormat.shortTokens(row.metrics.tokens))
-                                .font(FieldMeterFont.tableRow)
-                                .foregroundStyle(FieldMeterColor.inkPrimary)
-                                .monospacedDigit()
-                                .lineLimit(1)
-                                .frame(width: 48, alignment: .trailing)
-                            Text(compactDollar(row.metrics))
-                                .font(FieldMeterFont.tableRowBold)
-                                .foregroundStyle(FieldMeterColor.inkPrimary)
-                                .monospacedDigit()
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                                .frame(width: 58, alignment: .trailing)
-                            Button {
-                                model.toggleSoloAgent(row.agentId)
-                            } label: {
-                                Text("Solo")
-                                    .font(FieldMeterFont.stampBold)
-                                    .foregroundStyle(isSolo ? Color.white : FieldMeterColor.inkPrimary)
-                                    .frame(width: 40)
-                                    .padding(.vertical, 1.5)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 3)
-                                            .fill(isSolo ? FieldMeterColor.accentSignal : FieldMeterColor.soloBg)
-                                            .overlay(
+                ScrollView(.vertical, showsIndicators: true) {
+                    LazyVStack(spacing: 4) {
+                        ForEach(Array(deck.channels.enumerated()), id: \.element.id) { index, row in
+                            let isSolo = model.soloAgent == row.agentId
+                            VStack(spacing: 4) {
+                                HStack(spacing: 6) {
+                                    Text(row.displayName)
+                                        .font(FieldMeterFont.tableRowBold)
+                                        .foregroundStyle(FieldMeterColor.inkPrimary)
+                                        .lineLimit(1)
+                                        .frame(width: 84, alignment: .leading)
+                                    VUMeterBar(ratio: row.peakRatio, segments: 10, height: 9, spacing: 1.5)
+                                    Text(String(format: "%.0f%%", row.sharePercent))
+                                        .font(FieldMeterFont.tableRow)
+                                        .foregroundStyle(FieldMeterColor.inkMuted)
+                                        .monospacedDigit()
+                                        .lineLimit(1)
+                                        .frame(width: 32, alignment: .trailing)
+                                    Text(UsageFormat.shortTokens(row.metrics.tokens))
+                                        .font(FieldMeterFont.tableRow)
+                                        .foregroundStyle(FieldMeterColor.inkPrimary)
+                                        .monospacedDigit()
+                                        .lineLimit(1)
+                                        .frame(width: 48, alignment: .trailing)
+                                    Text(compactDollar(row.metrics))
+                                        .font(FieldMeterFont.tableRowBold)
+                                        .foregroundStyle(FieldMeterColor.inkPrimary)
+                                        .monospacedDigit()
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.85)
+                                        .frame(width: 58, alignment: .trailing)
+                                    Button {
+                                        model.toggleSoloAgent(row.agentId)
+                                    } label: {
+                                        Text("Solo")
+                                            .font(FieldMeterFont.stampBold)
+                                            .foregroundStyle(isSolo ? Color.white : FieldMeterColor.inkPrimary)
+                                            .frame(width: 40)
+                                            .padding(.vertical, 1.5)
+                                            .background(
                                                 RoundedRectangle(cornerRadius: 3)
-                                                    .strokeBorder(
-                                                        isSolo ? FieldMeterColor.soloActiveLip : FieldMeterColor.keyGroupBorder,
-                                                        lineWidth: 1
+                                                    .fill(isSolo ? FieldMeterColor.accentSignal : FieldMeterColor.soloBg)
+                                                    .overlay(
+                                                        RoundedRectangle(cornerRadius: 3)
+                                                            .strokeBorder(
+                                                                isSolo ? FieldMeterColor.soloActiveLip : FieldMeterColor.keyGroupBorder,
+                                                                lineWidth: 1
+                                                            )
                                                     )
                                             )
-                                    )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                if index < deck.channels.count - 1 {
+                                    DashedRule()
+                                }
                             }
-                            .buttonStyle(.plain)
-                        }
-                        if index < deck.channels.count - 1 {
-                            DashedRule()
                         }
                     }
+                    .padding(.trailing, 4)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
-        .fieldMeterModule(padding: EdgeInsets(top: 8, leading: 11, bottom: 8, trailing: 11))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .fieldMeterModule(padding: EdgeInsets(top: 8, leading: 11, bottom: 8, trailing: 7))
     }
 
     private func devicesModule(_ deck: TelemetryDeck) -> some View {
@@ -725,56 +984,67 @@ struct ConsoleView: View {
                     .foregroundStyle(FieldMeterColor.inkMuted)
                     .padding(.vertical, 4)
             } else {
-                ForEach(Array(deck.devices.enumerated()), id: \.element.id) { index, dev in
-                    VStack(spacing: 4) {
-                        HStack(spacing: 6) {
-                            HStack(spacing: 5) {
-                                Circle()
-                                    .fill(dev.isActive ? FieldMeterColor.signalGood : FieldMeterColor.inkMuted.opacity(0.45))
-                                    .frame(width: 6, height: 6)
-                                Text(dev.name)
+                let deviceRowsContent = LazyVStack(spacing: 4) {
+                    ForEach(Array(deck.devices.enumerated()), id: \.element.id) { index, dev in
+                        VStack(spacing: 4) {
+                            HStack(spacing: 6) {
+                                HStack(spacing: 5) {
+                                    Circle()
+                                        .fill(dev.isActive ? FieldMeterColor.signalGood : FieldMeterColor.inkMuted.opacity(0.45))
+                                        .frame(width: 6, height: 6)
+                                    Text(dev.name)
+                                        .font(FieldMeterFont.tableRowBold)
+                                        .foregroundStyle(FieldMeterColor.inkPrimary)
+                                        .lineLimit(1)
+                                }
+                                .frame(width: 112, alignment: .leading)
+
+                                Text(dev.statusLabel)
+                                    .font(FieldMeterFont.stamp)
+                                    .foregroundStyle(FieldMeterColor.inkMuted)
+                                    .lineLimit(1)
+                                    .frame(width: 46, alignment: .leading)
+
+                                GeometryReader { geo in
+                                    ZStack(alignment: .leading) {
+                                        RoundedRectangle(cornerRadius: 1.5)
+                                            .fill(Color(hex: 0xDAD9D0))
+                                        RoundedRectangle(cornerRadius: 1.5)
+                                            .fill(FieldMeterColor.barLit)
+                                            .frame(width: geo.size.width * CGFloat(min(100, max(0, dev.sharePercent)) / 100.0))
+                                    }
+                                }
+                                .frame(height: 7)
+
+                                Text(UsageFormat.shortTokens(dev.metrics.tokens))
+                                    .font(FieldMeterFont.tableRow)
+                                    .foregroundStyle(FieldMeterColor.inkPrimary)
+                                    .monospacedDigit()
+                                    .lineLimit(1)
+                                    .frame(width: 46, alignment: .trailing)
+
+                                Text(dev.metrics.tokens > 0 || dev.metrics.costUsd > 0 ? compactDollar(dev.metrics) : "—")
                                     .font(FieldMeterFont.tableRowBold)
                                     .foregroundStyle(FieldMeterColor.inkPrimary)
+                                    .monospacedDigit()
                                     .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                                    .frame(width: 56, alignment: .trailing)
                             }
-                            .frame(width: 114, alignment: .leading)
-
-                            Text(dev.statusLabel)
-                                .font(FieldMeterFont.stamp)
-                                .foregroundStyle(FieldMeterColor.inkMuted)
-                                .lineLimit(1)
-                                .frame(width: 48, alignment: .leading)
-
-                            GeometryReader { geo in
-                                ZStack(alignment: .leading) {
-                                    RoundedRectangle(cornerRadius: 1.5)
-                                        .fill(Color(hex: 0xDAD9D0))
-                                    RoundedRectangle(cornerRadius: 1.5)
-                                        .fill(FieldMeterColor.barLit)
-                                        .frame(width: geo.size.width * CGFloat(min(100, max(0, dev.sharePercent)) / 100.0))
-                                }
+                            if index < deck.devices.count - 1 {
+                                DashedRule()
                             }
-                            .frame(height: 7)
-
-                            Text(UsageFormat.shortTokens(dev.metrics.tokens))
-                                .font(FieldMeterFont.tableRow)
-                                .foregroundStyle(FieldMeterColor.inkPrimary)
-                                .monospacedDigit()
-                                .lineLimit(1)
-                                .frame(width: 48, alignment: .trailing)
-
-                            Text(dev.metrics.tokens > 0 || dev.metrics.costUsd > 0 ? compactDollar(dev.metrics) : "—")
-                                .font(FieldMeterFont.tableRowBold)
-                                .foregroundStyle(FieldMeterColor.inkPrimary)
-                                .monospacedDigit()
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                                .frame(width: 58, alignment: .trailing)
-                        }
-                        if index < deck.devices.count - 1 {
-                            DashedRule()
                         }
                     }
+                }
+                if deck.devices.count > 4 {
+                    ScrollView(.vertical, showsIndicators: true) {
+                        deviceRowsContent
+                            .padding(.trailing, 4)
+                    }
+                    .frame(maxHeight: 100)
+                } else {
+                    deviceRowsContent
                 }
             }
         }
@@ -783,7 +1053,24 @@ struct ConsoleView: View {
 
     private func patchbayModule(_ deck: TelemetryDeck) -> some View {
         let total = deck.metrics
+        let scrollbarWidth: CGFloat = deck.models.isEmpty
+            ? 0
+            : min(24, max(0, patchbayContainerWidth - patchbayScrollContentWidth))
+        let trailingInset: CGFloat = 8 + scrollbarWidth
         return VStack(alignment: .leading, spacing: 3) {
+            Color.clear
+                .frame(height: 0)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear.preference(key: PatchbayContainerWidthKey.self, value: geo.size.width)
+                    }
+                )
+                .onPreferenceChange(PatchbayContainerWidthKey.self) { width in
+                    if width > 0 && abs(width - patchbayContainerWidth) > 0.5 {
+                        patchbayContainerWidth = width
+                    }
+                }
+
             HStack {
                 Text("Model patchbay · \(deck.models.count) model\(deck.models.count == 1 ? "" : "s")")
                     .font(FieldMeterFont.stampBold)
@@ -797,19 +1084,20 @@ struct ConsoleView: View {
                     .foregroundStyle(FieldMeterColor.inkMuted)
                     .monospacedDigit()
             }
+            .padding(.trailing, trailingInset)
             .padding(.bottom, 2)
 
-            // Table header
+            // Pinned table header
             HStack(spacing: 4) {
                 sortHeader("Model", .model, alignment: .leading, width: nil)
-                sortHeader("Agent", .agent, alignment: .leading, width: 88)
-                sortHeader("Share", .share, alignment: .trailing, width: 46)
-                sortHeader("In", .input, alignment: .trailing, width: 52)
-                sortHeader("Hit%", .cacheHit, alignment: .trailing, width: 46)
-                sortHeader("Out", .output, alignment: .trailing, width: 48)
-                sortHeader("T/s*", .tps, alignment: .trailing, width: 46)
-                sortHeader("Req", .requests, alignment: .trailing, width: 56)
-                sortHeader("USD", .cost, alignment: .trailing, width: 64)
+                sortHeader("Agent", .agent, alignment: .leading, width: 82)
+                sortHeader("Share", .share, alignment: .trailing, width: 48)
+                sortHeader("In", .input, alignment: .trailing, width: 50)
+                sortHeader("Hit%", .cacheHit, alignment: .trailing, width: 44)
+                sortHeader("Out", .output, alignment: .trailing, width: 46)
+                sortHeader("T/s*", .tps, alignment: .trailing, width: 44)
+                sortHeader("Req", .requests, alignment: .trailing, width: 54)
+                sortHeader("USD", .cost, alignment: .trailing, width: 62)
             }
             .padding(.bottom, 4)
             .overlay(alignment: .bottom) {
@@ -817,46 +1105,69 @@ struct ConsoleView: View {
                     .fill(FieldMeterColor.inkPrimary)
                     .frame(height: 1.5)
             }
+            .padding(.trailing, trailingInset)
 
             if deck.models.isEmpty {
                 Text("No models match the active filters.")
                     .font(FieldMeterFont.tableRow)
                     .foregroundStyle(FieldMeterColor.inkMuted)
                     .padding(.vertical, 10)
+                    .padding(.trailing, trailingInset)
+                Spacer(minLength: 0)
             } else {
-                ForEach(Array(deck.models.enumerated()), id: \.element.id) { index, row in
-                    PatchbayRowView(row: row, compactDollar: compactDollar(row.metrics))
-                    if index < deck.models.count - 1 {
-                        Rectangle()
-                            .fill(Color(hex: 0xE0DFD7))
-                            .frame(height: 1)
+                ScrollView(.vertical, showsIndicators: true) {
+                    VStack(spacing: 0) {
+                        Color.clear
+                            .frame(height: 0)
+                            .background(
+                                GeometryReader { geo in
+                                    Color.clear.preference(key: PatchbayScrollWidthKey.self, value: geo.size.width)
+                                }
+                            )
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(deck.models.enumerated()), id: \.element.id) { index, row in
+                                PatchbayRowView(row: row, compactDollar: compactDollar(row.metrics))
+                                if index < deck.models.count - 1 {
+                                    Rectangle()
+                                        .fill(Color(hex: 0xE0DFD7))
+                                        .frame(height: 1)
+                                }
+                            }
+                        }
+                        .padding(.trailing, 8)
                     }
                 }
+                .onPreferenceChange(PatchbayScrollWidthKey.self) { width in
+                    if width > 0 && abs(width - patchbayScrollContentWidth) > 0.5 {
+                        patchbayScrollContentWidth = width
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
-            // Footer: Total / weighted
+            // Pinned footer: Total / weighted
             HStack(spacing: 4) {
                 Text("Total / weighted")
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text("")
-                    .frame(width: 88, alignment: .leading)
+                    .frame(width: 82, alignment: .leading)
                 Text(deck.models.isEmpty ? "0%" : "100%")
-                    .frame(width: 46, alignment: .trailing)
+                    .frame(width: 48, alignment: .trailing)
                 Text(UsageFormat.shortTokens(total.inputTokens))
-                    .frame(width: 52, alignment: .trailing)
+                    .frame(width: 50, alignment: .trailing)
                 Text(total.inputTokens > 0 ? String(format: "%.1f%%", total.cacheHitPercent) : "—")
                     .foregroundStyle(total.cacheHitPercent > 0 ? FieldMeterColor.signalGood : FieldMeterColor.inkPrimary)
-                    .frame(width: 46, alignment: .trailing)
+                    .frame(width: 44, alignment: .trailing)
                 Text(UsageFormat.shortTokens(total.outputTokens))
-                    .frame(width: 48, alignment: .trailing)
+                    .frame(width: 46, alignment: .trailing)
                 Text(UsageFormat.tokensPerSecond(total.tokensPerSecond))
                     .foregroundStyle(total.tokensPerSecond != nil ? FieldMeterColor.signalGood : FieldMeterColor.inkMuted)
-                    .frame(width: 46, alignment: .trailing)
+                    .frame(width: 44, alignment: .trailing)
                 Text(total.requests.formatted(.number.locale(Locale(identifier: "en_US"))))
-                    .frame(width: 56, alignment: .trailing)
+                    .frame(width: 54, alignment: .trailing)
                 Text(compactDollar(total))
                     .foregroundStyle(FieldMeterColor.accentCost)
-                    .frame(width: 64, alignment: .trailing)
+                    .frame(width: 62, alignment: .trailing)
             }
             .font(FieldMeterFont.tableRowBold)
             .foregroundStyle(FieldMeterColor.inkPrimary)
@@ -870,10 +1181,13 @@ struct ConsoleView: View {
                     .fill(FieldMeterColor.inkPrimary)
                     .frame(height: 1.5)
             }
+            .padding(.trailing, trailingInset)
         }
-        .fieldMeterModule(padding: EdgeInsets(top: 8, leading: 11, bottom: 7, trailing: 11))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .fieldMeterModule(padding: EdgeInsets(top: 8, leading: 11, bottom: 7, trailing: 3))
     }
 
+    @ViewBuilder
     private func sortHeader(
         _ title: String,
         _ column: ModelSortColumn,
@@ -882,15 +1196,24 @@ struct ConsoleView: View {
     ) -> some View {
         let isSorted = model.sortColumn == column
         let indicator = isSorted ? (model.sortDirection == .ascending ? " ↑" : " ↓") : ""
-        return Button {
+        Button {
             model.toggleSort(column)
         } label: {
-            Text(title + indicator)
-                .font(FieldMeterFont.stampBold)
-                .foregroundStyle(isSorted ? FieldMeterColor.inkPrimary : FieldMeterColor.inkMuted)
-                .lineLimit(1)
-                .frame(maxWidth: width == nil ? .infinity : width, alignment: alignment)
-                .contentShape(Rectangle())
+            if let width {
+                Text(title + indicator)
+                    .font(FieldMeterFont.stampBold)
+                    .foregroundStyle(isSorted ? FieldMeterColor.inkPrimary : FieldMeterColor.inkMuted)
+                    .lineLimit(1)
+                    .frame(width: width, alignment: alignment)
+                    .contentShape(Rectangle())
+            } else {
+                Text(title + indicator)
+                    .font(FieldMeterFont.stampBold)
+                    .foregroundStyle(isSorted ? FieldMeterColor.inkPrimary : FieldMeterColor.inkMuted)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: alignment)
+                    .contentShape(Rectangle())
+            }
         }
         .buttonStyle(.plain)
     }
@@ -958,59 +1281,162 @@ private struct PatchbayRowView: View {
                 .font(FieldMeterFont.tableRow)
                 .foregroundStyle(FieldMeterColor.inkMuted)
                 .lineLimit(1)
-                .frame(width: 88, alignment: .leading)
+                .frame(width: 82, alignment: .leading)
 
             Text(String(format: "%.1f%%", row.sharePercent))
                 .font(FieldMeterFont.tableRow)
                 .foregroundStyle(FieldMeterColor.inkPrimary)
                 .monospacedDigit()
                 .lineLimit(1)
-                .frame(width: 46, alignment: .trailing)
+                .frame(width: 48, alignment: .trailing)
 
             Text(UsageFormat.shortTokens(row.metrics.inputTokens))
                 .font(FieldMeterFont.tableRow)
                 .foregroundStyle(FieldMeterColor.inkPrimary)
                 .monospacedDigit()
                 .lineLimit(1)
-                .frame(width: 52, alignment: .trailing)
+                .frame(width: 50, alignment: .trailing)
 
             Text(row.metrics.inputTokens > 0 ? String(format: "%.1f%%", row.metrics.cacheHitPercent) : "—")
                 .font(FieldMeterFont.tableRow)
                 .foregroundStyle(row.metrics.cacheHitPercent > 0 ? FieldMeterColor.signalGood : FieldMeterColor.inkMuted)
                 .monospacedDigit()
                 .lineLimit(1)
-                .frame(width: 46, alignment: .trailing)
+                .frame(width: 44, alignment: .trailing)
 
             Text(UsageFormat.shortTokens(row.metrics.outputTokens))
                 .font(FieldMeterFont.tableRow)
                 .foregroundStyle(FieldMeterColor.inkPrimary)
                 .monospacedDigit()
                 .lineLimit(1)
-                .frame(width: 48, alignment: .trailing)
+                .frame(width: 46, alignment: .trailing)
 
             Text(UsageFormat.tokensPerSecond(row.metrics.tokensPerSecond))
                 .font(FieldMeterFont.tableRow)
                 .foregroundStyle(row.metrics.tokensPerSecond != nil ? FieldMeterColor.signalGood : FieldMeterColor.inkMuted)
                 .monospacedDigit()
                 .lineLimit(1)
-                .frame(width: 46, alignment: .trailing)
+                .frame(width: 44, alignment: .trailing)
 
             Text(row.metrics.requests.formatted(.number.locale(Locale(identifier: "en_US"))))
                 .font(FieldMeterFont.tableRow)
                 .foregroundStyle(FieldMeterColor.inkPrimary)
                 .monospacedDigit()
                 .lineLimit(1)
-                .frame(width: 56, alignment: .trailing)
+                .frame(width: 54, alignment: .trailing)
 
             Text(compactDollar)
                 .font(FieldMeterFont.tableRowBold)
                 .foregroundStyle(FieldMeterColor.inkPrimary)
                 .monospacedDigit()
                 .lineLimit(1)
-                .frame(width: 64, alignment: .trailing)
+                .frame(width: 62, alignment: .trailing)
         }
         .padding(.vertical, 2.5)
         .background(hovering ? FieldMeterColor.rowHover : Color.clear)
         .onHover { hovering = $0 }
+    }
+}
+
+private struct ConsoleUpperHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+private struct PatchbayContainerWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+private struct PatchbayScrollWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+/// Configures the Console `NSWindow` for a unified light hidden-titlebar chrome
+/// so native traffic lights sit inside `#DCDBD3` even in macOS Dark Mode.
+private struct ConsoleWindowConfigurator: NSViewRepresentable {
+    static let toolbarIdentifier = NSToolbar.Identifier("snorlax-console")
+
+    static func configure(_ window: NSWindow) {
+        if window.appearance?.name != .aqua {
+            window.appearance = NSAppearance(named: .aqua)
+        }
+        if window.titleVisibility != .hidden {
+            window.titleVisibility = .hidden
+        }
+        if !window.titlebarAppearsTransparent {
+            window.titlebarAppearsTransparent = true
+        }
+        if !window.styleMask.contains(.fullSizeContentView) {
+            window.styleMask.insert(.fullSizeContentView)
+        }
+        let targetBg = NSColor(FieldMeterColor.chassisBg)
+        if window.backgroundColor != targetBg {
+            window.backgroundColor = targetBg
+        }
+        if window.isMovableByWindowBackground {
+            window.isMovableByWindowBackground = false
+        }
+        if window.toolbar?.identifier != toolbarIdentifier {
+            let toolbar = NSToolbar(identifier: toolbarIdentifier)
+            toolbar.showsBaselineSeparator = false
+            toolbar.isVisible = true
+            window.toolbar = toolbar
+        } else if let toolbar = window.toolbar, !toolbar.isVisible {
+            toolbar.isVisible = true
+        }
+        if window.toolbarStyle != .unifiedCompact {
+            window.toolbarStyle = .unifiedCompact
+        }
+    }
+
+    func makeNSView(context: Context) -> ConfiguratorView {
+        ConfiguratorView()
+    }
+
+    func updateNSView(_ nsView: ConfiguratorView, context: Context) {
+        if let window = nsView.window {
+            Self.configure(window)
+        }
+    }
+
+    final class ConfiguratorView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window {
+                ConsoleWindowConfigurator.configure(window)
+            }
+        }
+    }
+}
+
+/// Drags the window only when pressing non-interactive topbar background space.
+private struct WindowDragHandle: NSViewRepresentable {
+    func makeNSView(context: Context) -> DragView {
+        DragView()
+    }
+
+    func updateNSView(_ nsView: DragView, context: Context) {}
+
+    final class DragView: NSView {
+        override var mouseDownCanMoveWindow: Bool { true }
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2 {
+                switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+                case "Minimize":
+                    window?.performMiniaturize(nil)
+                case "None":
+                    return
+                default:
+                    window?.performZoom(nil)
+                }
+            } else {
+                window?.performDrag(with: event)
+            }
+        }
     }
 }

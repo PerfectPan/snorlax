@@ -197,11 +197,11 @@ The palette stays neutral and paper-bright so only spend anomalies, active contr
   5. 2-column split: `Agents (30d)` beside `Devices` (collapses when only this Mac is active).
   6. Compact 5-row `Top models (30d)` table (`Model | Hit | T/s | Tok | USD`).
   7. Status stamp and tactile bottom keycap bar (`Console ⌘O`, `Sync`, optional `Rebuild`, `Setup`, `Quit`).
-- **Console Window (`ConsoleView`):** Default `1200 × 820`, minimum `980 × 680`.
-  1. Topbar: brand + LED, window keys (`Today | 7D | 30D | 180D`), device keys (`All (n) | <devices>`), `Unpriced` toggle, `Sync`, `Setup`, and live sync/version stamp.
-  2. Row 1: Consumption & 4-bucket anatomy plate (`1.24fr`) beside Efficiency & 40-tick Cache Ruler module (`1fr`).
-  3. Row 2: Unified trends module placing `30-day spend + 7d avg` (`116pt`) + `24h load profile` (`36pt`) beside full-width `180d GitHub heatmap` + `6-month rollup strip`.
-  4. Row 3: Left rack (`432pt`, stacking `Channels` with `Solo` buttons above `Synced devices`) beside the 9-column sortable `Model patchbay` (`Model | Agent | Share | In | Hit% | Out | T/s* | Req | USD` + `Total / weighted` footer).
+- **Console Window (`ConsoleView`):** Default `1200 × 820`, minimum `1080 × 740`, using `.windowStyle(.hiddenTitleBar)` with a unified light topbar (`#DCDBD3`) extending behind the native traffic lights (`NSAppearance(named: .aqua)`, transparent titlebar, drag handle on non-interactive topbar background).
+  1. Topbar: traffic light clearance (`78pt` leading), brand + LED, window keys (`Today | 7D | 30D | 180D`), device keys (`All (n) | <devices>` up to 16 chars (`15 + …`) with overflow menu on narrow widths), `Unpriced` toggle, `Sync`, `Setup`, and live sync/version stamp.
+  2. Row 1 (fixed): Consumption & 4-bucket anatomy plate (`1.24fr`) beside Efficiency & 40-tick Cache Ruler module (`1fr`).
+  3. Row 2 (fixed): Unified trends module placing `30-day spend + 7d avg` (`116pt`) + `24h load profile` (`36pt`) beside full-width `180d GitHub heatmap` + `6-month rollup strip` (`maximumCellSize = 22` so cells fill 100% edge-to-edge at standard `1200pt` without inflating Row 2 on ultra-wide windows).
+  4. Row 3 (fills remaining window height, adaptive outer scroll fallback only if banners or short windows shrink below comfortable row height): Left rack (`416pt`, internally scrollable `Channels` with `Solo` buttons above capped-height `Synced devices`) flush at the bottom edge with the right 9-column sortable `Model patchbay` (pinned header & `Total / weighted` footer, internally scrollable model rows, dynamic scrollbar-aware column alignment).
 - **Fluid Full-Width Heatmap:** Week columns divide 100% of available width into equal `1:1` square cells (`HeatmapGridLayout` in SwiftUI, `repeat(weeks, minmax(0, 1fr))` + `aspect-ratio: 1` in web prototypes) so no blank gap opens on the right edge.
 
 ## Elevation & Depth

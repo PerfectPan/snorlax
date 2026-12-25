@@ -223,11 +223,13 @@ private struct HeatmapGridLayout: Layout {
     let monthHeaderHeight: CGFloat
     let fallbackWidth: CGFloat
     private let minimumCellSize: CGFloat = 4
+    private let maximumCellSize: CGFloat = 22
 
     private func cellSize(for width: CGFloat) -> CGFloat {
         guard weekCount > 0 else { return 0 }
         let gridWidth = max(1, width - labelWidth - labelGap)
-        return max(minimumCellSize, (gridWidth - CGFloat(weekCount - 1) * gap) / CGFloat(weekCount))
+        let natural = (gridWidth - CGFloat(weekCount - 1) * gap) / CGFloat(weekCount)
+        return min(maximumCellSize, max(minimumCellSize, natural))
     }
 
     private var minimumGridWidth: CGFloat {

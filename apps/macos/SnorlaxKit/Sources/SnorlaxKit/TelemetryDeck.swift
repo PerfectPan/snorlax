@@ -256,6 +256,7 @@ public struct DeviceRow: Equatable, Identifiable, Sendable {
     public let deviceId: String
     public let name: String
     public let shortLabel: String
+    public let consoleShortLabel: String
     public let isThisDevice: Bool
     public let statusLabel: String
     public let isActive: Bool
@@ -722,7 +723,8 @@ public enum TelemetryDeckBuilder {
             return DeviceRow(
                 deviceId: device.deviceId,
                 name: name,
-                shortLabel: shortDeviceLabel(name),
+                shortLabel: shortDeviceLabel(name, maxLength: 13),
+                consoleShortLabel: shortDeviceLabel(name, maxLength: 16),
                 isThisDevice: device.isThisDevice,
                 statusLabel: status,
                 isActive: isActive,
@@ -746,10 +748,12 @@ public enum TelemetryDeckBuilder {
         return String(device.deviceId.prefix(8))
     }
 
-    private static func shortDeviceLabel(_ name: String) -> String {
+    private static func shortDeviceLabel(_ name: String, maxLength: Int = 13) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.count <= 10 { return trimmed }
-        return String(trimmed.prefix(10))
+        guard trimmed.count > maxLength else { return trimmed }
+        let prefix = String(trimmed.prefix(max(1, maxLength - 1)))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (prefix.isEmpty ? String(trimmed.prefix(1)) : prefix) + "…"
     }
 
     private static func compactRelative(_ iso: String, now: Date, timeZone: TimeZone) -> String? {
