@@ -225,6 +225,7 @@ Radii stay tight and architectural: `10px` on the outer window/popover chassis, 
 - **Tactile Keycap Buttons:** Monospace uppercase/title labels, `#F4F3EE` neutral or `#FF4F00` primary, `1pt` border and `3pt` bottom lip, disabled state reduces opacity without shifting layout.
 - **Solo Channel Toggle:** Compact bordered key inside each Console `Channels` row. When active (`#FF4F00` fill, white text), filters the top telemetry plates and Model Patchbay to that agent.
 - **Model Patchbay Table:** 9 sortable columns with `1.5pt` `#1A1B18` header/footer rules, dashed/subtle `#E0DFD7` row rules, orange unpriced count badge, and a `Total / weighted` summary footer.
+  - Inline header filter bar: optional `Agent ▾` menu (when multiple agents exist and `Solo` is inactive), `All | Timed | Unp` facet keys, and a recessed `Filter… ⌘F` search input (`#FAF9F5` fill, `#FF4F00` border on focus, `Esc` clears query). Active filters switch the footer to `Filtered / weighted` with matching share % and recomputed weighted metrics.
 - **Desktop Widget (`SnorlaxWidget`):** Uses matching `.monospacedDigit()` typography, `#E04600` cost emphasis, and `#1A7F37` cache-hit summary while retaining standard WidgetKit `.containerBackground(.background, for: .widget)` compatibility.
 
 ## Do's and Don'ts
