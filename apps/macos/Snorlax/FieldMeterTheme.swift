@@ -127,6 +127,7 @@ struct FieldMeterKeyGroup<Value: Hashable>: View {
     @Binding var selection: Value
     var horizontalPadding: CGFloat = 9
     var verticalPadding: CGFloat = 3
+    var fixedHeight: CGFloat? = nil
 
     var body: some View {
         HStack(spacing: 2) {
@@ -141,7 +142,8 @@ struct FieldMeterKeyGroup<Value: Hashable>: View {
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, horizontalPadding)
-                        .padding(.vertical, verticalPadding)
+                        .padding(.vertical, fixedHeight == nil ? verticalPadding : 0)
+                        .frame(height: fixedHeight.map { max(1, $0 - 4) })
                         .background(
                             RoundedRectangle(cornerRadius: 3)
                                 .fill(isActive ? FieldMeterColor.keyActiveBg : Color.clear)
@@ -152,6 +154,7 @@ struct FieldMeterKeyGroup<Value: Hashable>: View {
             }
         }
         .padding(2)
+        .frame(height: fixedHeight)
         .background(
             RoundedRectangle(cornerRadius: 4)
                 .fill(FieldMeterColor.keyGroupBg)

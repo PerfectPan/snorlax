@@ -176,7 +176,8 @@ struct ConsoleView: View {
                 },
                 selection: $model.consoleWindow,
                 horizontalPadding: 9,
-                verticalPadding: 3
+                verticalPadding: 3,
+                fixedHeight: 24
             )
 
             // Device keys: inline when space allows, overflow Menu on narrow widths / many devices
@@ -371,7 +372,7 @@ struct ConsoleView: View {
             .foregroundStyle(FieldMeterColor.inkPrimary)
             .fixedSize()
             .padding(.horizontal, 8)
-            .padding(.vertical, 3)
+            .frame(height: 24)
             .background(
                 RoundedRectangle(cornerRadius: 4)
                     .fill(FieldMeterColor.capBg)
@@ -393,7 +394,8 @@ struct ConsoleView: View {
                     items: items,
                     selection: $model.deviceScope,
                     horizontalPadding: 8,
-                    verticalPadding: 3
+                    verticalPadding: 3,
+                    fixedHeight: 24
                 )
                 if !overflow.isEmpty {
                     let overflowTitle: String = {
@@ -420,7 +422,7 @@ struct ConsoleView: View {
                     .foregroundStyle(isOverflowActive ? FieldMeterColor.accentCost : FieldMeterColor.inkPrimary)
                     .fixedSize()
                     .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
+                    .frame(height: 24)
                     .background(
                         RoundedRectangle(cornerRadius: 4)
                             .fill(isOverflowActive ? FieldMeterColor.plateActive : FieldMeterColor.capBg)
@@ -884,7 +886,7 @@ struct ConsoleView: View {
 
     private func channelsModule(_ deck: TelemetryDeck) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack {
+            HStack(alignment: .center) {
                 Text("Channels (\(deck.channels.count) agent\(deck.channels.count == 1 ? "" : "s"))")
                     .font(FieldMeterFont.stampBold)
                     .tracking(0.35)
@@ -894,6 +896,7 @@ struct ConsoleView: View {
                     .font(FieldMeterFont.stampBold)
                     .foregroundStyle(FieldMeterColor.inkMuted)
             }
+            .frame(height: 22)
             .padding(.trailing, 4)
             .padding(.bottom, 1)
 
@@ -969,7 +972,7 @@ struct ConsoleView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .fieldMeterModule(padding: EdgeInsets(top: 8, leading: 11, bottom: 8, trailing: 7))
+        .fieldMeterModule(padding: EdgeInsets(top: 6, leading: 11, bottom: 8, trailing: 7))
     }
 
     private func devicesModule(_ deck: TelemetryDeck) -> some View {
@@ -1084,20 +1087,7 @@ struct ConsoleView: View {
             return "100%"
         }()
         return VStack(alignment: .leading, spacing: 3) {
-            Color.clear
-                .frame(height: 0)
-                .background(
-                    GeometryReader { geo in
-                        Color.clear.preference(key: PatchbayContainerWidthKey.self, value: geo.size.width)
-                    }
-                )
-                .onPreferenceChange(PatchbayContainerWidthKey.self) { width in
-                    if width > 0 && abs(width - patchbayContainerWidth) > 0.5 {
-                        patchbayContainerWidth = width
-                    }
-                }
-
-            HStack(spacing: 6) {
+            HStack(alignment: .center, spacing: 6) {
                 Text(headerTitle)
                     .font(FieldMeterFont.stampBold)
                     .tracking(0.35)
@@ -1117,7 +1107,8 @@ struct ConsoleView: View {
                     },
                     selection: $model.patchbayFilter.facet,
                     horizontalPadding: 7,
-                    verticalPadding: 2.5
+                    verticalPadding: 0,
+                    fixedHeight: 22
                 )
 
                 HStack(spacing: 4) {
@@ -1157,8 +1148,7 @@ struct ConsoleView: View {
                     }
                 }
                 .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .frame(minWidth: 132, idealWidth: 164, maxWidth: 196)
+                .frame(minWidth: 132, idealWidth: 164, maxWidth: 196, minHeight: 22, maxHeight: 22)
                 .background(
                     RoundedRectangle(cornerRadius: 4)
                         .fill(FieldMeterColor.plateBg)
@@ -1171,6 +1161,7 @@ struct ConsoleView: View {
                         )
                 )
             }
+            .frame(height: 22)
             .background {
                 Button("") {
                     patchbaySearchFocused = true
@@ -1288,7 +1279,17 @@ struct ConsoleView: View {
             .padding(.trailing, trailingInset)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .fieldMeterModule(padding: EdgeInsets(top: 8, leading: 11, bottom: 7, trailing: 3))
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(key: PatchbayContainerWidthKey.self, value: geo.size.width)
+            }
+        )
+        .onPreferenceChange(PatchbayContainerWidthKey.self) { width in
+            if width > 0 && abs(width - patchbayContainerWidth) > 0.5 {
+                patchbayContainerWidth = width
+            }
+        }
+        .fieldMeterModule(padding: EdgeInsets(top: 6, leading: 11, bottom: 7, trailing: 3))
     }
 
     @ViewBuilder
@@ -1317,7 +1318,7 @@ struct ConsoleView: View {
         .foregroundStyle(isActive ? FieldMeterColor.accentCost : FieldMeterColor.inkPrimary)
         .fixedSize()
         .padding(.horizontal, 7)
-        .padding(.vertical, 3)
+        .frame(height: 22)
         .background(
             RoundedRectangle(cornerRadius: 4)
                 .fill(isActive ? FieldMeterColor.plateActive : FieldMeterColor.capBg)
