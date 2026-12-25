@@ -386,3 +386,124 @@ describe("safe rebuild bucket helpers", () => {
     expect(accumulator.buckets.get(`${HOUR_10}|claude-code|claude-haiku-4-5`)?.sessionsStarted).toBe(2);
   });
 });
+
+describe("request timing accumulation", () => {
+  it("records fractional durationMs and outputTokens for single-part request records including 0 outputTokens", () => {
+    const accumulator = createAccumulator();
+    const seen = new Map<string, Set<string>>();
+    accumulateRecord(
+      record({
+        timestamp: HOUR_9 * 1000,
+        model: "claude-opus-5-5",
+        durationMs: 1234.5,
+        usage: { inputTokens: 100, outputTokens: 250 }
+      }),
+      snapshotPricing,
+      accumulator,
+      seen
+    );
+    accumulateRecord(
+      record({
+        timestamp: HOUR_9 * 1000 + 1000,
+        model: "claude-opus-5-5",
+        durationMs: 500.25,
+        usage: { inputTokens: 50, outputTokens: 0 }
+      }),
+      snapshotPricing,
+      accumulator,
+      seen
+    );
+    expect(accumulator.buckets.get(`${HOUR_9}|claude-code|claude-opus-5-5`)).toMatchObject({
+      timedOutputTokens: 250,
+      durationMs: 1734.75,
+      timedRequests: 2
+    });
+  });
+
+  it("ignores timing when durationMs is missing/zero/non-positive, granularity is not request, or parts > 1", () => {
+    const accumulator = createAccumulator();
+    const seen = new Map<string, Set<string>>();
+    accumulateRecord(
+      record({ timestamp: HOUR_9 * 1000, model: "m", durationMs: 0, usage: { inputTokens: 10, outputTokens: 20 } }),
+      snapshotPricing,
+      accumulator,
+      seen
+    );
+    accumulateRecord(
+      record({ timestamp: HOUR_9 * 1000, model: "m", durationMs: -5, usage: { inputTokens: 10, outputTokens: 20 } }),
+      snapshotPricing,
+      accumulator,
+      seen
+    );
+    accumulateRecord(
+      record({ timestamp: HOUR_9 * 1000, model: "m", usage: { inputTokens: 10, outputTokens: 20 } }),
+      snapshotPricing,
+      accumulator,
+      seen
+    );
+    accumulateRecord(
+      record({
+        granularity: "turn",
+        timestamp: HOUR_9 * 1000,
+        model: "m",
+        durationMs: 1000,
+        usage: { inputTokens: 10, outputTokens: 20 }
+      }),
+      snapshotPricing,
+      accumulator,
+      seen
+    );
+    accumulateRecord(
+      record({
+        granularity: "session",
+        timestamp: HOUR_9 * 1000,
+        model: "m",
+        durationMs: 1000,
+        usage: { inputTokens: 10, outputTokens: 20 }
+      }),
+      snapshotPricing,
+      accumulator,
+      seen
+    );
+    accumulateRecord(
+      record({
+        granularity: "request",
+        timestamp: HOUR_9 * 1000,
+        durationMs: 1000,
+        usage: { inputTokens: 20, outputTokens: 40 },
+        usageByModel: {
+          m1: { usage: { inputTokens: 10, outputTokens: 20 } },
+          m2: { usage: { inputTokens: 10, outputTokens: 20 } }
+        }
+      }),
+      snapshotPricing,
+      accumulator,
+      seen
+    );
+    for (const row of accumulator.buckets.values()) {
+      expect(row).toMatchObject({ timedOutputTokens: 0, durationMs: 0, timedRequests: 0 });
+    }
+  });
+
+  it("routes timing to the canonicalModel bucket when renamed", () => {
+    const accumulator = createAccumulator();
+    accumulateRecord(
+      record({
+        timestamp: HOUR_9 * 1000,
+        model: "raw-model",
+        durationMs: 750.5,
+        usage: { inputTokens: 100, outputTokens: 300 }
+      }),
+      snapshotPricing,
+      accumulator,
+      new Map(),
+      (model) => (model === "raw-model" ? "canonical-model" : (model ?? ""))
+    );
+    expect(accumulator.buckets.has(`${HOUR_9}|claude-code|raw-model`)).toBe(false);
+    expect(accumulator.buckets.get(`${HOUR_9}|claude-code|canonical-model`)).toMatchObject({
+      timedOutputTokens: 300,
+      durationMs: 750.5,
+      timedRequests: 1
+    });
+  });
+});

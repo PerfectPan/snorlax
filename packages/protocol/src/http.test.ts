@@ -24,7 +24,10 @@ describe("httpPushRequestSchema", () => {
     requests: 1,
     sessionsStarted: 0,
     costUsd: 0,
-    unpricedRequests: 0
+    unpricedRequests: 0,
+    timedOutputTokens: 0,
+    durationMs: 0,
+    timedRequests: 0
   };
   const validBody: HttpPushRequest = { buckets: [validBucket] };
 
@@ -52,6 +55,12 @@ describe("httpPushRequestSchema", () => {
       buckets: [validBucket],
       next: null
     });
+  });
+
+  it("accepts a 13-field v0.2.0 bucket push with default timing fields while rejecting unknown keys", () => {
+    const { timedOutputTokens: _t, durationMs: _d, timedRequests: _r, ...legacy } = validBucket;
+    expect(z.parse(httpPushRequestSchema, { buckets: [legacy] })).toEqual({ buckets: [validBucket] });
+    expect(z.safeParse(httpPushRequestSchema, { buckets: [{ ...legacy, prompt: "no" }] }).success).toBe(false);
   });
 });
 

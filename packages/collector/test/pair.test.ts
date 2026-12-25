@@ -1,8 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { acquireProcessLock } from "@rivus/agent-kit-collab/process-lock";
 import {
@@ -32,6 +31,7 @@ import { quietMtime, writeClaudeSession } from "./fixtures/agents.ts";
 import { createRefreshSetup, type RefreshSetup, type TestPlatform } from "./fixtures/platform.ts";
 import { fakeScheduler } from "./fixtures/scheduler.ts";
 import { writeSecretStubs } from "./fixtures/secret-stubs.ts";
+import { applyWorkerMigrations } from "./fixtures/worker-migrations.ts";
 
 /**
  * `pair` and `unpair` through the CLI, a stub `security`, and the Worker app on an in-memory D1.
@@ -44,10 +44,6 @@ const NOW = Date.UTC(2026, 9, 22, 12, 0, 0);
 const OLD_HOUR = Date.UTC(2026, 9, 20, 0) / 1000;
 const TIME_ZONE = "UTC";
 const PLANT = "00000000-0000-4000-8000-000000000099";
-const MIGRATION = readFileSync(
-  fileURLToPath(new URL("../../worker/migrations/0001_init.sql", import.meta.url)),
-  "utf8"
-);
 
 const countSchema = z.object({ n: z.number() });
 const rowIdSchema = z.object({ id: z.number() });
@@ -69,7 +65,7 @@ const createCapture = () => {
 
 const createLab = (fail: "put" | "register" | undefined) => {
   const database = new DatabaseSync(":memory:");
-  database.exec(MIGRATION);
+  applyWorkerMigrations(database);
   const app = createApp({ db: createSqliteD1(database), adminToken: ADMIN, now: () => NOW });
   const requests: Recorded[] = [];
   const gate: {

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
@@ -20,7 +20,12 @@ export const NOW_MS = Date.UTC(2026, 9, 26, 12, 0, 0);
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 export const applyMigrations = (database: DatabaseSync): void => {
-  database.exec(readFileSync(join(packageRoot, "migrations", "0001_init.sql"), "utf8"));
+  const migrationsDir = join(packageRoot, "migrations");
+  for (const name of readdirSync(migrationsDir)
+    .filter((entry) => entry.endsWith(".sql"))
+    .sort()) {
+    database.exec(readFileSync(join(migrationsDir, name), "utf8"));
+  }
 };
 
 /** The app's `fetch`, called with a request alone. */
@@ -105,5 +110,8 @@ export const bucketFixture = (deviceId: string, overrides?: Partial<Bucket>): Bu
   sessionsStarted: 1,
   costUsd: 0.5,
   unpricedRequests: 0,
+  timedOutputTokens: 0,
+  durationMs: 0,
+  timedRequests: 0,
   ...overrides
 });

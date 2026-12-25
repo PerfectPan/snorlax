@@ -13,3 +13,4 @@ Contribution workflow and Change Design Gate: [`CONTRIBUTING.md`](../CONTRIBUTIN
 - [`development/release.md`](development/release.md) — npm release runbook and Renovate policy.
 - [`../apps/macos/README.md`](../apps/macos/README.md) — macOS menu bar app, widget, signing, and local verification guide.
 - [`plans/`](plans/) — active implementation plans; each is retired in its final delivery PR/MR.
+- [`plans/0001-telemetry-and-console.md`](plans/0001-telemetry-and-console.md) — request timing, snapshot telemetry breakdown, and macOS Field Meter console.

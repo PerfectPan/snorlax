@@ -10,15 +10,17 @@ import type { D1Database } from "../db.ts";
  */
 
 const PUT_BUCKET_SQL = `INSERT INTO buckets (device_id, hour, agent, model, input_tokens, cache_read_tokens,
-                     cache_write_tokens, output_tokens, reasoning_tokens, requests, sessions_started, cost_usd, unpriced_requests, seq)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
+                     cache_write_tokens, output_tokens, reasoning_tokens, requests, sessions_started, cost_usd,
+                     unpriced_requests, timed_output_tokens, duration_ms, timed_requests, seq)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
         (SELECT COALESCE(MAX(seq), 0) + 1 FROM buckets))
 ON CONFLICT (device_id, hour, agent, model) DO UPDATE SET
   input_tokens = excluded.input_tokens, cache_read_tokens = excluded.cache_read_tokens,
   cache_write_tokens = excluded.cache_write_tokens, output_tokens = excluded.output_tokens,
   reasoning_tokens = excluded.reasoning_tokens, requests = excluded.requests,
   sessions_started = excluded.sessions_started, cost_usd = excluded.cost_usd,
-  unpriced_requests = excluded.unpriced_requests, seq = excluded.seq`;
+  unpriced_requests = excluded.unpriced_requests, timed_output_tokens = excluded.timed_output_tokens,
+  duration_ms = excluded.duration_ms, timed_requests = excluded.timed_requests, seq = excluded.seq`;
 
 const seqSchema = z.object({ seq: nonNegativeIntSchema });
 
@@ -46,7 +48,8 @@ const BUCKET_COLUMNS =
   "device_id AS deviceId, hour, agent, model, input_tokens AS inputTokens, " +
   "cache_read_tokens AS cacheReadTokens, cache_write_tokens AS cacheWriteTokens, " +
   "output_tokens AS outputTokens, reasoning_tokens AS reasoningTokens, requests, " +
-  "sessions_started AS sessionsStarted, cost_usd AS costUsd, unpriced_requests AS unpricedRequests";
+  "sessions_started AS sessionsStarted, cost_usd AS costUsd, unpriced_requests AS unpricedRequests, " +
+  "timed_output_tokens AS timedOutputTokens, duration_ms AS durationMs, timed_requests AS timedRequests";
 
 const sequencedBucketSchema = z.intersection(bucketSchema, seqSchema);
 

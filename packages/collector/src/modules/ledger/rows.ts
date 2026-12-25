@@ -91,7 +91,10 @@ const bucketColumnsSchema = {
   requests: z.number(),
   sessions_started: z.number(),
   cost_usd: z.number(),
-  unpriced_requests: z.number()
+  unpriced_requests: z.number(),
+  timed_output_tokens: z.number(),
+  duration_ms: z.number(),
+  timed_requests: z.number()
 };
 
 export const bucketRowSchema = z.object({ ...bucketColumnsSchema, dirty: z.number() });
@@ -179,7 +182,10 @@ export const bucketFields = (bucket: Omit<z.output<typeof bucketRowSchema>, "dir
   requests: bucket.requests,
   sessionsStarted: bucket.sessions_started,
   costUsd: bucket.cost_usd,
-  unpricedRequests: bucket.unpriced_requests
+  unpricedRequests: bucket.unpriced_requests,
+  timedOutputTokens: bucket.timed_output_tokens,
+  durationMs: bucket.duration_ms,
+  timedRequests: bucket.timed_requests
 });
 
 export const bucketOf = (bucket: z.output<typeof bucketRowSchema>): BucketRow => ({

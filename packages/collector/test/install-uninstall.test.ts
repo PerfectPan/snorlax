@@ -1,12 +1,11 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 
 import { serve, type ServerType } from "@hono/node-server";
 import {
@@ -38,6 +37,7 @@ import { resolveDataDir } from "../src/modules/data-dir/data-dir.ts";
 import { quietMtime, writeClaudeSession, writeCodexRollout } from "./fixtures/agents.ts";
 import { bundle, runBundle, runBundleAsync, spawnBundle } from "./fixtures/bundle.ts";
 import { serviceEnvironment } from "./fixtures/scheduler.ts";
+import { applyWorkerMigrations } from "./fixtures/worker-migrations.ts";
 import { writeSecretStubs } from "./fixtures/secret-stubs.ts";
 
 /**
@@ -1036,12 +1036,8 @@ describe("install and uninstall", () => {
 
   it("S14: install, pair, refresh, and uninstall --data leave agent directories unchanged and delete the keychain item", async () => {
     const adminToken = "s14-admin-token-not-a-device-token";
-    const migration = readFileSync(
-      fileURLToPath(new URL("../../worker/migrations/0001_init.sql", import.meta.url)),
-      "utf8"
-    );
     const database = new DatabaseSync(":memory:");
-    database.exec(migration);
+    applyWorkerMigrations(database);
     const app = createApp({ db: createSqliteD1(database), adminToken, now: () => Date.now() });
     const { server, port } = await new Promise<{ server: ServerType; port: number }>((resolve, reject) => {
       const started = serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => app.fetch(request) }, (info) =>

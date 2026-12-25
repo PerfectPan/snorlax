@@ -26,21 +26,49 @@ type Json = z.output<typeof jsonValue>;
 const jsonObjectSchema = z.record(z.string(), jsonValue);
 type JsonObject = z.output<typeof jsonObjectSchema>;
 
-const windowKeys = [
-  "cacheReadTokens",
-  "costUsd",
-  "inputTokens",
-  "outputTokens",
-  "requests",
-  "sessions",
-  "tokens",
-  "unpricedRequests"
+interface SharedDef {
+  readonly name: string;
+  readonly keys: readonly string[];
+}
+
+const sharedDefs: readonly SharedDef[] = [
+  {
+    name: "WindowTotal",
+    keys: [
+      "cacheReadTokens",
+      "cacheWriteTokens",
+      "costUsd",
+      "durationMs",
+      "inputTokens",
+      "outputTokens",
+      "reasoningTokens",
+      "requests",
+      "sessions",
+      "timedOutputTokens",
+      "timedRequests",
+      "tokens",
+      "unpricedRequests"
+    ]
+  },
+  {
+    name: "Daily",
+    keys: ["costUsd", "date", "requests", "tokens", "unpricedRequests"]
+  },
+  {
+    name: "HourlyToday",
+    keys: ["costUsd", "hour", "requests", "tokens"]
+  },
+  {
+    name: "HourlyProfileEntry",
+    keys: ["costUsd", "hourOfDay", "requests", "tokens"]
+  }
 ];
 
 /** Titles keyed by schema file name, then by the `/`-joined path of the object. */
 const titles: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   failure: { "properties/error": "FailureError" },
   snapshot: {
+    "properties/breakdown/items": "BreakdownEntry",
     "properties/status": "SnapshotStatus",
     "properties/status/properties/sync": "SnapshotSync"
   },
@@ -59,20 +87,22 @@ const asObject = (value: Json): JsonObject | undefined => {
   return parsed.data;
 };
 
-const isWindowTotal = (value: JsonObject): boolean => {
+const matchSharedDef = (value: JsonObject): SharedDef | undefined => {
   if (value.type !== "object") {
-    return false;
+    return undefined;
   }
   const rawProperties = value.properties;
   if (rawProperties === undefined) {
-    return false;
+    return undefined;
   }
   const properties = asObject(rawProperties);
   if (properties === undefined) {
-    return false;
+    return undefined;
   }
   const keys = Object.keys(properties).sort();
-  return keys.length === windowKeys.length && windowKeys.every((key, index) => key === keys[index]);
+  return sharedDefs.find(
+    (def) => keys.length === def.keys.length && def.keys.every((key, index) => key === keys[index])
+  );
 };
 
 const withTitle = (node: JsonObject, fileName: string, path: readonly string[]): JsonObject => {
@@ -85,11 +115,11 @@ const withTitle = (node: JsonObject, fileName: string, path: readonly string[]):
 };
 
 /**
- * Shares window totals through `$ref` and stamps titles. The rest of the document is unchanged,
- * so quicktype still sees the committed field set.
+ * Shares repeated object definitions through `$ref` and stamps titles. The rest of the document is
+ * unchanged, so quicktype still sees the committed field set.
  */
 const prepareSchema = (document: Json, fileName: string): Json => {
-  let windowTotal: JsonObject | undefined;
+  const captured = new Map<string, JsonObject>();
   const walk = (node: Json, path: readonly string[]): Json => {
     if (Array.isArray(node)) {
       return node.map((item, index) => walk(item, [...path, String(index)]));
@@ -98,9 +128,12 @@ const prepareSchema = (document: Json, fileName: string): Json => {
     if (object === undefined) {
       return node;
     }
-    if (isWindowTotal(object)) {
-      windowTotal ??= object;
-      return { $ref: "#/$defs/WindowTotal" };
+    const matched = matchSharedDef(object);
+    if (matched !== undefined) {
+      if (!captured.has(matched.name)) {
+        captured.set(matched.name, object);
+      }
+      return { $ref: `#/$defs/${matched.name}` };
     }
     const next: JsonObject = {};
     for (const [key, value] of Object.entries(object)) {
@@ -109,14 +142,18 @@ const prepareSchema = (document: Json, fileName: string): Json => {
     return withTitle(next, fileName, path);
   };
   const transformed = walk(document, []);
-  if (windowTotal === undefined) {
+  if (captured.size === 0) {
     return transformed;
   }
   const root = asObject(transformed);
   if (root === undefined) {
     return transformed;
   }
-  return { ...root, $defs: { WindowTotal: { ...windowTotal, title: "WindowTotal" } } };
+  const defs: JsonObject = {};
+  for (const [name, schema] of captured.entries()) {
+    defs[name] = { ...schema, title: name };
+  }
+  return { ...root, $defs: defs };
 };
 
 const readSchema = (fileName: string): Json => {

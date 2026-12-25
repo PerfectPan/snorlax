@@ -25,6 +25,9 @@ const bucket = (hourUtc: string, overrides: Partial<BucketRow> = {}): BucketRow 
   sessionsStarted: 0,
   costUsd: 0.25,
   unpricedRequests: 0,
+  timedOutputTokens: 0,
+  durationMs: 0,
+  timedRequests: 0,
   dirty: false,
   ...overrides
 });
@@ -214,9 +217,29 @@ describe("daily and hourlyToday", () => {
       buckets: [bucket("2026-10-22T02:00:00Z"), bucket("2026-10-21T16:00:00Z")]
     });
     expect(snapshot.hourlyToday).toEqual([
-      { hour: "2026-10-22T00:00:00+08:00", tokens: 1100 },
-      { hour: "2026-10-22T10:00:00+08:00", tokens: 1100 }
+      { hour: "2026-10-22T00:00:00+08:00", tokens: 1100, costUsd: 0.25, requests: 1 },
+      { hour: "2026-10-22T10:00:00+08:00", tokens: 1100, costUsd: 0.25, requests: 1 }
     ]);
+  });
+
+  it("buckets hourlyProfile30d in the viewer's timeZone and includes 24 entries", () => {
+    const snapshot = build({
+      now,
+      timeZone: "Asia/Shanghai",
+      buckets: [
+        // 2026-10-21T16:00Z is 00:00 in Asia/Shanghai (inside last30d).
+        bucket("2026-10-21T16:00:00Z", { requests: 2, costUsd: 0.5 }),
+        // 2026-10-22T02:00Z is 10:00 in Asia/Shanghai (inside last30d).
+        bucket("2026-10-22T02:00:00Z", { requests: 3, costUsd: 0.75 }),
+        // 2026-09-22T15:00Z is 31 local days ago (outside last30d, inside last180d).
+        bucket("2026-09-22T15:00:00Z", { requests: 9, costUsd: 9 })
+      ]
+    });
+    expect(snapshot.hourlyProfile30d).toHaveLength(24);
+    expect(snapshot.hourlyProfile30d?.[0]).toEqual({ hourOfDay: 0, tokens: 1100, costUsd: 0.5, requests: 2 });
+    expect(snapshot.hourlyProfile30d?.[10]).toEqual({ hourOfDay: 10, tokens: 1100, costUsd: 0.75, requests: 3 });
+    expect(snapshot.hourlyProfile30d?.[23]).toEqual({ hourOfDay: 23, tokens: 0, costUsd: 0, requests: 0 });
+    expect(snapshot.totals.last180d?.requests).toBe(14);
   });
 });
 
@@ -232,7 +255,11 @@ describe("shape", () => {
         lastPushAt: null,
         today: snapshot.totals.today,
         last7d: snapshot.totals.last7d,
-        last30d: snapshot.totals.last30d
+        last30d: snapshot.totals.last30d,
+        last180d: snapshot.totals.last180d,
+        daily: snapshot.daily,
+        hourlyToday: snapshot.hourlyToday,
+        hourlyProfile30d: snapshot.hourlyProfile30d
       }
     ]);
     expect(snapshot.status).toEqual({
@@ -311,6 +338,9 @@ describe("shape", () => {
           sessionsStarted: remote.sessionsStarted,
           costUsd: remote.costUsd,
           unpricedRequests: remote.unpricedRequests,
+          timedOutputTokens: remote.timedOutputTokens,
+          durationMs: remote.durationMs,
+          timedRequests: remote.timedRequests,
           seq: 1
         }
       ],
@@ -319,5 +349,93 @@ describe("shape", () => {
     expect(snapshot.totals.today.tokens).toBe(2200);
     expect(snapshot.byDevice.find((device) => device.deviceId === revokedId)?.today.tokens).toBe(1100);
     expect(snapshot.byDevice.reduce((sum, device) => sum + device.today.tokens, 0)).toBe(snapshot.totals.today.tokens);
+  });
+
+  it("accumulates cacheWrite, reasoning, timing, per-device series, and breakdown matching totals", () => {
+    const now = Date.UTC(2026, 9, 22, 12, 0, 0);
+    const otherId = "44444444-4444-4444-8444-444444444444";
+    const localRecent = bucket("2026-10-22T02:00:00Z", {
+      agent: "claude-code",
+      model: "claude-opus-5-5",
+      cacheWriteTokens: 40,
+      reasoningTokens: 15,
+      timedOutputTokens: 100,
+      durationMs: 2000.5,
+      timedRequests: 1
+    });
+    const localOld = bucket("2026-08-01T02:00:00Z", {
+      agent: "codex",
+      model: "gpt-6.2",
+      cacheWriteTokens: 10,
+      reasoningTokens: 5,
+      timedOutputTokens: 50,
+      durationMs: 1000.25,
+      timedRequests: 1
+    });
+    const remoteBucket: RemoteBucketRow = {
+      ...bucket("2026-10-22T03:00:00Z", {
+        agent: "claude-code",
+        model: "claude-opus-5-5",
+        cacheWriteTokens: 20,
+        reasoningTokens: 8,
+        timedOutputTokens: 80,
+        durationMs: 1500.25,
+        timedRequests: 1
+      }),
+      deviceId: otherId,
+      seq: 1
+    };
+    const snapshot = build({
+      now,
+      timeZone: "UTC",
+      buckets: [localRecent, localOld],
+      remoteBuckets: [remoteBucket],
+      remoteDevices: [{ id: otherId, name: "Other Mac", lastPushAt: now, revoked: false }]
+    });
+
+    // Active agent/model membership stays 30-day scoped; breakdown includes full 180-day history.
+    expect(snapshot.byAgent.map((entry) => entry.agent)).toEqual(["claude-code"]);
+    expect(snapshot.byModel.map((entry) => entry.model)).toEqual(["claude-opus-5-5"]);
+    expect(snapshot.totals.last30d).toMatchObject({
+      cacheWriteTokens: 60,
+      reasoningTokens: 23,
+      timedOutputTokens: 180,
+      durationMs: 3500.75,
+      timedRequests: 2
+    });
+    expect(snapshot.totals.last180d).toMatchObject({
+      cacheWriteTokens: 70,
+      reasoningTokens: 28,
+      timedOutputTokens: 230,
+      durationMs: 4501,
+      timedRequests: 3
+    });
+
+    // Per-device series are scoped to each device.
+    const selfDevice = snapshot.byDevice.find((device) => device.isThisDevice);
+    const otherDevice = snapshot.byDevice.find((device) => device.deviceId === otherId);
+    expect(selfDevice?.hourlyToday?.map((entry) => entry.tokens)).toEqual([1100]);
+    expect(otherDevice?.hourlyToday?.map((entry) => entry.tokens)).toEqual([1100]);
+    expect(selfDevice?.daily?.reduce((sum, day) => sum + day.tokens, 0)).toBe(2200);
+    expect(otherDevice?.daily?.reduce((sum, day) => sum + day.tokens, 0)).toBe(1100);
+    expect(selfDevice?.last180d?.tokens).toBe(2200);
+    expect(otherDevice?.last180d?.tokens).toBe(1100);
+
+    // Breakdown cross-sums match root totals across all windows.
+    expect(snapshot.breakdown).toHaveLength(3);
+    expect(snapshot.breakdown?.map((entry) => [entry.deviceId, entry.agent, entry.model])).toEqual([
+      ["11111111-2222-4333-8444-555555555555", "claude-code", "claude-opus-5-5"],
+      ["11111111-2222-4333-8444-555555555555", "codex", "gpt-6.2"],
+      [otherId, "claude-code", "claude-opus-5-5"]
+    ]);
+    expect(snapshot.breakdown?.reduce((sum, entry) => sum + (entry.last180d?.tokens ?? 0), 0)).toBe(
+      snapshot.totals.last180d?.tokens
+    );
+    expect(snapshot.breakdown?.reduce((sum, entry) => sum + entry.last30d.tokens, 0)).toBe(
+      snapshot.totals.last30d.tokens
+    );
+    expect(snapshot.breakdown?.reduce((sum, entry) => sum + (entry.last180d?.durationMs ?? 0), 0)).toBe(
+      snapshot.totals.last180d?.durationMs
+    );
   });
 });
