@@ -142,6 +142,10 @@ public struct WindowMetrics: Equatable, Sendable {
     }
 
     public static func sum(_ items: [WindowTotal]) -> WindowMetrics {
+        sumMetrics(items.map(WindowMetrics.init))
+    }
+
+    public static func sumMetrics(_ list: [WindowMetrics]) -> WindowMetrics {
         var tokens = 0
         var inputTokens = 0
         var outputTokens = 0
@@ -156,20 +160,20 @@ public struct WindowMetrics: Equatable, Sendable {
         var durationMs = 0.0
         var timedRequests = 0
 
-        for item in items {
+        for item in list {
             tokens += item.tokens
             inputTokens += item.inputTokens
             outputTokens += item.outputTokens
             cacheReadTokens += item.cacheReadTokens
-            cacheWriteTokens += item.cacheWriteTokens ?? 0
-            reasoningTokens += item.reasoningTokens ?? 0
+            cacheWriteTokens += item.cacheWriteTokens
+            reasoningTokens += item.reasoningTokens
             costUsd += item.costUsd
             requests += item.requests
             sessions += item.sessions
             unpricedRequests += item.unpricedRequests
-            timedOutputTokens += item.timedOutputTokens ?? 0
-            durationMs += item.durationMs ?? 0
-            timedRequests += item.timedRequests ?? 0
+            timedOutputTokens += item.timedOutputTokens
+            durationMs += item.durationMs
+            timedRequests += item.timedRequests
         }
 
         let uncached = max(0, inputTokens - cacheReadTokens - cacheWriteTokens)
@@ -363,6 +367,44 @@ public struct TelemetryHeatmap: Equatable, Sendable {
     }
 }
 
+public enum PatchbayFacet: String, CaseIterable, Identifiable, Sendable {
+    case all
+    case timed
+    case unpriced
+
+    public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .all: return "All"
+        case .timed: return "Timed"
+        case .unpriced: return "Unp"
+        }
+    }
+}
+
+public struct PatchbayFilter: Equatable, Sendable {
+    public var query: String
+    public var facet: PatchbayFacet
+    public var agentId: String?
+
+    public init(query: String = "", facet: PatchbayFacet = .all, agentId: String? = nil) {
+        self.query = query
+        self.facet = facet
+        self.agentId = agentId
+    }
+
+    public var isActive: Bool {
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || facet != .all || agentId != nil
+    }
+}
+
+public struct PatchbayFilteredView: Equatable, Sendable {
+    public let rows: [ModelRow]
+    public let summary: WindowMetrics
+    public let sharePercent: Double
+}
+
 public struct TelemetryDeck: Equatable, Sendable {
     public let window: TelemetryWindowKey
     public let deviceScope: DeviceScope
@@ -398,6 +440,61 @@ public struct TelemetryDeck: Equatable, Sendable {
     public let peakSharePercent: Double
     public let offPeakSharePercent: Double
     public let telemetryHeatmap: TelemetryHeatmap?
+
+    /// Whether the patchbay agent dropdown applies and should be shown.
+    public var showsPatchbayAgentFilter: Bool {
+        hasBreakdown && soloAgent == nil && channels.count > 1
+    }
+
+    public func filterPatchbay(_ filter: PatchbayFilter) -> PatchbayFilteredView {
+        let effective = PatchbayFilter(
+            query: filter.query,
+            facet: filter.facet,
+            agentId: showsPatchbayAgentFilter ? filter.agentId : nil
+        )
+        guard effective.isActive else {
+            return PatchbayFilteredView(
+                rows: models,
+                summary: metrics,
+                sharePercent: models.isEmpty ? 0 : 100
+            )
+        }
+
+        let terms = effective.query
+            .split(whereSeparator: { $0.isWhitespace })
+            .map(String.init)
+            .filter { !$0.isEmpty }
+
+        let filtered = models.filter { row in
+            if let agentId = effective.agentId, row.agentId != agentId {
+                return false
+            }
+            switch effective.facet {
+            case .all:
+                break
+            case .timed:
+                guard row.metrics.tokensPerSecond != nil else { return false }
+            case .unpriced:
+                guard row.metrics.unpricedRequests > 0 else { return false }
+            }
+            for term in terms {
+                let matched = row.model.localizedCaseInsensitiveContains(term)
+                    || row.agentName.localizedCaseInsensitiveContains(term)
+                    || row.agentId.localizedCaseInsensitiveContains(term)
+                if !matched {
+                    return false
+                }
+            }
+            return true
+        }
+
+        let share = min(100, max(0, filtered.reduce(0.0) { $0 + $1.sharePercent }))
+        return PatchbayFilteredView(
+            rows: filtered,
+            summary: WindowMetrics.sumMetrics(filtered.map(\.metrics)),
+            sharePercent: share
+        )
+    }
 }
 
 public enum TelemetryDeckBuilder {
@@ -748,7 +845,7 @@ public enum TelemetryDeckBuilder {
         return String(device.deviceId.prefix(8))
     }
 
-    private static func shortDeviceLabel(_ name: String, maxLength: Int = 13) -> String {
+    public static func shortDeviceLabel(_ name: String, maxLength: Int = 13) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count > maxLength else { return trimmed }
         let prefix = String(trimmed.prefix(max(1, maxLength - 1)))

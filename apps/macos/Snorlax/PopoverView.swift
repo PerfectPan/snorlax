@@ -201,10 +201,7 @@ struct PopoverView: View {
     }
 
     private func compactPopoverDeviceLabel(_ name: String) -> String {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count > 10 else { return trimmed }
-        let prefix = String(trimmed.prefix(9)).trimmingCharacters(in: .whitespacesAndNewlines)
-        return (prefix.isEmpty ? String(trimmed.prefix(1)) : prefix) + "…"
+        TelemetryDeckBuilder.shortDeviceLabel(name, maxLength: 10)
     }
 
     // MARK: - Banners

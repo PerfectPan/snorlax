@@ -532,4 +532,140 @@ final class TelemetryDeckTests: XCTestCase {
         XCTAssertEqual(byId["d-un"]?.shortLabel.count, 13)
         XCTAssertEqual(byId["d-un"]?.consoleShortLabel.count, 16)
     }
+
+    func testPatchbayFilterQueryFacetsAgentAndWeightedSummary() {
+        let zero = makeWindowTotal()
+        let entry1 = BreakdownEntry(
+            agent: "codex",
+            deviceId: "dev-a",
+            last180D: zero,
+            last30D: makeWindowTotal(
+                tokens: 1_000, inputTokens: 800, outputTokens: 200, cacheReadTokens: 720,
+                costUsd: 10, requests: 20, unpricedRequests: 2,
+                timedOutputTokens: 200, durationMs: 4_000, timedRequests: 10
+            ),
+            last7D: zero,
+            model: "model-alpha-pro",
+            today: zero
+        )
+        let entry2 = BreakdownEntry(
+            agent: "opencode",
+            deviceId: "dev-a",
+            last180D: zero,
+            last30D: makeWindowTotal(
+                tokens: 3_000, inputTokens: 2_500, outputTokens: 500, cacheReadTokens: 1_500,
+                costUsd: 40, requests: 30, unpricedRequests: 0,
+                timedOutputTokens: 500, durationMs: 5_000, timedRequests: 5
+            ),
+            last7D: zero,
+            model: "model-beta-fast",
+            today: zero
+        )
+        let entry3 = BreakdownEntry(
+            agent: "claude-code",
+            deviceId: "dev-a",
+            last180D: zero,
+            last30D: makeWindowTotal(
+                tokens: 6_000, inputTokens: 5_000, outputTokens: 1_000, cacheReadTokens: 4_500,
+                costUsd: 50, requests: 50, unpricedRequests: 5
+            ),
+            last7D: zero,
+            model: "model-gamma-lite",
+            today: zero
+        )
+        let snapshot = makeSnapshot(breakdown: [entry1, entry2, entry3])
+        let deck = TelemetryDeckBuilder.build(
+            snapshot: snapshot,
+            window: .last30d,
+            now: UsageFormat.instant("2026-06-15T14:30:00Z")!,
+            timeZone: utc
+        )
+
+        // Inactive filter returns full deck totals and 100% share.
+        let inactive = deck.filterPatchbay(PatchbayFilter())
+        XCTAssertEqual(inactive.rows.count, 3)
+        XCTAssertEqual(inactive.summary.tokens, 10_000)
+        XCTAssertEqual(inactive.sharePercent, 100.0, accuracy: 0.01)
+
+        // Multi-term query matching model + agent display name.
+        let multi = deck.filterPatchbay(PatchbayFilter(query: "alpha  CODEX"))
+        XCTAssertEqual(multi.rows.map(\.model), ["model-alpha-pro"])
+        XCTAssertEqual(multi.sharePercent, 10.0, accuracy: 0.01)
+        XCTAssertEqual(multi.summary.costUsd, 10.0, accuracy: 0.001)
+
+        // Timed facet recomputes weighted cacheHitPercent and tokensPerSecond across matched rows.
+        let timed = deck.filterPatchbay(PatchbayFilter(facet: .timed))
+        XCTAssertEqual(timed.rows.count, 2)
+        XCTAssertEqual(timed.sharePercent, 40.0, accuracy: 0.01)
+        XCTAssertEqual(timed.summary.costUsd, 50.0, accuracy: 0.001)
+        XCTAssertEqual(timed.summary.cacheHitPercent, 2_220.0 / 3_300.0 * 100.0, accuracy: 0.01)
+        XCTAssertEqual(timed.summary.tokensPerSecond ?? -1, 700.0 * 1000.0 / 9_000.0, accuracy: 0.01)
+
+        // Unpriced facet.
+        let unpriced = deck.filterPatchbay(PatchbayFilter(facet: .unpriced))
+        XCTAssertEqual(Set(unpriced.rows.map(\.model)), Set(["model-alpha-pro", "model-gamma-lite"]))
+        XCTAssertEqual(unpriced.sharePercent, 70.0, accuracy: 0.01)
+
+        // Agent filter combined with empty-match query.
+        let agentMatch = deck.filterPatchbay(PatchbayFilter(agentId: "opencode"))
+        XCTAssertEqual(agentMatch.rows.map(\.model), ["model-beta-fast"])
+
+        let empty = deck.filterPatchbay(PatchbayFilter(query: "no-such-model", agentId: "codex"))
+        XCTAssertTrue(empty.rows.isEmpty)
+        XCTAssertEqual(empty.sharePercent, 0.0, accuracy: 0.001)
+        XCTAssertEqual(empty.summary.tokens, 0)
+        XCTAssertEqual(empty.summary.costUsd, 0.0, accuracy: 0.001)
+
+        // When Solo is active, stale patchbay agentId is ignored so the UI cannot hide an active filter.
+        let soloDeck = TelemetryDeckBuilder.build(
+            snapshot: snapshot,
+            window: .last30d,
+            soloAgent: "claude-code",
+            now: UsageFormat.instant("2026-06-15T14:30:00Z")!,
+            timeZone: utc
+        )
+        XCTAssertFalse(soloDeck.showsPatchbayAgentFilter)
+        let soloFiltered = soloDeck.filterPatchbay(PatchbayFilter(agentId: "codex"))
+        XCTAssertEqual(soloFiltered.rows.map(\.model), ["model-gamma-lite"])
+        XCTAssertEqual(soloFiltered.sharePercent, 100.0, accuracy: 0.01)
+
+        // When only one channel is active in the window, stale patchbay agentId is ignored.
+        let todaySingle = BreakdownEntry(
+            agent: "opencode",
+            deviceId: "dev-a",
+            last180D: zero,
+            last30D: zero,
+            last7D: zero,
+            model: "model-only-today",
+            today: makeWindowTotal(tokens: 500, costUsd: 1, requests: 1)
+        )
+        let singleDeck = TelemetryDeckBuilder.build(
+            snapshot: makeSnapshot(breakdown: [entry1, todaySingle]),
+            window: .today,
+            now: UsageFormat.instant("2026-06-15T14:30:00Z")!,
+            timeZone: utc
+        )
+        XCTAssertFalse(singleDeck.showsPatchbayAgentFilter)
+        XCTAssertEqual(singleDeck.filterPatchbay(PatchbayFilter(agentId: "codex")).rows.map(\.model), ["model-only-today"])
+
+        // Legacy snapshots without breakdown ignore agentId because model rows carry no agent id.
+        let legacySnapshot = makeSnapshot(
+            breakdown: nil,
+            byAgent: [
+                ByAgent(agent: "codex", last180D: nil, last30D: makeWindowTotal(tokens: 500, costUsd: 1, requests: 1), last7D: zero, today: zero),
+                ByAgent(agent: "claude-code", last180D: nil, last30D: makeWindowTotal(tokens: 500, costUsd: 1, requests: 1), last7D: zero, today: zero)
+            ],
+            byModel: [
+                ByModel(last180D: nil, last30D: makeWindowTotal(tokens: 1_000, costUsd: 2, requests: 2), last7D: zero, model: "model-legacy", today: zero)
+            ]
+        )
+        let legacyDeck = TelemetryDeckBuilder.build(
+            snapshot: legacySnapshot,
+            window: .last30d,
+            now: UsageFormat.instant("2026-06-15T14:30:00Z")!,
+            timeZone: utc
+        )
+        XCTAssertFalse(legacyDeck.showsPatchbayAgentFilter)
+        XCTAssertEqual(legacyDeck.filterPatchbay(PatchbayFilter(agentId: "codex")).rows.map(\.model), ["model-legacy"])
+    }
 }

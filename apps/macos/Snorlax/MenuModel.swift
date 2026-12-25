@@ -17,6 +17,7 @@ final class MenuModel: ObservableObject {
     @Published var unpricedOnly = false
     @Published var sortColumn: ModelSortColumn = .cost
     @Published var sortDirection: SortDirection = .descending
+    @Published var patchbayFilter = PatchbayFilter()
     @Published private(set) var loadError: String?
     @Published private(set) var nodeHint: String?
     @Published private(set) var discoveringNode = false
@@ -87,6 +88,7 @@ final class MenuModel: ObservableObject {
             snapshotStatus = nil
             deviceScope = .all
             soloAgent = nil
+            patchbayFilter.agentId = nil
             removeAppGroupCopy()
             return
         }
@@ -109,6 +111,7 @@ final class MenuModel: ObservableObject {
             snapshotStatus = nil
             deviceScope = .all
             soloAgent = nil
+            patchbayFilter.agentId = nil
             noteContainer()
         }
     }
@@ -130,17 +133,24 @@ final class MenuModel: ObservableObject {
         }
     }
 
+    func resetPatchbayFilter() {
+        patchbayFilter = PatchbayFilter()
+    }
+
     private func reconcileFilters(with decoded: Snapshot) {
         if case let .device(id) = deviceScope,
            !decoded.byDevice.contains(where: { $0.deviceId == id }) {
             deviceScope = .all
         }
-        if let agent = soloAgent {
-            let existsInBreakdown = decoded.breakdown?.contains(where: { $0.agent == agent }) ?? false
-            let existsInAgents = decoded.byAgent.contains(where: { $0.agent == agent })
-            if !existsInBreakdown && !existsInAgents {
-                soloAgent = nil
-            }
+        let hasAgent: (String) -> Bool = { agent in
+            (decoded.breakdown?.contains(where: { $0.agent == agent }) ?? false)
+                || decoded.byAgent.contains(where: { $0.agent == agent })
+        }
+        if let agent = soloAgent, !hasAgent(agent) {
+            soloAgent = nil
+        }
+        if let agent = patchbayFilter.agentId, !hasAgent(agent) {
+            patchbayFilter.agentId = nil
         }
     }
 

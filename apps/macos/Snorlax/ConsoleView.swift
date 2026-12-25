@@ -12,6 +12,7 @@ struct ConsoleView: View {
     @State private var upperContentHeight: CGFloat = 390
     @State private var patchbayContainerWidth: CGFloat = 700
     @State private var patchbayScrollContentWidth: CGFloat = 700
+    @FocusState private var patchbaySearchFocused: Bool
     @Environment(\.openWindow) private var openWindow
 
     init(model: MenuModel, referenceNow: Date? = nil) {
@@ -57,7 +58,9 @@ struct ConsoleView: View {
             }
             .frame(width: rootGeo.size.width, height: rootGeo.size.height, alignment: .top)
             .onAppear {
-                topbarWidth = rootGeo.size.width
+                if rootGeo.size.width > 0 {
+                    topbarWidth = rootGeo.size.width
+                }
                 updateOuterScroll(availableHeight: bodyHeight, hasDeck: deck != nil)
             }
             .onChange(of: rootGeo.size.width) { _, width in
@@ -95,6 +98,7 @@ struct ConsoleView: View {
     }
 
     private func updateOuterScroll(availableHeight: CGFloat, hasDeck: Bool) {
+        guard availableHeight > 0 else { return }
         guard hasDeck else {
             if usesOuterScroll { usesOuterScroll = false }
             return
@@ -264,7 +268,11 @@ struct ConsoleView: View {
     }
 
     private func estimatedMonoWidth(_ text: String, fontSize: CGFloat = 11) -> CGFloat {
-        CGFloat(text.count) * fontSize * 0.63
+        var units: CGFloat = 0
+        for scalar in text.unicodeScalars {
+            units += scalar.isASCII ? 0.63 : 1.1
+        }
+        return units * fontSize
     }
 
     private func deviceChipBudget(_ deck: TelemetryDeck) -> CGFloat {
@@ -1052,11 +1060,29 @@ struct ConsoleView: View {
     }
 
     private func patchbayModule(_ deck: TelemetryDeck) -> some View {
-        let total = deck.metrics
-        let scrollbarWidth: CGFloat = deck.models.isEmpty
+        let showAgentMenu = deck.showsPatchbayAgentFilter
+        let effectiveFilter = PatchbayFilter(
+            query: model.patchbayFilter.query,
+            facet: model.patchbayFilter.facet,
+            agentId: showAgentMenu ? model.patchbayFilter.agentId : nil
+        )
+        let filtered = deck.filterPatchbay(effectiveFilter)
+        let total = filtered.summary
+        let isFiltered = effectiveFilter.isActive
+        let scrollbarWidth: CGFloat = filtered.rows.isEmpty
             ? 0
             : min(24, max(0, patchbayContainerWidth - patchbayScrollContentWidth))
         let trailingInset: CGFloat = 8 + scrollbarWidth
+        let headerTitle = isFiltered
+            ? "Model patchbay · \(filtered.rows.count)/\(deck.models.count)"
+            : "Model patchbay · \(deck.models.count) model\(deck.models.count == 1 ? "" : "s")"
+        let shareFooterText: String = {
+            if filtered.rows.isEmpty { return "0%" }
+            if isFiltered && filtered.sharePercent < 99.95 {
+                return String(format: "%.1f%%", filtered.sharePercent)
+            }
+            return "100%"
+        }()
         return VStack(alignment: .leading, spacing: 3) {
             Color.clear
                 .frame(height: 0)
@@ -1071,21 +1097,91 @@ struct ConsoleView: View {
                     }
                 }
 
-            HStack {
-                Text("Model patchbay · \(deck.models.count) model\(deck.models.count == 1 ? "" : "s")")
+            HStack(spacing: 6) {
+                Text(headerTitle)
                     .font(FieldMeterFont.stampBold)
                     .tracking(0.35)
                     .foregroundStyle(FieldMeterColor.inkSecondary)
-                Spacer()
-                Text(total.timedRequests > 0
-                     ? "Timed \(total.timedRequests.formatted(.number.locale(Locale(identifier: "en_US")))) req"
-                     : "No timed req")
-                    .font(FieldMeterFont.stampBold)
-                    .foregroundStyle(FieldMeterColor.inkMuted)
-                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+
+                Spacer(minLength: 6)
+
+                if showAgentMenu {
+                    patchbayAgentMenu(deck.channels)
+                }
+
+                FieldMeterKeyGroup(
+                    items: PatchbayFacet.allCases.map {
+                        FieldMeterKeyGroupItem(value: $0, label: $0.label)
+                    },
+                    selection: $model.patchbayFilter.facet,
+                    horizontalPadding: 7,
+                    verticalPadding: 2.5
+                )
+
+                HStack(spacing: 4) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(FieldMeterColor.inkMuted)
+                    TextField("Filter… ⌘F", text: $model.patchbayFilter.query)
+                        .font(FieldMeterFont.mono(11.5))
+                        .foregroundStyle(FieldMeterColor.inkPrimary)
+                        .textFieldStyle(.plain)
+                        .focused($patchbaySearchFocused)
+                        .onKeyPress(.escape) {
+                            if !model.patchbayFilter.query.isEmpty {
+                                model.patchbayFilter.query = ""
+                                return .handled
+                            }
+                            patchbaySearchFocused = false
+                            return .handled
+                        }
+                        .onExitCommand {
+                            if !model.patchbayFilter.query.isEmpty {
+                                model.patchbayFilter.query = ""
+                            } else {
+                                patchbaySearchFocused = false
+                            }
+                        }
+                    if !model.patchbayFilter.query.isEmpty {
+                        Button {
+                            model.patchbayFilter.query = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 11))
+                                .foregroundStyle(FieldMeterColor.inkMuted)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Clear filter")
+                    }
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .frame(minWidth: 132, idealWidth: 164, maxWidth: 196)
+                .background(
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(FieldMeterColor.plateBg)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4)
+                                .strokeBorder(
+                                    patchbaySearchFocused ? FieldMeterColor.accentSignal : FieldMeterColor.plateBorder,
+                                    lineWidth: 1
+                                )
+                        )
+                )
+            }
+            .background {
+                Button("") {
+                    patchbaySearchFocused = true
+                }
+                .keyboardShortcut("f", modifiers: .command)
+                .opacity(0)
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
             }
             .padding(.trailing, trailingInset)
-            .padding(.bottom, 2)
+            .padding(.bottom, 3)
 
             // Pinned table header
             HStack(spacing: 4) {
@@ -1107,12 +1203,20 @@ struct ConsoleView: View {
             }
             .padding(.trailing, trailingInset)
 
-            if deck.models.isEmpty {
-                Text("No models match the active filters.")
-                    .font(FieldMeterFont.tableRow)
-                    .foregroundStyle(FieldMeterColor.inkMuted)
-                    .padding(.vertical, 10)
-                    .padding(.trailing, trailingInset)
+            if filtered.rows.isEmpty {
+                HStack(spacing: 10) {
+                    Text(isFiltered ? "No models match the patchbay filter." : "No models match the active filters.")
+                        .font(FieldMeterFont.tableRow)
+                        .foregroundStyle(FieldMeterColor.inkMuted)
+                    if isFiltered {
+                        Button("Reset") {
+                            model.resetPatchbayFilter()
+                        }
+                        .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 8, verticalPadding: 3, expands: false))
+                    }
+                }
+                .padding(.vertical, 12)
+                .padding(.trailing, trailingInset)
                 Spacer(minLength: 0)
             } else {
                 ScrollView(.vertical, showsIndicators: true) {
@@ -1125,9 +1229,9 @@ struct ConsoleView: View {
                                 }
                             )
                         LazyVStack(spacing: 0) {
-                            ForEach(Array(deck.models.enumerated()), id: \.element.id) { index, row in
+                            ForEach(Array(filtered.rows.enumerated()), id: \.element.id) { index, row in
                                 PatchbayRowView(row: row, compactDollar: compactDollar(row.metrics))
-                                if index < deck.models.count - 1 {
+                                if index < filtered.rows.count - 1 {
                                     Rectangle()
                                         .fill(Color(hex: 0xE0DFD7))
                                         .frame(height: 1)
@@ -1145,13 +1249,13 @@ struct ConsoleView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
-            // Pinned footer: Total / weighted
+            // Pinned footer: Total / weighted (or Filtered / weighted)
             HStack(spacing: 4) {
-                Text("Total / weighted")
+                Text(isFiltered ? "Filtered / weighted" : "Total / weighted")
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text("")
                     .frame(width: 82, alignment: .leading)
-                Text(deck.models.isEmpty ? "0%" : "100%")
+                Text(shareFooterText)
                     .frame(width: 48, alignment: .trailing)
                 Text(UsageFormat.shortTokens(total.inputTokens))
                     .frame(width: 50, alignment: .trailing)
@@ -1185,6 +1289,46 @@ struct ConsoleView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .fieldMeterModule(padding: EdgeInsets(top: 8, leading: 11, bottom: 7, trailing: 3))
+    }
+
+    @ViewBuilder
+    private func patchbayAgentMenu(_ channels: [ChannelRow]) -> some View {
+        let activeId = model.patchbayFilter.agentId
+        let isActive = activeId != nil
+        let labelText = activeId.map { TelemetryDeckBuilder.agentDisplayName($0) } ?? "Agent"
+        Menu {
+            deviceMenuItem(title: "All agents", isSelected: activeId == nil) {
+                model.patchbayFilter.agentId = nil
+            }
+            Divider()
+            ForEach(channels) { channel in
+                deviceMenuItem(title: channel.displayName, isSelected: activeId == channel.agentId) {
+                    model.patchbayFilter.agentId = channel.agentId
+                }
+            }
+        } label: {
+            Text(labelText)
+                .font(FieldMeterFont.stampBold)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .menuStyle(.borderlessButton)
+        .tint(isActive ? FieldMeterColor.accentCost : FieldMeterColor.inkPrimary)
+        .foregroundStyle(isActive ? FieldMeterColor.accentCost : FieldMeterColor.inkPrimary)
+        .fixedSize()
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(
+            RoundedRectangle(cornerRadius: 4)
+                .fill(isActive ? FieldMeterColor.plateActive : FieldMeterColor.capBg)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 4)
+                        .strokeBorder(
+                            isActive ? FieldMeterColor.accentSignal : FieldMeterColor.keyGroupBorder,
+                            lineWidth: 1
+                        )
+                )
+        )
     }
 
     @ViewBuilder
