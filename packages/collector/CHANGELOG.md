@@ -1,5 +1,11 @@
 # @rivus/snorlax
 
+## 0.3.0
+
+### Minor Changes
+
+- [#102](https://github.com/PerfectPan/snorlax/pull/102) [`595475c`](https://github.com/PerfectPan/snorlax/commit/595475cdb1c192e5ad52c0a1383aed3a711337dc) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Record request generation timing (`timedOutputTokens`, `durationMs`, `timedRequests`) and include cache write, reasoning, 180-day, hourly load profile, and per-device model breakdown metrics in snapshots.
+
 ## 0.2.0
 
 ### Minor Changes
