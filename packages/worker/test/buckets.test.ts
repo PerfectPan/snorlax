@@ -57,6 +57,28 @@ describe("PUT /v1/devices/:id/buckets", () => {
     ]);
   });
 
+  it("defaults missing timing fields on a 13-field push and round-trips fractional durationMs on upsert", async () => {
+    const { handler } = createTestBackend();
+    const a = await registerDevice(handler, deviceAId, "Device A");
+    const { timedOutputTokens: _t, durationMs: _d, timedRequests: _r, ...legacyRow } = bucketFixture(deviceAId);
+    const legacyPush = await call(
+      handler,
+      jsonRequest("PUT", `/v1/devices/${deviceAId}/buckets`, { body: { buckets: [legacyRow] }, token: a.token })
+    );
+    expect(legacyPush.status).toBe(200);
+    expect(z.parse(httpPullResponseSchema, (await pull(handler, a.token)).body).buckets).toEqual([
+      bucketFixture(deviceAId, { timedOutputTokens: 0, durationMs: 0, timedRequests: 0 })
+    ]);
+
+    const timed = bucketFixture(deviceAId, { timedOutputTokens: 180, durationMs: 1234.5, timedRequests: 3 });
+    expect((await push(handler, a.token, [timed])).status).toBe(200);
+    expect(z.parse(httpPullResponseSchema, (await pull(handler, a.token)).body).buckets).toEqual([timed]);
+
+    const replaced = bucketFixture(deviceAId, { timedOutputTokens: 90, durationMs: 500.25, timedRequests: 1 });
+    expect((await push(handler, a.token, [replaced])).status).toBe(200);
+    expect(z.parse(httpPullResponseSchema, (await pull(handler, a.token)).body).buckets).toEqual([replaced]);
+  });
+
   it("gives a replaced row a new seq, so other devices pull it again", async () => {
     const { handler } = createTestBackend();
     const a = await registerDevice(handler, deviceAId, "Device A");

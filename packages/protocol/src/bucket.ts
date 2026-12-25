@@ -20,7 +20,12 @@ const bucketFields = {
   requests: nonNegativeIntSchema,
   sessionsStarted: nonNegativeIntSchema,
   costUsd: nonNegativeNumberSchema,
-  unpricedRequests: nonNegativeIntSchema
+  unpricedRequests: nonNegativeIntSchema,
+  // Why: default to 0 so 13-field bucket payloads from older collectors stay valid during rollout.
+  timedOutputTokens: z._default(nonNegativeIntSchema, 0),
+  // Why: durationMs can be fractional milliseconds; default to 0 for 13-field rollout compatibility.
+  durationMs: z._default(nonNegativeNumberSchema, 0),
+  timedRequests: z._default(nonNegativeIntSchema, 0)
 };
 
 /**
@@ -40,7 +45,7 @@ export type StrictBucket = z.output<typeof strictBucketSchema>;
 
 /**
  * The bucket column values in the ledger's and the worker store's column order (`hour` through
- * `unpricedRequests`, without the device or bookkeeping columns) — one list, so the two inserts cannot drift.
+ * `timedRequests`, without the device or bookkeeping columns) — one list, so the two inserts cannot drift.
  */
 export const bucketColumnValues = (
   bucket: Pick<
@@ -57,8 +62,27 @@ export const bucketColumnValues = (
     | "sessionsStarted"
     | "costUsd"
     | "unpricedRequests"
+    | "timedOutputTokens"
+    | "durationMs"
+    | "timedRequests"
   >
-): [number, string, string, number, number, number, number, number, number, number, number, number] => [
+): [
+  number,
+  string,
+  string,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number
+] => [
   bucket.hour,
   bucket.agent,
   bucket.model,
@@ -70,5 +94,8 @@ export const bucketColumnValues = (
   bucket.requests,
   bucket.sessionsStarted,
   bucket.costUsd,
-  bucket.unpricedRequests
+  bucket.unpricedRequests,
+  bucket.timedOutputTokens,
+  bucket.durationMs,
+  bucket.timedRequests
 ];

@@ -1,8 +1,6 @@
-import { readFileSync } from "node:fs";
 import { chmod, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import {
   httpDeviceRegisterRequestSchema,
@@ -31,6 +29,7 @@ import { quietMtime, writeClaudeSession, type UsageCounts } from "./fixtures/age
 import { readLedger } from "./fixtures/flows.ts";
 import { createRefreshSetup, type RefreshSetup } from "./fixtures/platform.ts";
 import { fakeScheduler } from "./fixtures/scheduler.ts";
+import { applyWorkerMigrations } from "./fixtures/worker-migrations.ts";
 
 /**
  * Two collectors and one in-memory Worker. Homes are temporary and the logs
@@ -42,10 +41,6 @@ const ADMIN = "test-admin-token-do-not-use";
 const BASE = "https://snorlax.test/";
 const NOW = Date.UTC(2026, 9, 22, 12, 0, 0);
 const TIME_ZONE = "Asia/Shanghai";
-const MIGRATION = readFileSync(
-  fileURLToPath(new URL("../../worker/migrations/0001_init.sql", import.meta.url)),
-  "utf8"
-);
 
 const countSchema = z.object({ n: z.number() });
 const deviceSchema = z.object({ device_id: z.string() });
@@ -78,7 +73,7 @@ const countDirty = (dataDir: string): number => {
 
 const createLab = () => {
   const database = new DatabaseSync(":memory:");
-  database.exec(MIGRATION);
+  applyWorkerMigrations(database);
   const app = createApp({ db: createSqliteD1(database), adminToken: ADMIN, now: () => NOW });
   const requests: Recorded[] = [];
   const dirtyDuringPush: number[] = [];

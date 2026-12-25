@@ -136,8 +136,11 @@ describe("rebuild", () => {
         row.requests,
         row.sessionsStarted,
         row.costUsd,
-        row.unpricedRequests
-      ]).toEqual([0, 0, 0, 0, 0, 0]);
+        row.unpricedRequests,
+        row.timedOutputTokens,
+        row.durationMs,
+        row.timedRequests
+      ]).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0]);
       expect(row.dirty).toBe(true);
     }
     // The deleted session's start no longer counts; the old one stays.

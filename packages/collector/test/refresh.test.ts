@@ -159,7 +159,10 @@ const expectedS1Buckets = (): readonly Omit<BucketRow, "dirty">[] => [
     requests: 1,
     sessionsStarted: 0,
     costUsd: expect.closeTo(S1_COST.haikuHour9, 12),
-    unpricedRequests: 0
+    unpricedRequests: 0,
+    timedOutputTokens: 0,
+    durationMs: 0,
+    timedRequests: 0
   },
   {
     hour: HOUR_9,
@@ -173,7 +176,10 @@ const expectedS1Buckets = (): readonly Omit<BucketRow, "dirty">[] => [
     requests: 2,
     sessionsStarted: 1,
     costUsd: expect.closeTo(S1_COST.opusHour9, 12),
-    unpricedRequests: 0
+    unpricedRequests: 0,
+    timedOutputTokens: 0,
+    durationMs: 0,
+    timedRequests: 0
   },
   {
     hour: HOUR_9,
@@ -187,7 +193,10 @@ const expectedS1Buckets = (): readonly Omit<BucketRow, "dirty">[] => [
     requests: 2,
     sessionsStarted: 1,
     costUsd: 0,
-    unpricedRequests: 2
+    unpricedRequests: 2,
+    timedOutputTokens: 0,
+    durationMs: 0,
+    timedRequests: 0
   },
   {
     hour: HOUR_10,
@@ -201,7 +210,10 @@ const expectedS1Buckets = (): readonly Omit<BucketRow, "dirty">[] => [
     requests: 1,
     sessionsStarted: 1,
     costUsd: expect.closeTo(S1_COST.haikuHour10, 12),
-    unpricedRequests: 0
+    unpricedRequests: 0,
+    timedOutputTokens: 0,
+    durationMs: 0,
+    timedRequests: 0
   }
 ];
 
@@ -560,6 +572,9 @@ describe("model rename via prices.json", () => {
         sessionsStarted: 0,
         costUsd: 0,
         unpricedRequests: 0,
+        timedOutputTokens: 0,
+        durationMs: 0,
+        timedRequests: 0,
         dirty: true
       });
       const canonical = afterLedger.rows.find((row) => row.model === "canonical-flash");

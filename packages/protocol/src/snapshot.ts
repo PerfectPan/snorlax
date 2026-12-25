@@ -27,7 +27,12 @@ export const windowTotalSchema = z.object({
   costUsd: nonNegativeNumberSchema,
   requests: nonNegativeIntSchema,
   sessions: nonNegativeIntSchema,
-  unpricedRequests: nonNegativeIntSchema
+  unpricedRequests: nonNegativeIntSchema,
+  cacheWriteTokens: z.optional(nonNegativeIntSchema),
+  reasoningTokens: z.optional(nonNegativeIntSchema),
+  timedOutputTokens: z.optional(nonNegativeIntSchema),
+  durationMs: z.optional(nonNegativeNumberSchema),
+  timedRequests: z.optional(nonNegativeIntSchema)
 });
 export type WindowTotal = z.output<typeof windowTotalSchema>;
 
@@ -35,7 +40,8 @@ export const byAgentEntrySchema = z.object({
   agent: agentIdSchema,
   today: windowTotalSchema,
   last7d: windowTotalSchema,
-  last30d: windowTotalSchema
+  last30d: windowTotalSchema,
+  last180d: z.optional(windowTotalSchema)
 });
 export type ByAgentEntry = z.output<typeof byAgentEntrySchema>;
 
@@ -43,20 +49,10 @@ export const byModelEntrySchema = z.object({
   model: z.string(),
   today: windowTotalSchema,
   last7d: windowTotalSchema,
-  last30d: windowTotalSchema
+  last30d: windowTotalSchema,
+  last180d: z.optional(windowTotalSchema)
 });
 export type ByModelEntry = z.output<typeof byModelEntrySchema>;
-
-export const byDeviceEntrySchema = z.object({
-  deviceId: deviceIdSchema,
-  name: z.nullable(z.string()),
-  isThisDevice: z.boolean(),
-  lastPushAt: z.nullable(utcTimestampSchema),
-  today: windowTotalSchema,
-  last7d: windowTotalSchema,
-  last30d: windowTotalSchema
-});
-export type ByDeviceEntry = z.output<typeof byDeviceEntrySchema>;
 
 /** One local day of the daily series; covers the last 180 local days including today. */
 export const dailyEntrySchema = z.object({
@@ -72,9 +68,47 @@ export type DailyEntry = z.output<typeof dailyEntrySchema>;
 /** One local hour of today. */
 export const hourlyEntrySchema = z.object({
   hour: localHourTimestampSchema,
-  tokens: nonNegativeIntSchema
+  tokens: nonNegativeIntSchema,
+  costUsd: z.optional(nonNegativeNumberSchema),
+  requests: z.optional(nonNegativeIntSchema)
 });
 export type HourlyEntry = z.output<typeof hourlyEntrySchema>;
+
+/** One local hour-of-day bucket aggregated over the last 30 local days. */
+export const hourlyProfileEntrySchema = z.object({
+  hourOfDay: nonNegativeIntSchema.check(z.maximum(23)),
+  tokens: nonNegativeIntSchema,
+  costUsd: nonNegativeNumberSchema,
+  requests: nonNegativeIntSchema
+});
+export type HourlyProfileEntry = z.output<typeof hourlyProfileEntrySchema>;
+
+export const byDeviceEntrySchema = z.object({
+  deviceId: deviceIdSchema,
+  name: z.nullable(z.string()),
+  isThisDevice: z.boolean(),
+  lastPushAt: z.nullable(utcTimestampSchema),
+  today: windowTotalSchema,
+  last7d: windowTotalSchema,
+  last30d: windowTotalSchema,
+  last180d: z.optional(windowTotalSchema),
+  daily: z.optional(z.array(dailyEntrySchema)),
+  hourlyToday: z.optional(z.array(hourlyEntrySchema)),
+  hourlyProfile30d: z.optional(z.array(hourlyProfileEntrySchema))
+});
+export type ByDeviceEntry = z.output<typeof byDeviceEntrySchema>;
+
+/** Cross-section of usage for one `(deviceId, agent, model)` tuple. */
+export const breakdownEntrySchema = z.object({
+  deviceId: deviceIdSchema,
+  agent: agentIdSchema,
+  model: z.string(),
+  today: windowTotalSchema,
+  last7d: windowTotalSchema,
+  last30d: windowTotalSchema,
+  last180d: z.optional(windowTotalSchema)
+});
+export type BreakdownEntry = z.output<typeof breakdownEntrySchema>;
 
 export const snapshotStatusSchema = z.object({
   lastScanAt: z.nullable(utcTimestampSchema),
@@ -91,13 +125,16 @@ export const snapshotSchema = z.object({
   totals: z.object({
     today: windowTotalSchema,
     last7d: windowTotalSchema,
-    last30d: windowTotalSchema
+    last30d: windowTotalSchema,
+    last180d: z.optional(windowTotalSchema)
   }),
   byAgent: z.array(byAgentEntrySchema),
   byModel: z.array(byModelEntrySchema),
   byDevice: z.array(byDeviceEntrySchema),
   daily: z.array(dailyEntrySchema),
   hourlyToday: z.array(hourlyEntrySchema),
+  hourlyProfile30d: z.optional(z.array(hourlyProfileEntrySchema)),
+  breakdown: z.optional(z.array(breakdownEntrySchema)),
   status: snapshotStatusSchema
 });
 export type Snapshot = z.output<typeof snapshotSchema>;

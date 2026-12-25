@@ -15,6 +15,9 @@ export interface BucketRow {
   readonly sessionsStarted: number;
   readonly costUsd: number;
   readonly unpricedRequests: number;
+  readonly timedOutputTokens: number;
+  readonly durationMs: number;
+  readonly timedRequests: number;
   readonly dirty: boolean;
 }
 
@@ -110,6 +113,33 @@ export function partRequestCounts(record: UsageRecord, parts: readonly PricedPar
 
 const hourOf = (timestampMs: number): number => Math.floor(timestampMs / 3_600_000) * 3600;
 
+// Why: mirrors @rivus/agent-kit/cost pairOf — multi-part or turn/session records do not carry per-call output latency.
+const recordTiming = (
+  record: UsageRecord,
+  parts: readonly PricedPart[],
+  bucketOf: (model: string) => MutableBucket,
+  canonicalModel: (model: string | undefined) => string
+): void => {
+  const singlePart = parts.length === 1 ? parts[0] : undefined;
+  const singleOutput = singlePart?.usage.outputTokens;
+  if (
+    record.granularity !== "request" ||
+    singlePart === undefined ||
+    singleOutput === undefined ||
+    !Number.isFinite(singleOutput) ||
+    singleOutput < 0 ||
+    record.durationMs === undefined ||
+    !Number.isFinite(record.durationMs) ||
+    record.durationMs <= 0
+  ) {
+    return;
+  }
+  const timedBucket = bucketOf(canonicalModel(singlePart.model));
+  timedBucket.timedOutputTokens += singleOutput;
+  timedBucket.durationMs += record.durationMs;
+  timedBucket.timedRequests += 1;
+};
+
 /**
  * Adds one record's usage into the accumulator. The kit's `priceRecord` decides the parts
  * and their costs — the agent's own amount, else the table's prices times the record's multiplier — so snorlax
@@ -147,7 +177,10 @@ export function accumulateRecord(
       requests: 0,
       sessionsStarted: 0,
       costUsd: 0,
-      unpricedRequests: 0
+      unpricedRequests: 0,
+      timedOutputTokens: 0,
+      durationMs: 0,
+      timedRequests: 0
     };
     into.buckets.set(key, bucket);
     return bucket;
@@ -179,6 +212,8 @@ export function accumulateRecord(
       bucket.unpricedRequests += counted;
     }
   }
+
+  recordTiming(record, parts, bucketOf, canonicalModel);
 }
 
 /** Distinct `(agent, hour)` pairs present in `buckets` at or after `startHour`. */

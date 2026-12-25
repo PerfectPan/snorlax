@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { chmod, readdir, readFile, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { join, relative, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { doctorSchema, httpDeviceRegisterResponseSchema } from "@rivus/snorlax-protocol";
 import { createApp } from "@rivus/snorlax-worker";
@@ -19,6 +18,7 @@ import { runCli } from "../src/cli/run.ts";
 import { NodeFiles, SnorlaxPlatform } from "../src/modules/platform/platform.ts";
 import { createRefreshSetup, type RefreshSetup, type TestPlatform } from "./fixtures/platform.ts";
 import { fakeScheduler } from "./fixtures/scheduler.ts";
+import { applyWorkerMigrations } from "./fixtures/worker-migrations.ts";
 
 /**
  * `doctor`'s backend checks. The flow only observes: a missing ledger is not created, and a directory
@@ -28,10 +28,6 @@ import { fakeScheduler } from "./fixtures/scheduler.ts";
 const ADMIN = "doctor-admin-token";
 const BASE = "https://snorlax.test";
 const NOW = Date.UTC(2026, 9, 22, 12, 0, 0);
-const MIGRATION = readFileSync(
-  fileURLToPath(new URL("../../worker/migrations/0001_init.sql", import.meta.url)),
-  "utf8"
-);
 
 const deviceSchema = z.object({ device_id: z.string() });
 
@@ -86,7 +82,7 @@ interface Lab {
 
 const createLab = (): Lab => {
   const database = new DatabaseSync(":memory:");
-  database.exec(MIGRATION);
+  applyWorkerMigrations(database);
   const app = createApp({ db: createSqliteD1(database), adminToken: ADMIN, now: () => NOW });
   const requests: string[] = [];
   const fetchImpl: BackendFetch = async (request) => {

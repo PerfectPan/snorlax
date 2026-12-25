@@ -24,11 +24,12 @@ import {
 import type { PlatformSqlite, SqliteDatabase } from "./sqlite.ts";
 
 const BUCKET_COLUMNS =
-  "hour, agent, model, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, reasoning_tokens, requests, sessions_started, cost_usd, unpriced_requests";
+  "hour, agent, model, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, reasoning_tokens, requests, sessions_started, cost_usd, unpriced_requests, timed_output_tokens, duration_ms, timed_requests";
 
 const ZERO_BUCKET_SET =
   "input_tokens = 0, cache_read_tokens = 0, cache_write_tokens = 0, output_tokens = 0, " +
-  "reasoning_tokens = 0, requests = 0, sessions_started = 0, cost_usd = 0, unpriced_requests = 0, dirty = 1";
+  "reasoning_tokens = 0, requests = 0, sessions_started = 0, cost_usd = 0, unpriced_requests = 0, " +
+  "timed_output_tokens = 0, duration_ms = 0, timed_requests = 0, dirty = 1";
 
 /**
  * How long a ledger connection waits for another connection's lock before failing with SQLITE_BUSY. `status` reads
@@ -131,7 +132,7 @@ const localBucketOps = (path: string, db: SqliteDatabase) => ({
   addBuckets: (buckets: readonly BucketDelta[]): Effect.Effect<void> =>
     Effect.sync(() => {
       const statement = db.prepare(
-        `INSERT INTO buckets (${BUCKET_COLUMNS}, dirty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+        `INSERT INTO buckets (${BUCKET_COLUMNS}, dirty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
          ON CONFLICT (hour, agent, model) DO UPDATE SET
            input_tokens = input_tokens + excluded.input_tokens,
            cache_read_tokens = cache_read_tokens + excluded.cache_read_tokens,
@@ -142,6 +143,9 @@ const localBucketOps = (path: string, db: SqliteDatabase) => ({
            sessions_started = sessions_started + excluded.sessions_started,
            cost_usd = cost_usd + excluded.cost_usd,
            unpriced_requests = unpriced_requests + excluded.unpriced_requests,
+           timed_output_tokens = timed_output_tokens + excluded.timed_output_tokens,
+           duration_ms = duration_ms + excluded.duration_ms,
+           timed_requests = timed_requests + excluded.timed_requests,
            dirty = 1`
       );
       for (const bucket of buckets) {
@@ -304,7 +308,7 @@ const remoteSyncOps = (
     }
     return writeTransaction(() => {
       const statement = db.prepare(
-        `INSERT INTO remote_buckets (device_id, ${BUCKET_COLUMNS}, seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO remote_buckets (device_id, ${BUCKET_COLUMNS}, seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (device_id, hour, agent, model) DO UPDATE SET
            input_tokens = excluded.input_tokens,
            cache_read_tokens = excluded.cache_read_tokens,
@@ -315,25 +319,13 @@ const remoteSyncOps = (
            sessions_started = excluded.sessions_started,
            cost_usd = excluded.cost_usd,
            unpriced_requests = excluded.unpriced_requests,
+           timed_output_tokens = excluded.timed_output_tokens,
+           duration_ms = excluded.duration_ms,
+           timed_requests = excluded.timed_requests,
            seq = excluded.seq`
       );
       for (const row of rows) {
-        statement.run(
-          row.deviceId,
-          row.hour,
-          row.agent,
-          row.model,
-          row.inputTokens,
-          row.cacheReadTokens,
-          row.cacheWriteTokens,
-          row.outputTokens,
-          row.reasoningTokens,
-          row.requests,
-          row.sessionsStarted,
-          row.costUsd,
-          row.unpricedRequests,
-          row.seq
-        );
+        statement.run(row.deviceId, ...bucketParams(row), row.seq);
       }
     });
   },

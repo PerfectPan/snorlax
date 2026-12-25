@@ -99,7 +99,10 @@ describe("a database on an older schema version", () => {
               requests: 1,
               sessionsStarted: 1,
               costUsd: 0,
-              unpricedRequests: 1
+              unpricedRequests: 1,
+              timedOutputTokens: 0,
+              durationMs: 0,
+              timedRequests: 0
             }
           ])
         ),
@@ -117,6 +120,191 @@ describe("a database on an older schema version", () => {
     expect(migrated.meta.deviceId).toBe(deviceId);
     expect(migrated.buckets).toHaveLength(1);
     expect((await listBackups(platform.fs, dataDir)).map((backup) => backup.version)).toEqual([0]);
+  });
+
+  it("migrates a v1 database to v2 with bak-v1, defaults timing columns to 0, accumulates, zeroes, and syncs remote rows", async () => {
+    const v1Dir = await mkdtemp(join(tmpdir(), "snorlax-migrate-v1-"));
+    try {
+      const hour1 = Date.UTC(2026, 9, 22, 9) / 1000;
+      const hour2 = Date.UTC(2026, 9, 22, 10) / 1000;
+      const db = new DatabaseSync(ledgerPath(v1Dir));
+      try {
+        db.exec(`
+          CREATE TABLE meta (
+            id INTEGER PRIMARY KEY CHECK (id = 0),
+            device_id TEXT NOT NULL,
+            device_name TEXT,
+            last_scan_completed_at INTEGER,
+            pull_cursor INTEGER NOT NULL DEFAULT 0,
+            pricing_version TEXT
+          );
+          CREATE TABLE scan_state (id INTEGER PRIMARY KEY CHECK (id = 0), state TEXT NOT NULL);
+          CREATE TABLE buckets (
+            hour INTEGER NOT NULL,
+            agent TEXT NOT NULL,
+            model TEXT NOT NULL,
+            input_tokens INTEGER NOT NULL,
+            cache_read_tokens INTEGER NOT NULL,
+            cache_write_tokens INTEGER NOT NULL,
+            output_tokens INTEGER NOT NULL,
+            reasoning_tokens INTEGER NOT NULL,
+            requests INTEGER NOT NULL,
+            sessions_started INTEGER NOT NULL,
+            cost_usd REAL NOT NULL,
+            unpriced_requests INTEGER NOT NULL,
+            dirty INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (hour, agent, model)
+          );
+          CREATE TABLE remote_buckets (
+            device_id TEXT NOT NULL,
+            hour INTEGER NOT NULL,
+            agent TEXT NOT NULL,
+            model TEXT NOT NULL,
+            input_tokens INTEGER NOT NULL,
+            cache_read_tokens INTEGER NOT NULL,
+            cache_write_tokens INTEGER NOT NULL,
+            output_tokens INTEGER NOT NULL,
+            reasoning_tokens INTEGER NOT NULL,
+            requests INTEGER NOT NULL,
+            sessions_started INTEGER NOT NULL,
+            cost_usd REAL NOT NULL,
+            unpriced_requests INTEGER NOT NULL,
+            seq INTEGER NOT NULL,
+            PRIMARY KEY (device_id, hour, agent, model)
+          );
+          CREATE TABLE remote_devices (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            last_push_at INTEGER,
+            revoked INTEGER NOT NULL DEFAULT 0
+          );
+          CREATE TABLE sessions_seen (
+            agent TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            first_hour INTEGER NOT NULL,
+            PRIMARY KEY (agent, session_id)
+          );
+          INSERT INTO meta (id, device_id, device_name, last_scan_completed_at, pull_cursor, pricing_version)
+            VALUES (0, '11111111-2222-4333-8444-555555555555', 'Mac', NULL, 0, NULL);
+          INSERT INTO buckets VALUES (${hour1}, 'claude-code', 'claude-opus-5-5', 100, 10, 5, 20, 2, 1, 1, 0.5, 0, 0);
+          INSERT INTO remote_buckets VALUES ('22222222-2222-4333-8444-555555555555', ${hour1}, 'codex', 'gpt-6.2', 50, 0, 0, 10, 0, 1, 0, 0.1, 0, 1);
+          PRAGMA user_version = 1;
+        `);
+      } finally {
+        db.close();
+      }
+
+      const migrated = await readLedger(platform, v1Dir, (opened) =>
+        Effect.gen(function* () {
+          const initialLocal = yield* opened.readBuckets();
+          const initialRemote = yield* opened.readRemoteBuckets();
+
+          yield* opened.addBuckets([
+            {
+              hour: hour1,
+              agent: "claude-code",
+              model: "claude-opus-5-5",
+              inputTokens: 10,
+              cacheReadTokens: 0,
+              cacheWriteTokens: 0,
+              outputTokens: 5,
+              reasoningTokens: 0,
+              requests: 1,
+              sessionsStarted: 0,
+              costUsd: 0.1,
+              unpricedRequests: 0,
+              timedOutputTokens: 5,
+              durationMs: 250.5,
+              timedRequests: 1
+            },
+            {
+              hour: hour2,
+              agent: "codex",
+              model: "gpt-6.2",
+              inputTokens: 20,
+              cacheReadTokens: 0,
+              cacheWriteTokens: 0,
+              outputTokens: 10,
+              reasoningTokens: 0,
+              requests: 1,
+              sessionsStarted: 0,
+              costUsd: 0.2,
+              unpricedRequests: 0,
+              timedOutputTokens: 10,
+              durationMs: 400.25,
+              timedRequests: 1
+            }
+          ]);
+          const accumulated = yield* opened.readBuckets();
+
+          yield* opened.zeroBucketsForAgentHours([{ agent: "claude-code", hour: hour1 }]);
+          const afterAgentHourZero = yield* opened.readBuckets();
+
+          yield* opened.zeroBucketsFrom(hour2);
+          const afterFromZero = yield* opened.readBuckets();
+
+          yield* opened.upsertRemoteBuckets([
+            {
+              deviceId: "22222222-2222-4333-8444-555555555555",
+              hour: hour1,
+              agent: "codex",
+              model: "gpt-6.2",
+              inputTokens: 50,
+              cacheReadTokens: 0,
+              cacheWriteTokens: 0,
+              outputTokens: 10,
+              reasoningTokens: 0,
+              requests: 1,
+              sessionsStarted: 0,
+              costUsd: 0.1,
+              unpricedRequests: 0,
+              timedOutputTokens: 10,
+              durationMs: 333.75,
+              timedRequests: 1,
+              seq: 2
+            }
+          ]);
+          const updatedRemote = yield* opened.readRemoteBuckets();
+
+          return { initialLocal, initialRemote, accumulated, afterAgentHourZero, afterFromZero, updatedRemote };
+        })
+      );
+
+      expect((await listBackups(platform.fs, v1Dir)).map((backup) => backup.version)).toEqual([1]);
+      const checkDb = new DatabaseSync(join(v1Dir, "ledger.db"));
+      try {
+        expect(checkDb.prepare("PRAGMA user_version").get()).toEqual({ user_version: 2 });
+      } finally {
+        checkDb.close();
+      }
+      expect(migrated.initialLocal[0]).toMatchObject({ timedOutputTokens: 0, durationMs: 0, timedRequests: 0 });
+      expect(migrated.initialRemote[0]).toMatchObject({ timedOutputTokens: 0, durationMs: 0, timedRequests: 0 });
+      expect(migrated.accumulated[0]).toMatchObject({
+        timedOutputTokens: 5,
+        durationMs: 250.5,
+        timedRequests: 1
+      });
+      expect(migrated.afterAgentHourZero[0]).toMatchObject({
+        timedOutputTokens: 0,
+        durationMs: 0,
+        timedRequests: 0,
+        dirty: true
+      });
+      expect(migrated.afterFromZero[1]).toMatchObject({
+        timedOutputTokens: 0,
+        durationMs: 0,
+        timedRequests: 0,
+        dirty: true
+      });
+      expect(migrated.updatedRemote[0]).toMatchObject({
+        timedOutputTokens: 10,
+        durationMs: 333.75,
+        timedRequests: 1,
+        seq: 2
+      });
+    } finally {
+      await rm(v1Dir, { recursive: true, force: true });
+    }
   });
 
   it("keeps only the two newest backups by version", async () => {

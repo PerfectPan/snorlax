@@ -10,6 +10,7 @@ public struct Bucket: Codable, Equatable, Sendable {
     public let cacheWriteTokens: Int
     public let costUsd: Double
     public let deviceId: String
+    public let durationMs: Double
     public let hour: Int
     public let inputTokens: Int
     public let model: String
@@ -17,6 +18,8 @@ public struct Bucket: Codable, Equatable, Sendable {
     public let reasoningTokens: Int
     public let requests: Int
     public let sessionsStarted: Int
+    public let timedOutputTokens: Int
+    public let timedRequests: Int
     public let unpricedRequests: Int
 
     public enum CodingKeys: String, CodingKey {
@@ -25,6 +28,7 @@ public struct Bucket: Codable, Equatable, Sendable {
         case cacheWriteTokens = "cacheWriteTokens"
         case costUsd = "costUsd"
         case deviceId = "deviceId"
+        case durationMs = "durationMs"
         case hour = "hour"
         case inputTokens = "inputTokens"
         case model = "model"
@@ -32,15 +36,18 @@ public struct Bucket: Codable, Equatable, Sendable {
         case reasoningTokens = "reasoningTokens"
         case requests = "requests"
         case sessionsStarted = "sessionsStarted"
+        case timedOutputTokens = "timedOutputTokens"
+        case timedRequests = "timedRequests"
         case unpricedRequests = "unpricedRequests"
     }
 
-    public init(agent: String, cacheReadTokens: Int, cacheWriteTokens: Int, costUsd: Double, deviceId: String, hour: Int, inputTokens: Int, model: String, outputTokens: Int, reasoningTokens: Int, requests: Int, sessionsStarted: Int, unpricedRequests: Int) {
+    public init(agent: String, cacheReadTokens: Int, cacheWriteTokens: Int, costUsd: Double, deviceId: String, durationMs: Double, hour: Int, inputTokens: Int, model: String, outputTokens: Int, reasoningTokens: Int, requests: Int, sessionsStarted: Int, timedOutputTokens: Int, timedRequests: Int, unpricedRequests: Int) {
         self.agent = agent
         self.cacheReadTokens = cacheReadTokens
         self.cacheWriteTokens = cacheWriteTokens
         self.costUsd = costUsd
         self.deviceId = deviceId
+        self.durationMs = durationMs
         self.hour = hour
         self.inputTokens = inputTokens
         self.model = model
@@ -48,6 +55,8 @@ public struct Bucket: Codable, Equatable, Sendable {
         self.reasoningTokens = reasoningTokens
         self.requests = requests
         self.sessionsStarted = sessionsStarted
+        self.timedOutputTokens = timedOutputTokens
+        self.timedRequests = timedRequests
         self.unpricedRequests = unpricedRequests
     }
 }
@@ -253,11 +262,13 @@ public struct SnapshotOutput: Codable, Equatable, Sendable {
 
 // MARK: - Snapshot
 public struct Snapshot: Codable, Equatable, Sendable {
+    public let breakdown: [BreakdownEntry]?
     public let byAgent: [ByAgent]
     public let byDevice: [ByDevice]
     public let byModel: [ByModel]
     public let daily: [Daily]
     public let generatedAt: String
+    public let hourlyProfile30D: [HourlyProfileEntry]?
     public let hourlyToday: [HourlyToday]
     public let schemaVersion: Double
     public let status: SnapshotStatus
@@ -265,11 +276,13 @@ public struct Snapshot: Codable, Equatable, Sendable {
     public let totals: Totals
 
     public enum CodingKeys: String, CodingKey {
+        case breakdown = "breakdown"
         case byAgent = "byAgent"
         case byDevice = "byDevice"
         case byModel = "byModel"
         case daily = "daily"
         case generatedAt = "generatedAt"
+        case hourlyProfile30D = "hourlyProfile30d"
         case hourlyToday = "hourlyToday"
         case schemaVersion = "schemaVersion"
         case status = "status"
@@ -277,12 +290,14 @@ public struct Snapshot: Codable, Equatable, Sendable {
         case totals = "totals"
     }
 
-    public init(byAgent: [ByAgent], byDevice: [ByDevice], byModel: [ByModel], daily: [Daily], generatedAt: String, hourlyToday: [HourlyToday], schemaVersion: Double, status: SnapshotStatus, timeZone: String, totals: Totals) {
+    public init(breakdown: [BreakdownEntry]?, byAgent: [ByAgent], byDevice: [ByDevice], byModel: [ByModel], daily: [Daily], generatedAt: String, hourlyProfile30D: [HourlyProfileEntry]?, hourlyToday: [HourlyToday], schemaVersion: Double, status: SnapshotStatus, timeZone: String, totals: Totals) {
+        self.breakdown = breakdown
         self.byAgent = byAgent
         self.byDevice = byDevice
         self.byModel = byModel
         self.daily = daily
         self.generatedAt = generatedAt
+        self.hourlyProfile30D = hourlyProfile30D
         self.hourlyToday = hourlyToday
         self.schemaVersion = schemaVersion
         self.status = status
@@ -291,24 +306,33 @@ public struct Snapshot: Codable, Equatable, Sendable {
     }
 }
 
-// MARK: - ByAgent
-public struct ByAgent: Codable, Equatable, Sendable {
+// MARK: - BreakdownEntry
+public struct BreakdownEntry: Codable, Equatable, Sendable {
     public let agent: String
+    public let deviceId: String
+    public let last180D: WindowTotal?
     public let last30D: WindowTotal
     public let last7D: WindowTotal
+    public let model: String
     public let today: WindowTotal
 
     public enum CodingKeys: String, CodingKey {
         case agent = "agent"
+        case deviceId = "deviceId"
+        case last180D = "last180d"
         case last30D = "last30d"
         case last7D = "last7d"
+        case model = "model"
         case today = "today"
     }
 
-    public init(agent: String, last30D: WindowTotal, last7D: WindowTotal, today: WindowTotal) {
+    public init(agent: String, deviceId: String, last180D: WindowTotal?, last30D: WindowTotal, last7D: WindowTotal, model: String, today: WindowTotal) {
         self.agent = agent
+        self.deviceId = deviceId
+        self.last180D = last180D
         self.last30D = last30D
         self.last7D = last7D
+        self.model = model
         self.today = today
     }
 }
@@ -316,41 +340,85 @@ public struct ByAgent: Codable, Equatable, Sendable {
 // MARK: - WindowTotal
 public struct WindowTotal: Codable, Equatable, Sendable {
     public let cacheReadTokens: Int
+    public let cacheWriteTokens: Int?
     public let costUsd: Double
+    public let durationMs: Double?
     public let inputTokens: Int
     public let outputTokens: Int
+    public let reasoningTokens: Int?
     public let requests: Int
     public let sessions: Int
+    public let timedOutputTokens: Int?
+    public let timedRequests: Int?
     public let tokens: Int
     public let unpricedRequests: Int
 
     public enum CodingKeys: String, CodingKey {
         case cacheReadTokens = "cacheReadTokens"
+        case cacheWriteTokens = "cacheWriteTokens"
         case costUsd = "costUsd"
+        case durationMs = "durationMs"
         case inputTokens = "inputTokens"
         case outputTokens = "outputTokens"
+        case reasoningTokens = "reasoningTokens"
         case requests = "requests"
         case sessions = "sessions"
+        case timedOutputTokens = "timedOutputTokens"
+        case timedRequests = "timedRequests"
         case tokens = "tokens"
         case unpricedRequests = "unpricedRequests"
     }
 
-    public init(cacheReadTokens: Int, costUsd: Double, inputTokens: Int, outputTokens: Int, requests: Int, sessions: Int, tokens: Int, unpricedRequests: Int) {
+    public init(cacheReadTokens: Int, cacheWriteTokens: Int?, costUsd: Double, durationMs: Double?, inputTokens: Int, outputTokens: Int, reasoningTokens: Int?, requests: Int, sessions: Int, timedOutputTokens: Int?, timedRequests: Int?, tokens: Int, unpricedRequests: Int) {
         self.cacheReadTokens = cacheReadTokens
+        self.cacheWriteTokens = cacheWriteTokens
         self.costUsd = costUsd
+        self.durationMs = durationMs
         self.inputTokens = inputTokens
         self.outputTokens = outputTokens
+        self.reasoningTokens = reasoningTokens
         self.requests = requests
         self.sessions = sessions
+        self.timedOutputTokens = timedOutputTokens
+        self.timedRequests = timedRequests
         self.tokens = tokens
         self.unpricedRequests = unpricedRequests
     }
 }
 
+// MARK: - ByAgent
+public struct ByAgent: Codable, Equatable, Sendable {
+    public let agent: String
+    public let last180D: WindowTotal?
+    public let last30D: WindowTotal
+    public let last7D: WindowTotal
+    public let today: WindowTotal
+
+    public enum CodingKeys: String, CodingKey {
+        case agent = "agent"
+        case last180D = "last180d"
+        case last30D = "last30d"
+        case last7D = "last7d"
+        case today = "today"
+    }
+
+    public init(agent: String, last180D: WindowTotal?, last30D: WindowTotal, last7D: WindowTotal, today: WindowTotal) {
+        self.agent = agent
+        self.last180D = last180D
+        self.last30D = last30D
+        self.last7D = last7D
+        self.today = today
+    }
+}
+
 // MARK: - ByDevice
 public struct ByDevice: Codable, Equatable, Sendable {
+    public let daily: [Daily]?
     public let deviceId: String
+    public let hourlyProfile30D: [HourlyProfileEntry]?
+    public let hourlyToday: [HourlyToday]?
     public let isThisDevice: Bool
+    public let last180D: WindowTotal?
     public let last30D: WindowTotal
     public let last7D: WindowTotal
     public let lastPushAt: String?
@@ -358,8 +426,12 @@ public struct ByDevice: Codable, Equatable, Sendable {
     public let today: WindowTotal
 
     public enum CodingKeys: String, CodingKey {
+        case daily = "daily"
         case deviceId = "deviceId"
+        case hourlyProfile30D = "hourlyProfile30d"
+        case hourlyToday = "hourlyToday"
         case isThisDevice = "isThisDevice"
+        case last180D = "last180d"
         case last30D = "last30d"
         case last7D = "last7d"
         case lastPushAt = "lastPushAt"
@@ -367,35 +439,17 @@ public struct ByDevice: Codable, Equatable, Sendable {
         case today = "today"
     }
 
-    public init(deviceId: String, isThisDevice: Bool, last30D: WindowTotal, last7D: WindowTotal, lastPushAt: String?, name: String?, today: WindowTotal) {
+    public init(daily: [Daily]?, deviceId: String, hourlyProfile30D: [HourlyProfileEntry]?, hourlyToday: [HourlyToday]?, isThisDevice: Bool, last180D: WindowTotal?, last30D: WindowTotal, last7D: WindowTotal, lastPushAt: String?, name: String?, today: WindowTotal) {
+        self.daily = daily
         self.deviceId = deviceId
+        self.hourlyProfile30D = hourlyProfile30D
+        self.hourlyToday = hourlyToday
         self.isThisDevice = isThisDevice
+        self.last180D = last180D
         self.last30D = last30D
         self.last7D = last7D
         self.lastPushAt = lastPushAt
         self.name = name
-        self.today = today
-    }
-}
-
-// MARK: - ByModel
-public struct ByModel: Codable, Equatable, Sendable {
-    public let last30D: WindowTotal
-    public let last7D: WindowTotal
-    public let model: String
-    public let today: WindowTotal
-
-    public enum CodingKeys: String, CodingKey {
-        case last30D = "last30d"
-        case last7D = "last7d"
-        case model = "model"
-        case today = "today"
-    }
-
-    public init(last30D: WindowTotal, last7D: WindowTotal, model: String, today: WindowTotal) {
-        self.last30D = last30D
-        self.last7D = last7D
-        self.model = model
         self.today = today
     }
 }
@@ -425,19 +479,72 @@ public struct Daily: Codable, Equatable, Sendable {
     }
 }
 
-// MARK: - HourlyToday
-public struct HourlyToday: Codable, Equatable, Sendable {
-    public let hour: String
+// MARK: - HourlyProfileEntry
+public struct HourlyProfileEntry: Codable, Equatable, Sendable {
+    public let costUsd: Double
+    public let hourOfDay: Int
+    public let requests: Int
     public let tokens: Int
 
     public enum CodingKeys: String, CodingKey {
-        case hour = "hour"
+        case costUsd = "costUsd"
+        case hourOfDay = "hourOfDay"
+        case requests = "requests"
         case tokens = "tokens"
     }
 
-    public init(hour: String, tokens: Int) {
-        self.hour = hour
+    public init(costUsd: Double, hourOfDay: Int, requests: Int, tokens: Int) {
+        self.costUsd = costUsd
+        self.hourOfDay = hourOfDay
+        self.requests = requests
         self.tokens = tokens
+    }
+}
+
+// MARK: - HourlyToday
+public struct HourlyToday: Codable, Equatable, Sendable {
+    public let costUsd: Double?
+    public let hour: String
+    public let requests: Int?
+    public let tokens: Int
+
+    public enum CodingKeys: String, CodingKey {
+        case costUsd = "costUsd"
+        case hour = "hour"
+        case requests = "requests"
+        case tokens = "tokens"
+    }
+
+    public init(costUsd: Double?, hour: String, requests: Int?, tokens: Int) {
+        self.costUsd = costUsd
+        self.hour = hour
+        self.requests = requests
+        self.tokens = tokens
+    }
+}
+
+// MARK: - ByModel
+public struct ByModel: Codable, Equatable, Sendable {
+    public let last180D: WindowTotal?
+    public let last30D: WindowTotal
+    public let last7D: WindowTotal
+    public let model: String
+    public let today: WindowTotal
+
+    public enum CodingKeys: String, CodingKey {
+        case last180D = "last180d"
+        case last30D = "last30d"
+        case last7D = "last7d"
+        case model = "model"
+        case today = "today"
+    }
+
+    public init(last180D: WindowTotal?, last30D: WindowTotal, last7D: WindowTotal, model: String, today: WindowTotal) {
+        self.last180D = last180D
+        self.last30D = last30D
+        self.last7D = last7D
+        self.model = model
+        self.today = today
     }
 }
 
@@ -481,17 +588,20 @@ public struct SnapshotSync: Codable, Equatable, Sendable {
 
 // MARK: - Totals
 public struct Totals: Codable, Equatable, Sendable {
+    public let last180D: WindowTotal?
     public let last30D: WindowTotal
     public let last7D: WindowTotal
     public let today: WindowTotal
 
     public enum CodingKeys: String, CodingKey {
+        case last180D = "last180d"
         case last30D = "last30d"
         case last7D = "last7d"
         case today = "today"
     }
 
-    public init(last30D: WindowTotal, last7D: WindowTotal, today: WindowTotal) {
+    public init(last180D: WindowTotal?, last30D: WindowTotal, last7D: WindowTotal, today: WindowTotal) {
+        self.last180D = last180D
         self.last30D = last30D
         self.last7D = last7D
         self.today = today

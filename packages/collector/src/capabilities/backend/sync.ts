@@ -43,7 +43,10 @@ const toBucket = (deviceId: string, row: BucketRow): Bucket => ({
   requests: row.requests,
   sessionsStarted: row.sessionsStarted,
   costUsd: row.costUsd,
-  unpricedRequests: row.unpricedRequests
+  unpricedRequests: row.unpricedRequests,
+  timedOutputTokens: row.timedOutputTokens,
+  durationMs: row.durationMs,
+  timedRequests: row.timedRequests
 });
 
 /**

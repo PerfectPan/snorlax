@@ -11,5 +11,8 @@
   "requests": 2210,
   "sessionsStarted": 41,
   "costUsd": 312.4,
-  "unpricedRequests": 0
+  "unpricedRequests": 0,
+  "timedOutputTokens": 9800,
+  "durationMs": 18420.5,
+  "timedRequests": 180
 }

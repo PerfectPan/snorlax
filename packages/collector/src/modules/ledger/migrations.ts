@@ -1,7 +1,9 @@
 import { join } from "node:path";
 
 import type { Platform } from "@rivus/agent-kit/platform";
+import type { SqliteDatabase } from "./sqlite.ts";
 import { Data, Effect } from "effect";
+import * as z from "zod/mini";
 
 import { errorMessage } from "../../core/error-message/error-message.ts";
 import { concatChunks } from "../read-text-file/read-text-file.ts";
@@ -11,10 +13,19 @@ import { concatChunks } from "../read-text-file/read-text-file.ts";
  * entry older than the database's version has run already. Migrations are forward-only: a database on a newer
  * version than this build refuses to open instead of being downgraded.
  */
+interface AddColumn {
+  readonly table: string;
+  readonly column: string;
+  readonly definition: string;
+}
+
 interface Migration {
   readonly version: number;
   readonly sql: readonly string[];
+  readonly addColumns?: readonly AddColumn[];
 }
+
+const tableInfoRowSchema = z.object({ name: z.string() });
 
 /**
  * Version 1 is the whole initial schema. The `remote_*` tables stay empty until sync arrives but
@@ -83,6 +94,19 @@ const MIGRATIONS: readonly Migration[] = [
          PRIMARY KEY (agent, session_id)
        )`
     ]
+  },
+  {
+    version: 2,
+    sql: [],
+    // Why: SQLite has no ADD COLUMN IF NOT EXISTS; checking table_info keeps re-running from user_version 0 idempotent.
+    addColumns: [
+      { table: "buckets", column: "timed_output_tokens", definition: "INTEGER NOT NULL DEFAULT 0" },
+      { table: "buckets", column: "duration_ms", definition: "REAL NOT NULL DEFAULT 0" },
+      { table: "buckets", column: "timed_requests", definition: "INTEGER NOT NULL DEFAULT 0" },
+      { table: "remote_buckets", column: "timed_output_tokens", definition: "INTEGER NOT NULL DEFAULT 0" },
+      { table: "remote_buckets", column: "duration_ms", definition: "REAL NOT NULL DEFAULT 0" },
+      { table: "remote_buckets", column: "timed_requests", definition: "INTEGER NOT NULL DEFAULT 0" }
+    ]
   }
 ];
 
@@ -142,12 +166,24 @@ async function backupLedger(
   return backup;
 }
 
+const applyAddColumns = (db: SqliteDatabase, addColumns: readonly AddColumn[]): void => {
+  const cache = new Map<string, Set<string>>();
+  for (const add of addColumns) {
+    let existing = cache.get(add.table);
+    if (existing === undefined) {
+      const rows = db.prepare(`PRAGMA table_info(${add.table})`).all();
+      existing = new Set(rows.map((row) => z.parse(tableInfoRowSchema, row).name));
+      cache.set(add.table, existing);
+    }
+    if (!existing.has(add.column)) {
+      db.exec(`ALTER TABLE ${add.table} ADD COLUMN ${add.column} ${add.definition}`);
+      existing.add(add.column);
+    }
+  }
+};
+
 /** Runs every migration newer than `from` inside one transaction, ending at `SCHEMA_VERSION`. */
-function runMigrations(
-  db: { exec(sql: string): void; prepare(sql: string): { get(): Record<string, unknown> | undefined } },
-  from: number,
-  sqlByVersion = MIGRATIONS
-): void {
+function runMigrations(db: SqliteDatabase, from: number, sqlByVersion = MIGRATIONS): void {
   const pending = sqlByVersion.filter((migration) => migration.version > from);
   if (pending.length === 0) {
     return;
@@ -157,6 +193,9 @@ function runMigrations(
     for (const migration of pending) {
       for (const statement of migration.sql) {
         db.exec(statement);
+      }
+      if (migration.addColumns !== undefined) {
+        applyAddColumns(db, migration.addColumns);
       }
       db.exec(`PRAGMA user_version = ${migration.version}`);
     }
@@ -183,7 +222,7 @@ export const prepareMigrations = (
   fs: Platform["fs"],
   dataDir: string,
   ledgerPath: string,
-  db: { exec(sql: string): void; prepare(sql: string): { get(): Record<string, unknown> | undefined } },
+  db: SqliteDatabase,
   from: number,
   isExisting: boolean
 ): Effect.Effect<

@@ -101,7 +101,10 @@ describe("status mapping", () => {
     requests: 1,
     sessionsStarted: 0,
     costUsd: 0,
-    unpricedRequests: 0
+    unpricedRequests: 0,
+    timedOutputTokens: 0,
+    durationMs: 0,
+    timedRequests: 0
   };
 
   const fail = async (
