@@ -1,0 +1,495 @@
+import Foundation
+import XCTest
+import SnorlaxKit
+
+final class TelemetryDeckTests: XCTestCase {
+    private let utc = TimeZone(identifier: "UTC")!
+
+    private func makeWindowTotal(
+        tokens: Int = 0,
+        inputTokens: Int = 0,
+        outputTokens: Int = 0,
+        cacheReadTokens: Int = 0,
+        cacheWriteTokens: Int? = 0,
+        reasoningTokens: Int? = 0,
+        costUsd: Double = 0,
+        requests: Int = 0,
+        sessions: Int = 0,
+        unpricedRequests: Int = 0,
+        timedOutputTokens: Int? = nil,
+        durationMs: Double? = nil,
+        timedRequests: Int? = nil
+    ) -> WindowTotal {
+        WindowTotal(
+            cacheReadTokens: cacheReadTokens,
+            cacheWriteTokens: cacheWriteTokens,
+            costUsd: costUsd,
+            durationMs: durationMs,
+            inputTokens: inputTokens,
+            outputTokens: outputTokens,
+            reasoningTokens: reasoningTokens,
+            requests: requests,
+            sessions: sessions,
+            timedOutputTokens: timedOutputTokens,
+            timedRequests: timedRequests,
+            tokens: tokens,
+            unpricedRequests: unpricedRequests
+        )
+    }
+
+    private func makeSnapshot(
+        breakdown: [BreakdownEntry]? = nil,
+        daily: [Daily] = [],
+        hourlyToday: [HourlyToday] = [],
+        hourlyProfile30D: [HourlyProfileEntry]? = nil,
+        byDevice: [ByDevice] = [],
+        byAgent: [ByAgent] = [],
+        byModel: [ByModel] = [],
+        totals: Totals? = nil,
+        generatedAt: String = "2026-06-15T14:30:00Z",
+        timeZone: String = "UTC"
+    ) -> Snapshot {
+        let zero = makeWindowTotal()
+        return Snapshot(
+            breakdown: breakdown,
+            byAgent: byAgent,
+            byDevice: byDevice,
+            byModel: byModel,
+            daily: daily,
+            generatedAt: generatedAt,
+            hourlyProfile30D: hourlyProfile30D,
+            hourlyToday: hourlyToday,
+            schemaVersion: 1,
+            status: SnapshotStatus(
+                failuresByAgent: [:],
+                lastScanAt: generatedAt,
+                paired: byDevice.count > 1,
+                sync: SnapshotSync(at: generatedAt, state: byDevice.count > 1 ? .ok : .unpaired)
+            ),
+            timeZone: timeZone,
+            totals: totals ?? Totals(last180D: zero, last30D: zero, last7D: zero, today: zero)
+        )
+    }
+
+    func testWindowMetricsTPSAndCachePercentages() {
+        let rowA = makeWindowTotal(
+            tokens: 1_000_000,
+            inputTokens: 900_000,
+            outputTokens: 100_000,
+            cacheReadTokens: 720_000,
+            cacheWriteTokens: 90_000,
+            reasoningTokens: 20_000,
+            costUsd: 2.50,
+            requests: 50,
+            sessions: 5,
+            unpricedRequests: 0,
+            timedOutputTokens: 400,
+            durationMs: 2_500.5,
+            timedRequests: 10
+        )
+        let rowB = makeWindowTotal(
+            tokens: 500_000,
+            inputTokens: 400_000,
+            outputTokens: 100_000,
+            cacheReadTokens: 320_000,
+            cacheWriteTokens: 40_000,
+            costUsd: 1.50,
+            requests: 25,
+            sessions: 3,
+            timedOutputTokens: 600,
+            durationMs: 7_499.5,
+            timedRequests: 15
+        )
+        let combined = WindowMetrics.sum([rowA, rowB])
+
+        // Weighted TPS: (400 + 600) * 1000 / (2500.5 + 7499.5) = 100.0
+        XCTAssertEqual(combined.tokensPerSecond ?? -1, 100.0, accuracy: 0.0001)
+        XCTAssertEqual(combined.timedRequests, 25)
+        XCTAssertEqual(combined.uncachedInputTokens, 1_300_000 - 1_040_000 - 130_000)
+        XCTAssertEqual(combined.cacheHitPercent, 80.0, accuracy: 0.0001)
+        XCTAssertEqual(combined.cacheWritePercent, 10.0, accuracy: 0.0001)
+        XCTAssertEqual(combined.cacheMissPercent, 10.0, accuracy: 0.0001)
+
+        // Untimed or zero duration yields nil.
+        let untimed = WindowMetrics(makeWindowTotal(tokens: 100, timedOutputTokens: 100, durationMs: 0, timedRequests: 1))
+        XCTAssertNil(untimed.tokensPerSecond)
+        let noTimedReqs = WindowMetrics(makeWindowTotal(tokens: 100, timedOutputTokens: 100, durationMs: 500, timedRequests: 0))
+        XCTAssertNil(noTimedReqs.tokensPerSecond)
+
+        // Timed zero output returns 0.0 honestly instead of nil.
+        let zeroOut = WindowMetrics(makeWindowTotal(tokens: 100, timedOutputTokens: 0, durationMs: 500, timedRequests: 1))
+        XCTAssertEqual(zeroOut.tokensPerSecond ?? -1, 0.0, accuracy: 0.0001)
+    }
+
+    func testFormattingCostPerRequestAndCostPerMillion() {
+        XCTAssertEqual(UsageFormat.costPerRequest(0.54, requests: 10, unpricedRequests: 0), "$0.054")
+        XCTAssertEqual(UsageFormat.costPerRequest(15.0, requests: 10, unpricedRequests: 0), "$1.50")
+        XCTAssertEqual(UsageFormat.costPerRequest(0.54, requests: 10, unpricedRequests: 2), "≥ $0.054")
+        XCTAssertEqual(UsageFormat.costPerRequest(0.0, requests: 10, unpricedRequests: 10), "unpriced")
+        XCTAssertEqual(UsageFormat.costPerRequest(0.0, requests: 0, unpricedRequests: 0), "—")
+
+        XCTAssertEqual(UsageFormat.costPerMillion(3.84, tokens: 1_000_000, requests: 10, unpricedRequests: 0), "$3.84/M")
+        XCTAssertEqual(UsageFormat.costPerMillion(0.384, tokens: 1_000_000, requests: 10, unpricedRequests: 0), "$0.384/M")
+        XCTAssertEqual(UsageFormat.costPerMillion(3.84, tokens: 1_000_000, requests: 10, unpricedRequests: 1), "≥ $3.84/M")
+        XCTAssertEqual(UsageFormat.costPerMillion(0.0, tokens: 1_000_000, requests: 10, unpricedRequests: 10), "unpriced")
+        XCTAssertEqual(UsageFormat.costPerMillion(0.0, tokens: 0, requests: 0, unpricedRequests: 0), "—")
+
+        XCTAssertEqual(UsageFormat.tokensPerSecond(76.44), "76.4")
+        XCTAssertEqual(UsageFormat.tokensPerSecond(nil), "—")
+    }
+
+    func testCrossFilteringAndAllNineSortColumns() {
+        let zero = makeWindowTotal()
+        let entry1 = BreakdownEntry(
+            agent: "codex",
+            deviceId: "dev-a",
+            last180D: makeWindowTotal(tokens: 5_000, inputTokens: 4_000, outputTokens: 1_000, cacheReadTokens: 3_600, costUsd: 50, requests: 100),
+            last30D: makeWindowTotal(tokens: 1_000, inputTokens: 800, outputTokens: 200, cacheReadTokens: 720, costUsd: 10, requests: 20, unpricedRequests: 0, timedOutputTokens: 200, durationMs: 4_000, timedRequests: 10),
+            last7D: zero,
+            model: "model-alpha",
+            today: zero
+        )
+        let entry2 = BreakdownEntry(
+            agent: "claude-code",
+            deviceId: "dev-a",
+            last180D: makeWindowTotal(tokens: 4_000, inputTokens: 3_000, outputTokens: 1_000, cacheReadTokens: 1_500, costUsd: 80, requests: 40),
+            last30D: makeWindowTotal(tokens: 3_000, inputTokens: 2_500, outputTokens: 500, cacheReadTokens: 1_250, costUsd: 40, requests: 10, unpricedRequests: 4, timedOutputTokens: 500, durationMs: 5_000, timedRequests: 5),
+            last7D: zero,
+            model: "model-beta",
+            today: zero
+        )
+        let entry3 = BreakdownEntry(
+            agent: "opencode",
+            deviceId: "dev-b",
+            last180D: makeWindowTotal(tokens: 2_000, inputTokens: 1_900, outputTokens: 100, cacheReadTokens: 1_900, costUsd: 5, requests: 50),
+            last30D: makeWindowTotal(tokens: 2_000, inputTokens: 1_900, outputTokens: 100, cacheReadTokens: 1_900, costUsd: 5, requests: 50, unpricedRequests: 0, timedOutputTokens: nil, durationMs: nil, timedRequests: nil),
+            last7D: zero,
+            model: "model-gamma",
+            today: zero
+        )
+
+        let devA = ByDevice(daily: nil, deviceId: "dev-a", hourlyProfile30D: nil, hourlyToday: nil, isThisDevice: true, last180D: nil, last30D: makeWindowTotal(tokens: 4_000, costUsd: 50, requests: 30), last7D: zero, lastPushAt: nil, name: "work-mac", today: zero)
+        let devB = ByDevice(daily: nil, deviceId: "dev-b", hourlyProfile30D: nil, hourlyToday: nil, isThisDevice: false, last180D: nil, last30D: makeWindowTotal(tokens: 2_000, costUsd: 5, requests: 50), last7D: zero, lastPushAt: "2026-06-15T14:25:00Z", name: "desk-mac", today: zero)
+        let snapshot = makeSnapshot(breakdown: [entry1, entry2, entry3], byDevice: [devA, devB])
+
+        let now = UsageFormat.instant("2026-06-15T14:30:00Z")!
+
+        // Device scope filters metrics, channels, models, and device labels stay real.
+        let scoped = TelemetryDeckBuilder.build(snapshot: snapshot, window: .last30d, deviceScope: .device("dev-a"), now: now, timeZone: utc)
+        XCTAssertEqual(scoped.metrics.tokens, 4_000)
+        XCTAssertEqual(scoped.models.count, 2)
+        XCTAssertEqual(scoped.channels.count, 2)
+        XCTAssertEqual(scoped.devices.first?.statusLabel, "LOCAL")
+        XCTAssertEqual(scoped.devices.last?.statusLabel, "5m")
+        XCTAssertEqual(scoped.devices.first?.sharePercent ?? -1, 4_000.0 / 6_000.0 * 100.0, accuracy: 0.01)
+
+        // Solo agent filter.
+        let solo = TelemetryDeckBuilder.build(snapshot: snapshot, window: .last30d, deviceScope: .all, soloAgent: "codex", now: now, timeZone: utc)
+        XCTAssertEqual(solo.metrics.tokens, 1_000)
+        XCTAssertEqual(solo.models.map(\.model), ["model-alpha"])
+
+        // Unpriced only filter.
+        let unpriced = TelemetryDeckBuilder.build(snapshot: snapshot, window: .last30d, unpricedOnly: true, now: now, timeZone: utc)
+        XCTAssertEqual(unpriced.models.map(\.model), ["model-beta"])
+        XCTAssertEqual(unpriced.metrics.tokens, 3_000)
+
+        // All 9 sort columns asc/desc.
+        let expectedAscFirst: [(ModelSortColumn, String)] = [
+            (.model, "model-alpha"),
+            (.agent, "model-beta"),      // Claude Code < Codex < opencode
+            (.share, "model-alpha"),     // 1000 < 2000 < 3000
+            (.input, "model-alpha"),     // 800 < 1900 < 2500
+            (.cacheHit, "model-beta"),   // 50% < 90% < 100%
+            (.output, "model-gamma"),    // 100 < 200 < 500
+            (.tps, "model-alpha"),       // 50 < 100 < nil
+            (.requests, "model-beta"),   // 10 < 20 < 50
+            (.cost, "model-gamma")       // 5 < 10 < 40
+        ]
+        for (column, firstModel) in expectedAscFirst {
+            let asc = TelemetryDeckBuilder.build(snapshot: snapshot, window: .last30d, sortColumn: column, sortDirection: .ascending, now: now, timeZone: utc)
+            XCTAssertEqual(asc.models.first?.model, firstModel, "ascending \(column)")
+        }
+
+        let expectedDescFirst: [(ModelSortColumn, String)] = [
+            (.model, "model-gamma"),
+            (.agent, "model-gamma"),     // opencode > Codex > Claude Code
+            (.share, "model-beta"),
+            (.input, "model-beta"),
+            (.cacheHit, "model-gamma"),
+            (.output, "model-beta"),
+            (.tps, "model-beta"),        // 100 > 50 > nil
+            (.requests, "model-gamma"),
+            (.cost, "model-beta")
+        ]
+        for (column, firstModel) in expectedDescFirst {
+            let desc = TelemetryDeckBuilder.build(snapshot: snapshot, window: .last30d, sortColumn: column, sortDirection: .descending, now: now, timeZone: utc)
+            XCTAssertEqual(desc.models.first?.model, firstModel, "descending \(column)")
+        }
+    }
+
+    func testPeakOffPeakAndIntradayFutureSlots() {
+        let hourly = [
+            HourlyToday(costUsd: 1.0, hour: "2026-06-15T09:00:00Z", requests: 2, tokens: 100),
+            HourlyToday(costUsd: 5.0, hour: "2026-06-15T11:00:00Z", requests: 8, tokens: 500),
+            HourlyToday(costUsd: 2.0, hour: "2026-06-15T14:00:00Z", requests: 4, tokens: 200)
+        ]
+        let profile = [
+            HourlyProfileEntry(costUsd: 1.0, hourOfDay: 10, requests: 10, tokens: 300), // peak
+            HourlyProfileEntry(costUsd: 2.0, hourOfDay: 15, requests: 20, tokens: 300), // peak
+            HourlyProfileEntry(costUsd: 1.0, hourOfDay: 20, requests: 15, tokens: 400)  // off-peak
+        ]
+        let snapshot = makeSnapshot(hourlyToday: hourly, hourlyProfile30D: profile, generatedAt: "2026-06-15T14:30:00Z")
+        let now = UsageFormat.instant("2026-06-15T14:45:00Z")!
+        let deck = TelemetryDeckBuilder.build(snapshot: snapshot, now: now, timeZone: utc)
+
+        XCTAssertEqual(deck.nowHour, 14)
+        XCTAssertEqual(deck.intradaySlots.count, 24)
+        XCTAssertFalse(deck.intradaySlots[14].isFuture)
+        XCTAssertTrue(deck.intradaySlots[15].isFuture)
+        XCTAssertTrue(deck.intradaySlots[23].isFuture)
+        XCTAssertEqual(deck.intradayPeakSlot?.hour, 11)
+        XCTAssertTrue(deck.intradaySlots[11].isPeak)
+        XCTAssertEqual(deck.peakSharePercent, 60.0, accuracy: 0.01)
+        XCTAssertEqual(deck.offPeakSharePercent, 40.0, accuracy: 0.01)
+    }
+
+    func testPreUpgradeSnapshotFallbackWithoutBreakdown() {
+        let totals = Totals(
+            last180D: nil,
+            last30D: makeWindowTotal(tokens: 3_000, inputTokens: 2_500, outputTokens: 500, cacheReadTokens: 2_000, cacheWriteTokens: nil, reasoningTokens: nil, costUsd: 12.0, requests: 30, sessions: 4, unpricedRequests: 0, timedOutputTokens: nil, durationMs: nil, timedRequests: nil),
+            last7D: makeWindowTotal(tokens: 1_000, costUsd: 4.0, requests: 10),
+            today: makeWindowTotal(tokens: 200, costUsd: 0.8, requests: 2)
+        )
+        let agents = [
+            ByAgent(agent: "codex", last180D: nil, last30D: totals.last30D, last7D: totals.last7D, today: totals.today)
+        ]
+        let models = [
+            ByModel(last180D: nil, last30D: totals.last30D, last7D: totals.last7D, model: "model-alpha-high", today: totals.today)
+        ]
+        let devices = [
+            ByDevice(daily: nil, deviceId: "local-1", hourlyProfile30D: nil, hourlyToday: nil, isThisDevice: true, last180D: nil, last30D: totals.last30D, last7D: totals.last7D, lastPushAt: nil, name: nil, today: totals.today)
+        ]
+        let snapshot = makeSnapshot(breakdown: nil, byDevice: devices, byAgent: agents, byModel: models, totals: totals)
+        let deck = TelemetryDeckBuilder.build(snapshot: snapshot, window: .last30d, now: UsageFormat.instant("2026-06-15T14:30:00Z")!, timeZone: utc)
+
+        XCTAssertFalse(deck.hasBreakdown)
+        XCTAssertFalse(deck.hasLast180d)
+        XCTAssertEqual(deck.metrics.tokens, 3_000)
+        XCTAssertEqual(deck.metrics.cacheWriteTokens, 0)
+        XCTAssertNil(deck.metrics.tokensPerSecond)
+        XCTAssertEqual(deck.channels.first?.displayName, "Codex")
+        XCTAssertEqual(deck.models.first?.model, "model-alpha-high")
+        XCTAssertEqual(deck.models.first?.agentName, "—")
+        XCTAssertEqual(deck.popoverModels.first?.model, "model-alpha")
+        XCTAssertFalse(deck.hasProfile24h)
+    }
+
+    func testQuartileHeatmapLevelsAndSixMonthRollup() {
+        let calendar = UsageFormat.dayCalendar(utc)
+        let end = UsageFormat.dayDate("2026-06-15", timeZone: utc)!
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.calendar = calendar
+        fmt.timeZone = utc
+        fmt.dateFormat = "yyyy-MM-dd"
+
+        var daily: [Daily] = []
+        let values = [0, 10, 20, 30, 40, 50, 60, 70, 80]
+        for offset in 0..<values.count {
+            let day = calendar.date(byAdding: .day, value: -(values.count - 1 - offset), to: end)!
+            let dateStr = fmt.string(from: day)
+            daily.append(Daily(costUsd: Double(values[offset]) * 0.1, date: dateStr, requests: offset, tokens: values[offset], unpricedRequests: 0))
+        }
+
+        let snapshot = makeSnapshot(daily: daily, generatedAt: "2026-06-15T14:30:00Z")
+        let deck = TelemetryDeckBuilder.build(snapshot: snapshot, now: UsageFormat.instant("2026-06-15T14:30:00Z")!, timeZone: utc)
+
+        let hm = try! XCTUnwrap(deck.telemetryHeatmap)
+        XCTAssertEqual(hm.activeDays, 8)
+        XCTAssertEqual(hm.total180dTokens, 360)
+        XCTAssertEqual(hm.total180dCostUsd, 36.0, accuracy: 0.001)
+        XCTAssertTrue(hm.heatmap.hasMissingDays)
+
+        // Check quartile mapping on populated cells (sorted non-zero: 10..80, q1=20, q2=40, q3=60).
+        let levelByDate = Dictionary(uniqueKeysWithValues: hm.heatmap.weeks.flatMap(\.days).compactMap { day -> (String, Int)? in
+            guard let date = day.date, day.tokens != nil else { return nil }
+            return (date, day.level)
+        })
+        XCTAssertEqual(levelByDate["2026-06-07"], 0) // 0
+        XCTAssertEqual(levelByDate["2026-06-08"], 1) // 10 <= q1(20)
+        XCTAssertEqual(levelByDate["2026-06-09"], 1) // 20 <= q1(20)
+        XCTAssertEqual(levelByDate["2026-06-10"], 2) // 30 <= q2(40)
+        XCTAssertEqual(levelByDate["2026-06-11"], 2) // 40 <= q2(40)
+        XCTAssertEqual(levelByDate["2026-06-12"], 3) // 50 <= q3(60)
+        XCTAssertEqual(levelByDate["2026-06-13"], 3) // 60 <= q3(60)
+        XCTAssertEqual(levelByDate["2026-06-14"], 4) // 70 > q3(60)
+        XCTAssertEqual(levelByDate["2026-06-15"], 4) // 80 > q3(60)
+
+        XCTAssertEqual(hm.monthlyRollup.count, 6)
+        XCTAssertEqual(hm.monthlyRollup.last?.label, "JUN")
+        XCTAssertEqual(hm.monthlyRollup.last?.tokens, 360)
+        XCTAssertEqual(hm.monthlyRollup.last?.costLabel, "$36.00")
+        XCTAssertEqual(hm.total180dCostLabel, "$36.00")
+        XCTAssertEqual(hm.monthlyRollup.first?.label, "JAN")
+    }
+
+    func testSoloAgentRemainsActiveWhenSwitchingToEmptyWindow() {
+        let zero = makeWindowTotal()
+        let entry = BreakdownEntry(
+            agent: "codex",
+            deviceId: "dev-a",
+            last180D: makeWindowTotal(tokens: 5_000, costUsd: 10, requests: 5),
+            last30D: makeWindowTotal(tokens: 3_000, costUsd: 6, requests: 3),
+            last7D: makeWindowTotal(tokens: 1_000, costUsd: 2, requests: 1),
+            model: "model-alpha",
+            today: zero
+        )
+        let other = BreakdownEntry(
+            agent: "claude-code",
+            deviceId: "dev-a",
+            last180D: makeWindowTotal(tokens: 400, costUsd: 1, requests: 1),
+            last30D: makeWindowTotal(tokens: 400, costUsd: 1, requests: 1),
+            last7D: makeWindowTotal(tokens: 400, costUsd: 1, requests: 1),
+            model: "model-beta",
+            today: makeWindowTotal(tokens: 400, costUsd: 1, requests: 1)
+        )
+        let snapshot = makeSnapshot(breakdown: [entry, other])
+        let deck = TelemetryDeckBuilder.build(
+            snapshot: snapshot,
+            window: .today,
+            deviceScope: .all,
+            soloAgent: "codex",
+            now: UsageFormat.instant("2026-06-15T14:30:00Z")!,
+            timeZone: utc
+        )
+
+        XCTAssertEqual(deck.soloAgent, "codex")
+        XCTAssertEqual(deck.metrics.tokens, 0)
+        XCTAssertTrue(deck.models.isEmpty)
+        XCTAssertFalse(deck.channels.contains { $0.agentId == "codex" })
+    }
+
+    func testDailyPricingCompletenessPreservesUnknownAndUnpricedStates() {
+        let daily: [Daily] = [
+            // Out-of-range day (>180 days ago) must be excluded from 6-month rollup.
+            Daily(costUsd: 99.0, date: "2025-12-01", requests: 5, tokens: 999, unpricedRequests: 0),
+            // Legacy entry with unknown pricing completeness in May.
+            Daily(costUsd: 5.0, date: "2026-05-10", requests: nil, tokens: 500, unpricedRequests: nil),
+            // Fully unpriced day in April.
+            Daily(costUsd: 0.0, date: "2026-04-10", requests: 4, tokens: 400, unpricedRequests: 4),
+            // Partially unpriced day in June (also inside 7d/30d trend bars).
+            Daily(costUsd: 12.0, date: "2026-06-14", requests: 10, tokens: 1_000, unpricedRequests: 2),
+            // Duplicate date entry should be deduplicated by the map, not double-counted.
+            Daily(costUsd: 12.0, date: "2026-06-14", requests: 10, tokens: 1_000, unpricedRequests: 2),
+            // Fully priced day in June.
+            Daily(costUsd: 8.0, date: "2026-06-15", requests: 5, tokens: 800, unpricedRequests: 0)
+        ]
+
+        let snapshot = makeSnapshot(daily: daily, generatedAt: "2026-06-15T14:30:00Z")
+        let deck = TelemetryDeckBuilder.build(
+            snapshot: snapshot,
+            window: .last30d,
+            now: UsageFormat.instant("2026-06-15T14:30:00Z")!,
+            timeZone: utc
+        )
+
+        let hm = try! XCTUnwrap(deck.telemetryHeatmap)
+        XCTAssertTrue(hm.hasUnknownPricing)
+        XCTAssertEqual(hm.total180dCostLabel, "cost n/a")
+
+        let byMonth = Dictionary(uniqueKeysWithValues: hm.monthlyRollup.map { ($0.label, $0) })
+        XCTAssertEqual(byMonth["APR"]?.costLabel, "unpriced")
+        XCTAssertEqual(byMonth["MAY"]?.costLabel, "cost n/a")
+        XCTAssertTrue(byMonth["MAY"]?.hasUnknownPricing ?? false)
+        XCTAssertEqual(byMonth["JUN"]?.tokens, 1_800)
+        XCTAssertEqual(byMonth["JUN"]?.costLabel, "≥ $20.00")
+
+        // TrendBar preserves optional pricing completeness and partial/full unpriced labels.
+        let jun14 = deck.recent30dBars.first { $0.date == "2026-06-14" }
+        XCTAssertEqual(jun14?.costLabel, "≥ $12.00")
+        XCTAssertEqual(jun14?.avg7dCostText, "≥ $1.71")
+        XCTAssertEqual(jun14?.requests, 10)
+        XCTAssertEqual(jun14?.unpricedRequests, 2)
+
+        let jun15 = deck.recent30dBars.first { $0.date == "2026-06-15" }
+        XCTAssertEqual(jun15?.costLabel, "$8.00")
+        XCTAssertEqual(jun15?.avg7dCostText, "≥ $2.86")
+
+        let may10 = deck.recent30dBars.first { $0.date == "2026-05-10" }
+        XCTAssertNil(may10) // outside 30d window
+
+        // Fully unpriced 7d rolling window shows "unpriced" rather than "$0.00".
+        let unpricedRecent = [
+            Daily(costUsd: 0.0, date: "2026-06-15", requests: 4, tokens: 400, unpricedRequests: 4)
+        ]
+        let unpricedDeck = TelemetryDeckBuilder.build(
+            snapshot: makeSnapshot(daily: unpricedRecent, generatedAt: "2026-06-15T14:30:00Z"),
+            now: UsageFormat.instant("2026-06-15T14:30:00Z")!,
+            timeZone: utc
+        )
+        let unpricedJun15 = unpricedDeck.recent7dBars.first { $0.date == "2026-06-15" }
+        XCTAssertEqual(unpricedJun15?.costLabel, "unpriced")
+        XCTAssertEqual(unpricedJun15?.avg7dCostText, "unpriced")
+
+        // Check a legacy entry inside 30d trend bars propagates unknown flag to avg7dCostText.
+        let legacyRecent = [
+            Daily(costUsd: 4.0, date: "2026-06-13", requests: nil, tokens: 400, unpricedRequests: nil),
+            Daily(costUsd: 8.0, date: "2026-06-15", requests: 5, tokens: 800, unpricedRequests: 0)
+        ]
+        let legacyDeck = TelemetryDeckBuilder.build(
+            snapshot: makeSnapshot(daily: legacyRecent, generatedAt: "2026-06-15T14:30:00Z"),
+            now: UsageFormat.instant("2026-06-15T14:30:00Z")!,
+            timeZone: utc
+        )
+        let jun13 = legacyDeck.recent7dBars.first { $0.date == "2026-06-13" }
+        let legacyJun15 = legacyDeck.recent7dBars.first { $0.date == "2026-06-15" }
+        XCTAssertNil(jun13?.requests)
+        XCTAssertEqual(jun13?.costLabel, "cost n/a")
+        XCTAssertTrue(legacyJun15?.hasUnknownPricingInAvg ?? false)
+        XCTAssertEqual(legacyJun15?.avg7dCostText, "cost n/a")
+    }
+
+    func testDeviceRowActivityAndStableDeviceOptionsOrder() {
+        let zero = makeWindowTotal()
+        let devLocal = ByDevice(
+            daily: nil,
+            deviceId: "dev-local",
+            hourlyProfile30D: nil,
+            hourlyToday: nil,
+            isThisDevice: true,
+            last180D: nil,
+            last30D: makeWindowTotal(tokens: 10_000, costUsd: 10, requests: 10),
+            last7D: zero,
+            lastPushAt: nil,
+            name: "alpha",
+            today: zero
+        )
+        let devRemote = ByDevice(
+            daily: nil,
+            deviceId: "dev-remote",
+            hourlyProfile30D: nil,
+            hourlyToday: nil,
+            isThisDevice: false,
+            last180D: nil,
+            last30D: makeWindowTotal(tokens: 2_000, costUsd: 2, requests: 2),
+            last7D: zero,
+            lastPushAt: "2026-06-15T14:25:00Z",
+            name: "beta",
+            today: makeWindowTotal(tokens: 500, costUsd: 1, requests: 1)
+        )
+        let snapshot = makeSnapshot(byDevice: [devLocal, devRemote])
+        let todayDeck = TelemetryDeckBuilder.build(
+            snapshot: snapshot,
+            window: .today,
+            now: UsageFormat.instant("2026-06-15T14:30:00Z")!,
+            timeZone: utc
+        )
+
+        // devices sorted by selected window (today): dev-remote first.
+        XCTAssertEqual(todayDeck.devices.map(\.deviceId), ["dev-remote", "dev-local"])
+        // allDeviceOptions keeps stable 30d order: dev-local first.
+        XCTAssertEqual(todayDeck.allDeviceOptions.map(\.deviceId), ["dev-local", "dev-remote"])
+        // Local device with 30d usage remains active even when today == 0.
+        XCTAssertTrue(todayDeck.devices.first { $0.deviceId == "dev-local" }?.isActive ?? false)
+    }
+}

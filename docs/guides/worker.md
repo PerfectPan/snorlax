@@ -91,8 +91,9 @@ domain command above. Leaving it unset turns `workers.dev` back on.
 above, deploy with `--secrets-file` again, and delete the file. Devices keep their own tokens; only admin calls
 (pairing and revoking) need the new value.
 
-When a change adds a file under `migrations/`, apply the migrations as above before that deploy. Migrations are
-additive, so the Worker that is still running keeps working on the new schema.
+When a change adds a file under `migrations/` (for example `0002_bucket_timing.sql`), apply the migrations as
+above before deploying the updated Worker code. Migrations are additive, so the Worker that is still running keeps
+working on the new schema, and older collectors sending fewer bucket fields continue pushing cleanly.
 
 To confirm the admin token is still set, revoke a device id that does not exist, the way
 [pairing.md](pairing.md) revokes a device (the header in a file, never on the command line), with any UUID that no

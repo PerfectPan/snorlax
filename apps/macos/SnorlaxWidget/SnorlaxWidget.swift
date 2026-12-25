@@ -5,6 +5,13 @@ import WidgetKit
 struct UsageEntry: TimelineEntry {
     let date: Date
     let state: WidgetSnapshotState
+    let todayCacheHitPercent: Double?
+
+    init(date: Date, state: WidgetSnapshotState, todayCacheHitPercent: Double? = nil) {
+        self.date = date
+        self.state = state
+        self.todayCacheHitPercent = todayCacheHitPercent
+    }
 }
 
 struct UsageProvider: TimelineProvider {
@@ -25,6 +32,7 @@ struct UsageProvider: TimelineProvider {
 
     private func load() -> UsageEntry {
         let now = Date()
+        var cacheHitPercent: Double?
         let state = WidgetSnapshot.state(
             containerURL: AppGroup.containerURL(),
             now: now,
@@ -35,11 +43,21 @@ struct UsageProvider: TimelineProvider {
                 guard FileManager.default.fileExists(atPath: url.path) else {
                     throw WidgetSnapshotLoadError.missing
                 }
-                return try SnapshotLoader.load(contentsOf: url)
+                let snapshot = try SnapshotLoader.load(contentsOf: url)
+                let today = snapshot.totals.today
+                if today.cacheReadTokens > 0 && today.inputTokens > 0 {
+                    cacheHitPercent = WindowMetrics(today).cacheHitPercent
+                }
+                return snapshot
             }
         )
-        return UsageEntry(date: now, state: state)
+        return UsageEntry(date: now, state: state, todayCacheHitPercent: cacheHitPercent)
     }
+}
+
+private enum WidgetPalette {
+    static let costOrange = Color(.sRGB, red: 0xE0 / 255.0, green: 0x46 / 255.0, blue: 0x00 / 255.0, opacity: 1.0)
+    static let cacheGreen = Color(.sRGB, red: 0x1A / 255.0, green: 0x7F / 255.0, blue: 0x37 / 255.0, opacity: 1.0)
 }
 
 struct UsageWidgetView: View {
@@ -73,6 +91,7 @@ struct UsageWidgetView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("—")
                 .font(.title)
+                .monospacedDigit()
             Text(text)
                 .font(.caption)
         }
@@ -85,14 +104,28 @@ struct UsageWidgetView: View {
         return VStack(alignment: .leading, spacing: 4) {
             Text("Today")
                 .font(.caption)
+                .foregroundStyle(.secondary)
             Text(usage.isToday ? today?.tokensText ?? "—" : "—")
-                .font(.title2)
+                .font(.system(size: 24, weight: .bold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
             Text(usage.isToday ? today?.costLabel ?? "—" : "—")
-                .font(.caption)
+                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                .foregroundStyle(WidgetPalette.costOrange)
+                .monospacedDigit()
+            if usage.isToday, let hit = entry.todayCacheHitPercent {
+                Text("Hit \(String(format: "%.1f%%", hit))")
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(WidgetPalette.cacheGreen)
+                    .monospacedDigit()
+            }
             if let caption = usage.asOfCaption {
+                Spacer(minLength: 2)
                 Text(caption)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                    .monospacedDigit()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -103,36 +136,52 @@ struct UsageWidgetView: View {
         let week = usage.summary.windows.first { $0.id == "last7d" }
         let agents = Array(usage.agentRows.prefix(UsageSummaryBuilder.widgetAgentLimit))
         return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                figure("Today", usage.isToday ? today : nil)
-                figure("7 days", week)
+            HStack(alignment: .top, spacing: 12) {
+                figure("Today", usage.isToday ? today : nil, cacheHit: usage.isToday ? entry.todayCacheHitPercent : nil)
+                figure("7 days", week, cacheHit: nil)
             }
             ForEach(agents) { agent in
                 HStack {
-                    Text(agent.name)
+                    Text(TelemetryDeckBuilder.agentDisplayName(agent.name))
+                        .lineLimit(1)
                     Spacer()
                     Text(agent.tokensText)
+                        .monospacedDigit()
                 }
-                .font(.caption)
+                .font(.system(size: 11.5, design: .monospaced))
             }
             if let caption = usage.asOfCaption {
+                Spacer(minLength: 0)
                 Text(caption)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                    .monospacedDigit()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
-    private func figure(_ title: String, _ window: DayWindowModel?) -> some View {
+    private func figure(_ title: String, _ window: DayWindowModel?, cacheHit: Double?) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
             Text(window?.tokensText ?? "—")
-                .font(.headline)
-            Text(window?.costLabel ?? "—")
-                .font(.caption2)
+                .font(.system(size: 18, weight: .bold))
+                .monospacedDigit()
+                .lineLimit(1)
+            HStack(spacing: 6) {
+                Text(window?.costLabel ?? "—")
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(WidgetPalette.costOrange)
+                    .monospacedDigit()
+                if let cacheHit {
+                    Text("Hit \(String(format: "%.0f%%", cacheHit))")
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(WidgetPalette.cacheGreen)
+                        .monospacedDigit()
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
