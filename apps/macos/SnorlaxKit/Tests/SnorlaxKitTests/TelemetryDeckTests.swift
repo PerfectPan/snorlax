@@ -492,4 +492,44 @@ final class TelemetryDeckTests: XCTestCase {
         // Local device with 30d usage remains active even when today == 0.
         XCTAssertTrue(todayDeck.devices.first { $0.deviceId == "dev-local" }?.isActive ?? false)
     }
+
+    func testDeviceShortLabelsUseEllipsisWithoutMidWordCutAtThirteenChars() {
+        let zero = makeWindowTotal()
+        func dev(_ id: String, _ name: String, _ tokens: Int) -> ByDevice {
+            ByDevice(
+                daily: nil, deviceId: id, hourlyProfile30D: nil, hourlyToday: nil,
+                isThisDevice: false, last180D: nil, last30D: makeWindowTotal(tokens: tokens),
+                last7D: zero, lastPushAt: nil, name: name, today: zero
+            )
+        }
+        let deck = TelemetryDeckBuilder.build(
+            snapshot: makeSnapshot(byDevice: [
+                dev("d-13", "studio-node-1", 600),
+                dev("d-14", "studio-node-12", 500),
+                dev("d-16", "workstation-node", 400),
+                dev("d-17", "workstation-node1", 300),
+                dev("d-sp", "studio-node  beta-x", 200),
+                dev("d-em", "", 150),
+                dev("d-un", "实验室💻笔记本-超长名称测试甲乙丙丁", 100)
+            ]),
+            window: .last30d,
+            now: UsageFormat.instant("2026-06-15T14:30:00Z")!,
+            timeZone: utc
+        )
+        let byId = Dictionary(uniqueKeysWithValues: deck.devices.map { ($0.deviceId, $0) })
+
+        XCTAssertEqual(byId["d-13"]?.shortLabel, "studio-node-1")
+        XCTAssertEqual(byId["d-14"]?.shortLabel, "studio-node-…")
+        XCTAssertEqual(byId["d-14"]?.consoleShortLabel, "studio-node-12")
+        XCTAssertEqual(byId["d-16"]?.consoleShortLabel, "workstation-node")
+        XCTAssertEqual(byId["d-17"]?.consoleShortLabel, "workstation-nod…")
+        // Trailing whitespace before ellipsis is trimmed cleanly.
+        XCTAssertEqual(byId["d-sp"]?.shortLabel, "studio-node…")
+        // Empty name falls back to deviceId prefix.
+        XCTAssertEqual(byId["d-em"]?.shortLabel, "d-em")
+        // Unicode / emoji characters are sliced by grapheme cluster, never split.
+        XCTAssertTrue(byId["d-un"]?.shortLabel.hasSuffix("…") ?? false)
+        XCTAssertEqual(byId["d-un"]?.shortLabel.count, 13)
+        XCTAssertEqual(byId["d-un"]?.consoleShortLabel.count, 16)
+    }
 }

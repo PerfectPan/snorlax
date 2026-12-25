@@ -138,6 +138,8 @@ struct FieldMeterKeyGroup<Value: Hashable>: View {
                     Text(item.label)
                         .font(FieldMeterFont.stampBold)
                         .foregroundStyle(isActive ? FieldMeterColor.keyActiveInk : FieldMeterColor.keyInactiveInk)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, horizontalPadding)
                         .padding(.vertical, verticalPadding)
                         .background(
@@ -179,6 +181,7 @@ struct FieldMeterCapButtonStyle: ButtonStyle {
             .font(FieldMeterFont.stampBold)
             .foregroundStyle(ink)
             .lineLimit(1)
+            .fixedSize(horizontal: !expands, vertical: false)
             .frame(maxWidth: expands ? .infinity : nil)
             .padding(.horizontal, horizontalPadding)
             .padding(.top, verticalPadding)
@@ -212,6 +215,8 @@ struct FieldMeterToggleCap: View {
             Text(label)
                 .font(FieldMeterFont.stampBold)
                 .foregroundStyle(isActive ? Color.white : FieldMeterColor.inkPrimary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)
                 .background(

@@ -96,6 +96,8 @@ struct PopoverView: View {
                     .font(FieldMeterFont.brand)
                     .tracking(0.8)
                     .foregroundStyle(FieldMeterColor.inkPrimary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
 
             if let deck {
@@ -133,15 +135,76 @@ struct PopoverView: View {
         }
     }
 
+    @ViewBuilder
     private func deviceFilterKeys(_ devices: [DeviceRow]) -> some View {
-        let items = [FieldMeterKeyGroupItem(value: DeviceScope.all, label: "All")] +
-            devices.prefix(2).map { FieldMeterKeyGroupItem(value: DeviceScope.device($0.deviceId), label: $0.shortLabel) }
-        return FieldMeterKeyGroup(
-            items: items,
-            selection: $model.deviceScope,
-            horizontalPadding: 7,
-            verticalPadding: 2.5
-        )
+        let twoChipLabels = devices.prefix(2).map { compactPopoverDeviceLabel($0.name) }
+        let fitsInline = devices.count <= 2 && twoChipLabels.reduce(0) { $0 + $1.count } <= 20
+        if fitsInline {
+            let items = [FieldMeterKeyGroupItem(value: DeviceScope.all, label: "All")] +
+                zip(devices.prefix(2), twoChipLabels).map { dev, label in
+                    FieldMeterKeyGroupItem(value: DeviceScope.device(dev.deviceId), label: label)
+                }
+            FieldMeterKeyGroup(
+                items: items,
+                selection: $model.deviceScope,
+                horizontalPadding: 7,
+                verticalPadding: 2.5
+            )
+        } else {
+            let activeLabel: String = {
+                if case let .device(id) = model.deviceScope,
+                   let dev = devices.first(where: { $0.deviceId == id }) {
+                    return compactPopoverDeviceLabel(dev.name)
+                }
+                return "All (\(devices.count))"
+            }()
+            Menu {
+                Button {
+                    model.deviceScope = .all
+                } label: {
+                    if model.deviceScope == .all {
+                        Label("All (\(devices.count))", systemImage: "checkmark")
+                    } else {
+                        Text("All (\(devices.count))")
+                    }
+                }
+                Divider()
+                ForEach(devices) { dev in
+                    Button {
+                        model.deviceScope = .device(dev.deviceId)
+                    } label: {
+                        if model.deviceScope == .device(dev.deviceId) {
+                            Label(dev.name, systemImage: "checkmark")
+                        } else {
+                            Text(dev.name)
+                        }
+                    }
+                }
+            } label: {
+                Text(activeLabel)
+                    .font(FieldMeterFont.stampBold)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .menuStyle(.borderlessButton)
+            .tint(FieldMeterColor.inkPrimary)
+            .foregroundStyle(FieldMeterColor.inkPrimary)
+            .fixedSize()
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(FieldMeterColor.capBg)
+                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(FieldMeterColor.keyGroupBorder, lineWidth: 1))
+            )
+        }
+    }
+
+    private func compactPopoverDeviceLabel(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count > 10 else { return trimmed }
+        let prefix = String(trimmed.prefix(9)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return (prefix.isEmpty ? String(trimmed.prefix(1)) : prefix) + "…"
     }
 
     // MARK: - Banners

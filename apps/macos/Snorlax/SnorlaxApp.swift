@@ -21,8 +21,9 @@ struct SnorlaxApp: App {
 
         Window("Snorlax", id: "console") {
             ConsoleView(model: model)
-                .frame(minWidth: 980, minHeight: 680)
+                .frame(minWidth: 1080, minHeight: 740)
         }
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1200, height: 820)
 
         Window("Settings", id: "settings") {
