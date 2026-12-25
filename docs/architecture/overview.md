@@ -86,11 +86,14 @@ historic version.
 
 Optional `<data>/prices.json` lets each machine supply prices for models absent from the bundled table (or override
 bundled rates) by layering a custom `createPricing` table ahead of the bundled snapshot without changing the sync
-protocol. Entries map a model name to either an alias string naming a bundled model or an object of
-USD-per-million-token rates (`input`, `output`, optional `cacheRead`, `cacheWrite`, `cacheWrite1h`). Matching uses
-agent-kit's exact/date/effort/provider-prefix lookup rather than substring matching, so overriding a model does not
-reprice sibling variants. When the file is absent or empty, snorlax uses the bundled table unchanged. Invalid or
-unreadable files fail `refresh`, `rebuild`, `status`, and the `prices` check in `doctor`.
+protocol. Entries map a model name to an alias string naming a bundled model, an object of USD-per-million-token rates
+(`input`, `output`, optional `cacheRead`, `cacheWrite`, `cacheWrite1h`, and optional `rename`), or an alias/rename
+object (`{ rename?, alias? }` with at least one present, priced via `alias ?? rename`). Matching uses agent-kit's
+exact/date/effort/provider-prefix lookup rather than substring matching, so overriding a model does not reprice sibling
+variants. Entries with `rename` normalize the model name stored in buckets (preserving case-insensitive matches and
+trailing effort suffixes) after pricing runs on the raw record, so renamed targets keep their own prices; `rename` is
+also included in the version digest. When the file is absent or empty, snorlax uses the bundled table unchanged.
+Invalid or unreadable files fail `refresh`, `rebuild`, `status`, and the `prices` check in `doctor`.
 
 ## Snapshot and compatibility
 

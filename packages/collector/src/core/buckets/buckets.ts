@@ -116,13 +116,21 @@ const hourOf = (timestampMs: number): number => Math.floor(timestampMs / 3_600_0
  * keeps only its own rules: the bucket key, the requests each part counts, and sessions. A count the log does not
  * record adds 0; a part without a cost adds its requests to `unpricedRequests` and nothing to `costUsd`. A session
  * first seen adds 1 to the `sessionsStarted` of the hour it was first seen, on the record's first part's bucket.
+ *
+ * Pricing runs on the raw record before `canonicalModel` normalizes the model name stored in buckets and `newSessions`.
  */
-export function accumulateRecord(record: UsageRecord, pricing: Pricing, into: Accumulator, seen: SeenSessions): void {
+export function accumulateRecord(
+  record: UsageRecord,
+  pricing: Pricing,
+  into: Accumulator,
+  seen: SeenSessions,
+  canonicalModel: (model: string | undefined) => string = (model) => model ?? ""
+): void {
   const { parts } = priceRecord(record, pricing);
   const requests = partRequestCounts(record, parts);
   const hour = hourOf(record.timestamp);
-  const bucketOf = (model: string | undefined): MutableBucket => {
-    const key = `${hour}|${record.agent}|${model ?? ""}`;
+  const bucketOf = (model: string): MutableBucket => {
+    const key = `${hour}|${record.agent}|${model}`;
     const existing = into.buckets.get(key);
     if (existing !== undefined) {
       return existing;
@@ -130,7 +138,7 @@ export function accumulateRecord(record: UsageRecord, pricing: Pricing, into: Ac
     const bucket: MutableBucket = {
       hour,
       agent: record.agent,
-      model: model ?? "",
+      model,
       inputTokens: 0,
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
@@ -151,13 +159,13 @@ export function accumulateRecord(record: UsageRecord, pricing: Pricing, into: Ac
     const sessions = seen.get(record.agent) ?? new Set<string>();
     seen.set(record.agent, sessions);
     sessions.add(record.sessionId);
-    const model = parts[0]?.model ?? "";
+    const model = canonicalModel(parts[0]?.model);
     into.newSessions.push({ agent: record.agent, sessionId: record.sessionId, firstHour: hour, model });
     bucketOf(model).sessionsStarted += 1;
   }
 
   for (const [index, part] of parts.entries()) {
-    const bucket = bucketOf(part.model);
+    const bucket = bucketOf(canonicalModel(part.model));
     bucket.inputTokens += part.usage.inputTokens ?? 0;
     bucket.cacheReadTokens += part.usage.cacheReadTokens ?? 0;
     bucket.cacheWriteTokens += part.usage.cacheWriteTokens ?? 0;

@@ -24,7 +24,8 @@ const aliasTargetSchema = z.string().check(
 );
 
 /**
- * Explicit custom prices, in USD per million tokens (the same unit as `@rivus/agent-kit/cost`'s `Price`).
+ * Explicit custom prices, in USD per million tokens (the same unit as `@rivus/agent-kit/cost`'s `Price`),
+ * with an optional `rename` target for normalizing the model name stored in buckets.
  * `strictObject` rejects misspelled keys (such as `cache_read`) instead of silently dropping them.
  */
 const rateEntrySchema = z.strictObject({
@@ -32,24 +33,70 @@ const rateEntrySchema = z.strictObject({
   output: nonNegativeRate,
   cacheRead: z.optional(nonNegativeRate),
   cacheWrite: z.optional(nonNegativeRate),
-  cacheWrite1h: z.optional(nonNegativeRate)
+  cacheWrite1h: z.optional(nonNegativeRate),
+  rename: z.optional(aliasTargetSchema)
 });
 
-const pricesFileSchema = z.record(z.string(), z.union([aliasTargetSchema, rateEntrySchema]));
+/**
+ * Alias and/or rename entry without explicit rate numbers. At least one of `rename` or `alias` must be present;
+ * the pricing target is `alias ?? rename` and must exist in the bundled pricing table.
+ */
+const aliasEntrySchema = z
+  .strictObject({
+    rename: z.optional(aliasTargetSchema),
+    alias: z.optional(aliasTargetSchema)
+  })
+  .check(
+    z.refine((entry) => entry.rename !== undefined || entry.alias !== undefined, {
+      error: "entry must specify at least one of rename or alias"
+    })
+  );
+
+const pricesFileSchema = z.record(z.string(), z.union([aliasTargetSchema, rateEntrySchema, aliasEntrySchema]));
 
 /** `<data>/prices.json` is present but unreadable, invalid JSON, fails schema validation, or aliases an unknown model. */
 export class PricesInvalid extends Data.TaggedError("PricesInvalid")<{ readonly message: string }> {}
 
 /**
- * The effective pricing lookup and its version stamp for one run. When `<data>/prices.json` is absent or empty,
- * `version` stays equal to `litellmPricesVersion` so existing ledgers never see a spurious `pricingChanged`.
+ * The effective pricing lookup, model normalizer, and version stamp for one run. When `<data>/prices.json` is absent
+ * or empty, `version` stays equal to `litellmPricesVersion` so existing ledgers never see a spurious `pricingChanged`.
  */
 export interface ResolvedPricing {
   readonly pricing: Pricing;
   readonly version: string;
   readonly customCount: number;
   readonly filePresent: boolean;
+  readonly canonicalModel: (model: string | undefined) => string;
 }
+
+const EFFORT_SUFFIX_RE = /^(.+?)(-(?:tiered-)?(?:minimal|low|medium|high|xhigh))$/i;
+
+const identityModel = (model: string | undefined): string => model ?? "";
+
+const createCanonicalModel = (renameMap: ReadonlyMap<string, string>): ((model: string | undefined) => string) => {
+  if (renameMap.size === 0) {
+    return identityModel;
+  }
+  return (model) => {
+    if (model === undefined || model.length === 0) {
+      return "";
+    }
+    const exact = renameMap.get(model.toLowerCase());
+    if (exact !== undefined) {
+      return exact;
+    }
+    const match = EFFORT_SUFFIX_RE.exec(model);
+    const base = match?.[1];
+    const suffix = match?.[2];
+    if (base !== undefined && suffix !== undefined) {
+      const mapped = renameMap.get(base.toLowerCase());
+      if (mapped !== undefined) {
+        return `${mapped}${suffix.toLowerCase()}`;
+      }
+    }
+    return model;
+  };
+};
 
 const pricesFilePath = (dataDir: string): string => join(dataDir, PRICES_FILE);
 
@@ -58,7 +105,8 @@ export const defaultPricing = (): ResolvedPricing => ({
   pricing: createPricing(litellmPrices),
   version: litellmPricesVersion,
   customCount: 0,
-  filePresent: false
+  filePresent: false,
+  canonicalModel: identityModel
 });
 
 const resolveRateEntry = (entry: z.output<typeof rateEntrySchema>, basePrice: Price | undefined): Price => {
@@ -86,9 +134,26 @@ const resolveRateEntry = (entry: z.output<typeof rateEntrySchema>, basePrice: Pr
   };
 };
 
-const canonicalDigest = (entries: readonly (readonly [string, Price])[]): string => {
+const canonicalDigest = (entries: readonly (readonly [string, Price, string | null])[]): string => {
   const sorted = [...entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return createHash("sha256").update(JSON.stringify(sorted)).digest("hex").slice(0, 12);
+};
+
+const resolveAliasPrice = (
+  basePricing: Pricing,
+  path: string,
+  key: string,
+  target: string
+): Effect.Effect<Price, PricesInvalid> => {
+  const targetPrice = basePricing.priceOf(target);
+  if (targetPrice === undefined) {
+    return Effect.fail(
+      new PricesInvalid({
+        message: `${path}: alias "${key}" -> "${target}" does not match any model in the bundled pricing table`
+      })
+    );
+  }
+  return Effect.succeed(targetPrice);
 };
 
 /**
@@ -97,10 +162,15 @@ const canonicalDigest = (entries: readonly (readonly [string, Price])[]): string
  * instead of `createPricing(..., { overrides })` keeps exact/date/effort/provider-prefix matching while avoiding
  * substring hijacking (for example `"gpt-5"` must not reprice `"gpt-5-mini"`).
  *
- * Each entry maps a model name to either:
+ * Each entry maps a model name to one of:
  * - a string naming a model already in the bundled snapshot (inherits its complete `Price`, replacing any bundled
- *   entry for the alias key without leaking the aliased key's old `cacheWrite1h` or `longContext`), or
- * - an object of explicit rates in USD per million tokens (`input`, `output`, optional `cacheRead`, `cacheWrite`, `cacheWrite1h`).
+ *   entry for the alias key without leaking the aliased key's old `cacheWrite1h` or `longContext`),
+ * - an object of explicit rates in USD per million tokens (`input`, `output`, optional `cacheRead`, `cacheWrite`,
+ *   `cacheWrite1h`, and optional `rename`), or
+ * - an alias/rename object (`{ rename?, alias? }` with at least one present), priced via `alias ?? rename`.
+ *
+ * Entries specifying `rename` normalize the model name stored in buckets after pricing runs on the raw record.
+ * Renamed targets are not added to `customTable`, so direct usage of the target model keeps its own price.
  *
  * A missing file defaults cleanly to the bundled snapshot; a present but unreadable or invalid file fails with `PricesInvalid`.
  */
@@ -131,7 +201,8 @@ export const readPricing = (
     const basePricing = createPricing(litellmPrices);
     const seenLower = new Map<string, string>();
     const customTable: Record<string, Price> = {};
-    const canonicalEntries: [string, Price][] = [];
+    const renameMap = new Map<string, string>();
+    const canonicalEntries: [string, Price, string | null][] = [];
 
     for (const [key, value] of Object.entries(parsed.data)) {
       if (key.length === 0 || key.trim() !== key) {
@@ -149,20 +220,29 @@ export const readPricing = (
       seenLower.set(lower, key);
 
       let resolved: Price;
+      let rename: string | undefined;
       if (typeof value === "string") {
-        const targetPrice = basePricing.priceOf(value);
-        if (targetPrice === undefined) {
+        resolved = yield* resolveAliasPrice(basePricing, path, key, value);
+      } else if ("input" in value) {
+        rename = value.rename;
+        const basePrice = basePricing.priceOf(key) ?? (rename !== undefined ? basePricing.priceOf(rename) : undefined);
+        resolved = resolveRateEntry(value, basePrice);
+      } else {
+        rename = value.rename;
+        const target = value.alias ?? value.rename;
+        if (target === undefined) {
           return yield* new PricesInvalid({
-            message: `${path}: alias "${key}" -> "${value}" does not match any model in the bundled pricing table`
+            message: `${path}: entry "${key}" must specify at least one of rename or alias`
           });
         }
-        resolved = targetPrice;
-      } else {
-        resolved = resolveRateEntry(value, basePricing.priceOf(key));
+        resolved = yield* resolveAliasPrice(basePricing, path, key, target);
       }
 
       customTable[key] = resolved;
-      canonicalEntries.push([lower, resolved]);
+      if (rename !== undefined) {
+        renameMap.set(lower, rename);
+      }
+      canonicalEntries.push([lower, resolved, rename ?? null]);
     }
 
     if (canonicalEntries.length === 0) {
@@ -170,7 +250,8 @@ export const readPricing = (
         pricing: basePricing,
         version: litellmPricesVersion,
         customCount: 0,
-        filePresent: true
+        filePresent: true,
+        canonicalModel: identityModel
       };
     }
 
@@ -182,6 +263,7 @@ export const readPricing = (
       },
       version: `${litellmPricesVersion}+custom:${hash}`,
       customCount: canonicalEntries.length,
-      filePresent: true
+      filePresent: true,
+      canonicalModel: createCanonicalModel(renameMap)
     };
   });
