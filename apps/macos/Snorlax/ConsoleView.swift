@@ -859,7 +859,7 @@ struct ConsoleView: View {
             .fieldMeterWell(padding: EdgeInsets(top: 8, leading: 11, bottom: 6, trailing: 11))
 
             if let telemetryHeatmap = deck.telemetryHeatmap {
-                UsageHeatmapView(telemetry: telemetryHeatmap, compact: false, maxCellHeight: maxHeatmapCellHeight)
+                UsageHeatmapView(telemetry: telemetryHeatmap, maxCellHeight: maxHeatmapCellHeight)
                     .frame(maxHeight: .infinity, alignment: .top)
             } else {
                 Text("Daily activity is unavailable in this snapshot.")

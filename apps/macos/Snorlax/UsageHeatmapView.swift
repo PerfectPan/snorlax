@@ -1,56 +1,44 @@
 import SnorlaxKit
 import SwiftUI
 
-/// Fluid edge-to-edge GitHub Light contribution heatmap plate.
+/// Fluid edge-to-edge GitHub Light contribution heatmap plate for the Console window.
 /// Uses a custom macOS 14 `Layout` so square cell dimensions derive from
-/// proposed width without `GeometryReader` collapse inside `MenuBarExtra`.
+/// proposed width without `GeometryReader` collapse inside SwiftUI stacks.
 struct UsageHeatmapView: View {
     let telemetry: TelemetryHeatmap
-    var compact: Bool = true
     var showHeader: Bool = true
     var maxCellHeight: CGFloat? = nil
 
     @State private var hoveredDetail: String?
 
     private var heatmap: UsageHeatmap { telemetry.heatmap }
-    private var labelWidth: CGFloat { compact ? 15 : 29 }
-    private var labelGap: CGFloat { compact ? 4 : 6 }
-    private var cellRadius: CGFloat { compact ? 2 : 2.5 }
+    private let labelWidth: CGFloat = 29
+    private let labelGap: CGFloat = 6
+    private let cellRadius: CGFloat = 2.5
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             if showHeader {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(compact
-                         ? "180d · \(telemetry.activeDays)d active"
-                         : (hoveredDetail ?? "180d activity · \(telemetry.activeDays)/\(telemetry.dayCount) active"))
+                    Text(hoveredDetail ?? "180d activity · \(telemetry.activeDays)/\(telemetry.dayCount) active")
                         .font(FieldMeterFont.stampBold)
-                        .foregroundStyle(hoveredDetail != nil && !compact ? FieldMeterColor.inkPrimary : FieldMeterColor.inkSecondary)
+                        .foregroundStyle(hoveredDetail != nil ? FieldMeterColor.inkPrimary : FieldMeterColor.inkSecondary)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    if compact {
-                        Text(hoveredDetail ?? telemetry.total180dCostLabel)
-                            .font(FieldMeterFont.stampBold)
-                            .foregroundStyle(hoveredDetail != nil ? FieldMeterColor.inkPrimary : FieldMeterColor.inkMuted)
-                            .monospacedDigit()
-                            .lineLimit(1)
-                    } else {
-                        Text(UsageFormat.shortTokens(telemetry.total180dTokens) + " · " + telemetry.total180dCostLabel)
-                            .font(FieldMeterFont.stampBold)
-                            .foregroundStyle(FieldMeterColor.inkMuted)
-                            .monospacedDigit()
-                            .lineLimit(1)
-                    }
+                    Text(UsageFormat.shortTokens(telemetry.total180dTokens) + " · " + telemetry.total180dCostLabel)
+                        .font(FieldMeterFont.stampBold)
+                        .foregroundStyle(FieldMeterColor.inkMuted)
+                        .monospacedDigit()
+                        .lineLimit(1)
                 }
             }
 
             HeatmapGridLayout(
                 weekCount: heatmap.weeks.count,
-                compact: compact,
                 labelWidth: labelWidth,
                 labelGap: labelGap,
                 monthHeaderHeight: 16,
-                fallbackWidth: compact ? 404 : 600,
+                fallbackWidth: 600,
                 maxCellHeight: maxCellHeight
             ) {
                 ForEach(heatmap.weeks) { week in
@@ -61,7 +49,7 @@ struct UsageHeatmapView: View {
                         .accessibilityHidden(true)
                 }
 
-                ForEach(compact ? ["M", "W", "F"] : ["Mon", "Wed", "Fri"], id: \.self) { label in
+                ForEach(["Mon", "Wed", "Fri"], id: \.self) { label in
                     Text(label)
                         .font(FieldMeterFont.stamp)
                         .foregroundStyle(FieldMeterColor.inkGithubMuted)
@@ -77,7 +65,7 @@ struct UsageHeatmapView: View {
             }
 
             HStack(spacing: 4) {
-                Text(compact ? "\(heatmap.startDate.suffix(5)) → \(heatmap.endDate.suffix(5))" : "\(heatmap.startDate) – \(heatmap.endDate)")
+                Text("\(heatmap.startDate) – \(heatmap.endDate)")
                     .font(FieldMeterFont.stamp)
                     .foregroundStyle(FieldMeterColor.inkGithubMuted)
                     .monospacedDigit()
@@ -103,13 +91,13 @@ struct UsageHeatmapView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(heatmap.startDate) through \(heatmap.endDate). Darker green means more tokens.")
 
-            if heatmap.hasMissingDays && !compact {
+            if heatmap.hasMissingDays {
                 Text("Dashed cells have no data in this snapshot.")
                     .font(FieldMeterFont.stamp)
                     .foregroundStyle(FieldMeterColor.inkMuted)
             }
 
-            if !compact && !telemetry.monthlyRollup.isEmpty {
+            if !telemetry.monthlyRollup.isEmpty {
                 monthStrip
             }
         }
@@ -168,7 +156,7 @@ struct UsageHeatmapView: View {
                 .accessibilityHidden(true)
         } else {
             let isMissing = day.tokens == nil
-            let summaryText = compactHoverText(day)
+            let summaryText = hoverText(day)
             RoundedRectangle(cornerRadius: cellRadius)
                 .fill(isMissing ? Color.clear : FieldMeterColor.heatmapLevel(day.level))
                 .overlay {
@@ -196,11 +184,10 @@ struct UsageHeatmapView: View {
         }
     }
 
-    private func compactHoverText(_ day: UsageHeatmapDay) -> String {
+    private func hoverText(_ day: UsageHeatmapDay) -> String {
         guard let date = day.date else { return "" }
-        let shortDate = compact ? String(date.suffix(5)) : date
         guard let tokens = day.tokens, let cost = day.costUsd else {
-            return "\(shortDate) · no data"
+            return "\(date) · no data"
         }
         let pricing: String
         if let requests = day.requests, let unpricedRequests = day.unpricedRequests {
@@ -212,13 +199,12 @@ struct UsageHeatmapView: View {
         } else {
             pricing = "cost n/a"
         }
-        return "\(shortDate) · \(UsageFormat.shortTokens(tokens)) · \(pricing)"
+        return "\(date) · \(UsageFormat.shortTokens(tokens)) · \(pricing)"
     }
 }
 
 private struct HeatmapGridLayout: Layout {
     let weekCount: Int
-    let compact: Bool
     let labelWidth: CGFloat
     let labelGap: CGFloat
     let monthHeaderHeight: CGFloat
@@ -229,7 +215,7 @@ private struct HeatmapGridLayout: Layout {
     private func metrics(for width: CGFloat) -> (cellWidth: CGFloat, cellHeight: CGFloat, colGap: CGFloat, rowGap: CGFloat) {
         guard weekCount > 0 else { return (0, 0, 0, 0) }
         let gridWidth = max(1, width - labelWidth - labelGap)
-        let colGap: CGFloat = compact ? 2.5 : min(6.0, max(3.0, (gridWidth * 0.0055).rounded()))
+        let colGap: CGFloat = min(6.0, max(3.0, (gridWidth * 0.0055).rounded()))
         let cellWidth = max(minimumCellSize, (gridWidth - CGFloat(weekCount - 1) * colGap) / CGFloat(weekCount))
         let cellHeight: CGFloat
         if let maxCellHeight {
@@ -237,13 +223,13 @@ private struct HeatmapGridLayout: Layout {
         } else {
             cellHeight = cellWidth
         }
-        let rowGap: CGFloat = compact ? 2.5 : min(colGap, max(3.0, (cellHeight * 0.16).rounded()))
+        let rowGap: CGFloat = min(colGap, max(3.0, (cellHeight * 0.16).rounded()))
         return (cellWidth, cellHeight, colGap, rowGap)
     }
 
     private var minimumGridWidth: CGFloat {
         guard weekCount > 0 else { return 0 }
-        let minColGap: CGFloat = compact ? 2.5 : 3.0
+        let minColGap: CGFloat = 3.0
         return labelWidth + labelGap + CGFloat(weekCount) * minimumCellSize + CGFloat(max(0, weekCount - 1)) * minColGap
     }
 

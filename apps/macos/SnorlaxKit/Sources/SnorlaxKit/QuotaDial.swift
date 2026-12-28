@@ -123,7 +123,7 @@ public enum QuotaDialBuilder {
                 subtitle: sub,
                 outerProgress: isUnsupported ? nil : 0.08,
                 innerProgress: nil,
-                centerText: isUnsupported ? "N/A" : "ERR",
+                centerText: "—",
                 notchText: notch,
                 isWarning: !isUnsupported
             )

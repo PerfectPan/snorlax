@@ -282,8 +282,97 @@ final class TelemetryDeckTests: XCTestCase {
         XCTAssertEqual(deck.channels.first?.displayName, "Codex")
         XCTAssertEqual(deck.models.first?.model, "model-alpha-high")
         XCTAssertEqual(deck.models.first?.agentName, "—")
-        XCTAssertEqual(deck.popoverModels.first?.model, "model-alpha")
         XCTAssertFalse(deck.hasProfile24h)
+        XCTAssertNil(deck.decodeFailuresLine)
+    }
+
+    func testDecodeFailuresLineFormatsSortedAgentCounts() {
+        let zero = makeWindowTotal()
+        let base = makeSnapshot(byAgent: [], generatedAt: "2026-06-15T14:30:00Z")
+        let healthy = TelemetryDeckBuilder.build(snapshot: base, now: UsageFormat.instant("2026-06-15T14:30:00Z")!, timeZone: utc)
+        XCTAssertNil(healthy.decodeFailuresLine)
+
+        let failingSnapshot = Snapshot(
+            breakdown: nil,
+            byAgent: [],
+            byDevice: [],
+            byModel: [],
+            daily: [],
+            generatedAt: "2026-06-15T14:30:00Z",
+            hourlyProfile30D: nil,
+            hourlyToday: [],
+            quotas: nil,
+            schemaVersion: 1,
+            status: SnapshotStatus(
+                failuresByAgent: ["codex": 2, "claude-code": 1, "grok": 0],
+                lastScanAt: "2026-06-15T14:30:00Z",
+                paired: false,
+                sync: SnapshotSync(at: nil, state: .unpaired)
+            ),
+            timeZone: "UTC",
+            totals: Totals(last180D: zero, last30D: zero, last7D: zero, today: zero)
+        )
+        let failing = TelemetryDeckBuilder.build(snapshot: failingSnapshot, now: UsageFormat.instant("2026-06-15T14:30:00Z")!, timeZone: utc)
+        XCTAssertEqual(failing.decodeFailuresLine, "Decode failures: claude-code 1, codex 2")
+    }
+
+    func testErrorDialsUseDashCenterWithoutRepeatingNotchLabel() {
+        let now = UsageFormat.instant("2026-06-15T14:30:00Z")!
+        let devA = "6f1c8d2e-4a3b-4c5d-9e6f-7a8b9c0d1e2f"
+        let timeoutQuota = DeviceQuota(
+            accountKey: "slot:default",
+            balances: [],
+            deviceId: devA,
+            errorCode: .timeout,
+            label: nil,
+            observedAt: "2026-06-15T14:25:00Z",
+            plan: nil,
+            provider: .agy,
+            status: .error,
+            windows: []
+        )
+        let timeoutDial = QuotaDialBuilder.dial(for: timeoutQuota, now: now)
+        XCTAssertEqual(timeoutDial.centerText, "—")
+        XCTAssertEqual(timeoutDial.notchText, "ERR")
+        XCTAssertEqual(timeoutDial.subtitle, "timeout")
+        XCTAssertTrue(timeoutDial.isWarning)
+
+        let unauthQuota = DeviceQuota(
+            accountKey: "slot:default",
+            balances: [],
+            deviceId: devA,
+            errorCode: .unauthenticated,
+            label: nil,
+            observedAt: "2026-06-15T14:25:00Z",
+            plan: nil,
+            provider: .codex,
+            status: .error,
+            windows: []
+        )
+        let unauthDial = QuotaDialBuilder.dial(for: unauthQuota, now: now)
+        XCTAssertEqual(unauthDial.centerText, "—")
+        XCTAssertEqual(unauthDial.notchText, "AUTH")
+        XCTAssertEqual(unauthDial.subtitle, "sign in")
+        XCTAssertTrue(unauthDial.isWarning)
+
+        let unsupportedQuota = DeviceQuota(
+            accountKey: "slot:default",
+            balances: [],
+            deviceId: devA,
+            errorCode: nil,
+            label: nil,
+            observedAt: "2026-06-15T14:25:00Z",
+            plan: nil,
+            provider: .zhipu,
+            status: .unsupported,
+            windows: []
+        )
+        let unsupportedDial = QuotaDialBuilder.dial(for: unsupportedQuota, now: now)
+        XCTAssertEqual(unsupportedDial.centerText, "—")
+        XCTAssertEqual(unsupportedDial.notchText, "OFF")
+        XCTAssertEqual(unsupportedDial.subtitle, "unsupported")
+        XCTAssertNil(unsupportedDial.outerProgress)
+        XCTAssertFalse(unsupportedDial.isWarning)
     }
 
     func testQuartileHeatmapLevelsAndSixMonthRollup() {
