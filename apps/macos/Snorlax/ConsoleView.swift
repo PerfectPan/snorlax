@@ -47,10 +47,10 @@ struct ConsoleView: View {
                 Group {
                     if usesOuterScroll && deck != nil {
                         ScrollView(.vertical, showsIndicators: true) {
-                            consoleBody(deck, minRow3Height: 240, expandsRow3: false)
+                            consoleBody(deck, bodyWidth: rootGeo.size.width, bodyHeight: bodyHeight, minRow3Height: 240, expandsRow3: false)
                         }
                     } else {
-                        consoleBody(deck, minRow3Height: 200, expandsRow3: true)
+                        consoleBody(deck, bodyWidth: rootGeo.size.width, bodyHeight: bodyHeight, minRow3Height: 200, expandsRow3: true)
                     }
                 }
                 .frame(width: rootGeo.size.width, height: bodyHeight, alignment: .top)
@@ -110,7 +110,7 @@ struct ConsoleView: View {
         }
     }
 
-    private func consoleBody(_ deck: TelemetryDeck?, minRow3Height: CGFloat, expandsRow3: Bool) -> some View {
+    private func consoleBody(_ deck: TelemetryDeck?, bodyWidth: CGFloat, bodyHeight: CGFloat, minRow3Height: CGFloat, expandsRow3: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if let deck {
                 VStack(alignment: .leading, spacing: 8) {
@@ -118,8 +118,12 @@ struct ConsoleView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     row1(deck)
                         .fixedSize(horizontal: false, vertical: true)
-                    row2(deck)
+                    row2(deck, bodyHeight: bodyHeight)
                         .fixedSize(horizontal: false, vertical: true)
+                    if !deck.quotaDials.isEmpty {
+                        ConsoleQuotasBank(dials: deck.quotaDials, availableWidth: max(0, bodyWidth - 20))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .background(
                     GeometryReader { geo in
@@ -834,10 +838,12 @@ struct ConsoleView: View {
 
     // MARK: - Row 2: 30d Chart + 24h Profile (1.04fr) | 180d Heatmap + 6m Rollup (1.12fr)
 
-    private func row2(_ deck: TelemetryDeck) -> some View {
-        ProportionalHStack(ratios: [1.04, 1.12], spacing: 12) {
+    private func row2(_ deck: TelemetryDeck, bodyHeight: CGFloat) -> some View {
+        let maxHeatmapCellHeight = 18.5 + max(0, bodyHeight - 776) * 0.05
+        return ProportionalHStack(ratios: [1.04, 1.12], spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
                 ConsoleDailyTrendSection(bars: deck.recent30dBars)
+                    .frame(maxHeight: .infinity, alignment: .top)
 
                 Rectangle()
                     .fill(FieldMeterColor.wellBorder)
@@ -853,7 +859,7 @@ struct ConsoleView: View {
             .fieldMeterWell(padding: EdgeInsets(top: 8, leading: 11, bottom: 6, trailing: 11))
 
             if let telemetryHeatmap = deck.telemetryHeatmap {
-                UsageHeatmapView(telemetry: telemetryHeatmap, compact: false)
+                UsageHeatmapView(telemetry: telemetryHeatmap, compact: false, maxCellHeight: maxHeatmapCellHeight)
                     .frame(maxHeight: .infinity, alignment: .top)
             } else {
                 Text("Daily activity is unavailable in this snapshot.")
@@ -1393,6 +1399,7 @@ private struct ConsoleDailyTrendSection: View {
             }
 
             ConsoleDailyChart(bars: bars, hoveredBar: $hoveredDailyBar)
+                .frame(maxHeight: .infinity, alignment: .top)
         }
     }
 }

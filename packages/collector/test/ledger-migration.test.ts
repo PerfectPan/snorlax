@@ -273,7 +273,7 @@ describe("a database on an older schema version", () => {
       expect((await listBackups(platform.fs, v1Dir)).map((backup) => backup.version)).toEqual([1]);
       const checkDb = new DatabaseSync(join(v1Dir, "ledger.db"));
       try {
-        expect(checkDb.prepare("PRAGMA user_version").get()).toEqual({ user_version: 2 });
+        expect(checkDb.prepare("PRAGMA user_version").get()).toEqual({ user_version: 3 });
       } finally {
         checkDb.close();
       }
@@ -352,7 +352,8 @@ describe("a meta row this build cannot read", () => {
          device_name            TEXT,
          last_scan_completed_at INTEGER,
          pull_cursor            INTEGER NOT NULL DEFAULT 0,
-         pricing_version        TEXT
+         pricing_version        TEXT,
+         quota_salt             TEXT
        )`);
       db.exec("INSERT INTO meta_loose SELECT * FROM meta");
       db.exec("DROP TABLE meta");
@@ -453,5 +454,37 @@ describe("a value or an open this build cannot handle, on a ledger of its own", 
       _tag: "LedgerUnreadable",
       message: expect.stringMatching(/^cannot open the ledger .*ledger\.db: unable to open database file$/)
     });
+  });
+
+  it("reads a pre-migration v2 ledger status without quota_salt column", async () => {
+    const v2Dir = await mkdtemp(join(tmpdir(), "snorlax-status-v2-"));
+    try {
+      const db = new DatabaseSync(ledgerPath(v2Dir));
+      try {
+        db.exec(`
+          CREATE TABLE meta (
+            id INTEGER PRIMARY KEY CHECK (id = 0),
+            device_id TEXT NOT NULL,
+            device_name TEXT,
+            last_scan_completed_at INTEGER,
+            pull_cursor INTEGER NOT NULL DEFAULT 0,
+            pricing_version TEXT
+          );
+          INSERT INTO meta (id, device_id, device_name, last_scan_completed_at, pull_cursor, pricing_version)
+            VALUES (0, '11111111-2222-4333-8444-555555555555', 'Mac', NULL, 0, NULL);
+          PRAGMA user_version = 2;
+        `);
+      } finally {
+        db.close();
+      }
+      const status = await Effect.runPromise(readLedgerStatus({ fs, sqlite }, v2Dir));
+      expect(status).toEqual({
+        deviceId: "11111111-2222-4333-8444-555555555555",
+        lastScanCompletedAt: null,
+        pricingChanged: false
+      });
+    } finally {
+      await rm(v2Dir, { recursive: true, force: true });
+    }
   });
 });

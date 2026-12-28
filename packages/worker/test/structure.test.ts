@@ -19,7 +19,7 @@ type Part = "entry" | "http" | "domain" | "base";
 /** Lowest first: a file may import its own part or any part after it. */
 const RANK: Readonly<Record<Part, number>> = { entry: 0, http: 1, domain: 2, base: 3 };
 
-const DOMAINS: ReadonlySet<string> = new Set(["devices", "buckets"]);
+const DOMAINS: ReadonlySet<string> = new Set(["devices", "buckets", "quotas"]);
 
 type Rule = "layout" | "framework-import" | "upward-import" | "cross-domain" | "foreign-store";
 

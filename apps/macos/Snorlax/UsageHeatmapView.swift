@@ -8,11 +8,11 @@ struct UsageHeatmapView: View {
     let telemetry: TelemetryHeatmap
     var compact: Bool = true
     var showHeader: Bool = true
+    var maxCellHeight: CGFloat? = nil
 
     @State private var hoveredDetail: String?
 
     private var heatmap: UsageHeatmap { telemetry.heatmap }
-    private var gap: CGFloat { compact ? 2.5 : 3.0 }
     private var labelWidth: CGFloat { compact ? 15 : 29 }
     private var labelGap: CGFloat { compact ? 4 : 6 }
     private var cellRadius: CGFloat { compact ? 2 : 2.5 }
@@ -46,11 +46,12 @@ struct UsageHeatmapView: View {
 
             HeatmapGridLayout(
                 weekCount: heatmap.weeks.count,
-                gap: gap,
+                compact: compact,
                 labelWidth: labelWidth,
                 labelGap: labelGap,
                 monthHeaderHeight: 16,
-                fallbackWidth: compact ? 404 : 600
+                fallbackWidth: compact ? 404 : 600,
+                maxCellHeight: maxCellHeight
             ) {
                 ForEach(heatmap.weeks) { week in
                     Text(week.monthLabel ?? "")
@@ -217,24 +218,33 @@ struct UsageHeatmapView: View {
 
 private struct HeatmapGridLayout: Layout {
     let weekCount: Int
-    let gap: CGFloat
+    let compact: Bool
     let labelWidth: CGFloat
     let labelGap: CGFloat
     let monthHeaderHeight: CGFloat
     let fallbackWidth: CGFloat
+    let maxCellHeight: CGFloat?
     private let minimumCellSize: CGFloat = 4
-    private let maximumCellSize: CGFloat = 22
 
-    private func cellSize(for width: CGFloat) -> CGFloat {
-        guard weekCount > 0 else { return 0 }
+    private func metrics(for width: CGFloat) -> (cellWidth: CGFloat, cellHeight: CGFloat, colGap: CGFloat, rowGap: CGFloat) {
+        guard weekCount > 0 else { return (0, 0, 0, 0) }
         let gridWidth = max(1, width - labelWidth - labelGap)
-        let natural = (gridWidth - CGFloat(weekCount - 1) * gap) / CGFloat(weekCount)
-        return min(maximumCellSize, max(minimumCellSize, natural))
+        let colGap: CGFloat = compact ? 2.5 : min(6.0, max(3.0, (gridWidth * 0.0055).rounded()))
+        let cellWidth = max(minimumCellSize, (gridWidth - CGFloat(weekCount - 1) * colGap) / CGFloat(weekCount))
+        let cellHeight: CGFloat
+        if let maxCellHeight {
+            cellHeight = max(minimumCellSize, min(cellWidth, maxCellHeight))
+        } else {
+            cellHeight = cellWidth
+        }
+        let rowGap: CGFloat = compact ? 2.5 : min(colGap, max(3.0, (cellHeight * 0.16).rounded()))
+        return (cellWidth, cellHeight, colGap, rowGap)
     }
 
     private var minimumGridWidth: CGFloat {
         guard weekCount > 0 else { return 0 }
-        return labelWidth + labelGap + CGFloat(weekCount) * minimumCellSize + CGFloat(max(0, weekCount - 1)) * gap
+        let minColGap: CGFloat = compact ? 2.5 : 3.0
+        return labelWidth + labelGap + CGFloat(weekCount) * minimumCellSize + CGFloat(max(0, weekCount - 1)) * minColGap
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -245,20 +255,20 @@ private struct HeatmapGridLayout: Layout {
         } else {
             width = max(fallbackWidth, minimumGridWidth)
         }
-        let cell = cellSize(for: width)
-        let height = monthHeaderHeight + 7 * cell + 6 * gap
+        let m = metrics(for: width)
+        let height = monthHeaderHeight + 7 * m.cellHeight + 6 * m.rowGap
         return CGSize(width: width, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard weekCount > 0 else { return }
-        let cell = cellSize(for: bounds.width)
+        let m = metrics(for: bounds.width)
         let originX = bounds.minX + labelWidth + labelGap
         let gridOriginY = bounds.minY + monthHeaderHeight
 
         // 0..<weekCount: month labels
         for col in 0..<min(weekCount, subviews.count) {
-            let x = originX + CGFloat(col) * (cell + gap)
+            let x = originX + CGFloat(col) * (m.cellWidth + m.colGap)
             subviews[col].place(
                 at: CGPoint(x: x, y: bounds.minY),
                 anchor: .topLeading,
@@ -271,7 +281,7 @@ private struct HeatmapGridLayout: Layout {
         for (idx, row) in dayRows.enumerated() {
             let subviewIdx = weekCount + idx
             guard subviewIdx < subviews.count else { break }
-            let centerY = gridOriginY + CGFloat(row) * (cell + gap) + cell / 2
+            let centerY = gridOriginY + CGFloat(row) * (m.cellHeight + m.rowGap) + m.cellHeight / 2
             subviews[subviewIdx].place(
                 at: CGPoint(x: bounds.minX, y: centerY),
                 anchor: .leading,
@@ -285,12 +295,12 @@ private struct HeatmapGridLayout: Layout {
             for weekday in 0..<7 {
                 let subviewIdx = cellStart + week * 7 + weekday
                 guard subviewIdx < subviews.count else { return }
-                let x = originX + CGFloat(week) * (cell + gap)
-                let y = gridOriginY + CGFloat(weekday) * (cell + gap)
+                let x = originX + CGFloat(week) * (m.cellWidth + m.colGap)
+                let y = gridOriginY + CGFloat(weekday) * (m.cellHeight + m.rowGap)
                 subviews[subviewIdx].place(
                     at: CGPoint(x: x, y: y),
                     anchor: .topLeading,
-                    proposal: ProposedViewSize(width: cell, height: cell)
+                    proposal: ProposedViewSize(width: m.cellWidth, height: m.cellHeight)
                 )
             }
         }

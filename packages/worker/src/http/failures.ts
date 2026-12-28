@@ -4,6 +4,7 @@ import type { HttpError, HttpErrorCode } from "@rivus/snorlax-protocol";
 
 import { bucketsErrors } from "../buckets/buckets.ts";
 import { devicesErrors } from "../devices/devices.ts";
+import { quotasErrors } from "../quotas/quotas.ts";
 
 /**
  * The one table from every failure to its HTTP status and error-body code: the
@@ -11,7 +12,7 @@ import { devicesErrors } from "../devices/devices.ts";
  * else is a 500 with a fixed body, the original going to the logs only.
  */
 
-const useCaseErrors = [...devicesErrors, ...bucketsErrors] as const;
+const useCaseErrors = [...devicesErrors, ...bucketsErrors, ...quotasErrors] as const;
 type UseCaseError = InstanceType<(typeof useCaseErrors)[number]>;
 
 /** Failures found in the request itself, before a use case runs. */

@@ -5,10 +5,15 @@ import {
   httpHealthResponseSchema,
   httpPullResponseSchema,
   httpPushResponseSchema,
+  httpQuotasPullResponseSchema,
+  httpQuotasPushResponseSchema,
   type Bucket,
+  type DeviceQuota,
   type HttpDevice,
   type HttpHealthResponse,
-  type HttpPullResponse
+  type HttpPullResponse,
+  type HttpQuotasPullResponse,
+  type HttpQuotasPushResponse
 } from "@rivus/snorlax-protocol";
 import { Context, Data, Duration, Effect, Layer } from "effect";
 import * as z from "zod/mini";
@@ -260,6 +265,18 @@ type BackendShape = {
     adminToken: string,
     deviceId: string
   ) => Effect.Effect<void, BackendCallFailure>;
+  /** `PUT /v1/devices/:id/quotas`. Returns `undefined` on HTTP 404 for older Workers. */
+  readonly pushQuotas: (
+    baseUrl: string,
+    deviceToken: string,
+    deviceId: string,
+    quotas: readonly DeviceQuota[]
+  ) => Effect.Effect<HttpQuotasPushResponse | undefined, BackendCallFailure>;
+  /** `GET /v1/quotas`. Returns `undefined` on HTTP 404 for older Workers. */
+  readonly pullQuotas: (
+    baseUrl: string,
+    deviceToken: string
+  ) => Effect.Effect<HttpQuotasPullResponse | undefined, BackendCallFailure>;
 };
 
 const createClient = (fetchImpl: BackendFetch): Context.Service.Shape<typeof Backend> => ({
@@ -311,6 +328,24 @@ const createClient = (fetchImpl: BackendFetch): Context.Service.Shape<typeof Bac
           message: described(raw.status, body, `the backend returned ${raw.status}`)
         });
       }
+    }),
+  pushQuotas: (baseUrl, deviceToken, deviceId, quotas) =>
+    Effect.gen(function* () {
+      const url = yield* endpoint(baseUrl, `v1/devices/${encodeURIComponent(deviceId)}/quotas`);
+      const raw = yield* send(fetchImpl, url.toString(), "PUT", deviceToken, { quotas });
+      if (raw.status === 404) {
+        return undefined;
+      }
+      return yield* parseSuccess(raw, 200, httpQuotasPushResponseSchema);
+    }),
+  pullQuotas: (baseUrl, deviceToken) =>
+    Effect.gen(function* () {
+      const url = yield* endpoint(baseUrl, "v1/quotas");
+      const raw = yield* send(fetchImpl, url.toString(), "GET", deviceToken, undefined);
+      if (raw.status === 404) {
+        return undefined;
+      }
+      return yield* parseSuccess(raw, 200, httpQuotasPullResponseSchema);
     })
 });
 
@@ -340,7 +375,8 @@ export const pairedSync = (input: SyncInput) =>
   Effect.gen(function* () {
     const secrets = yield* Secrets;
     const backend = yield* Backend;
-    return (ledger: Ledger) => synchronize({ ...input, secrets, backend, ledger });
+    return (ledger: Ledger, scannedAgents?: ReadonlySet<string>) =>
+      synchronize({ ...input, secrets, backend, ledger, scannedAgents: scannedAgents ?? input.scannedAgents });
   });
 
 /** The prepared scan context the scan commands share: data directory, logger and paired sync. */

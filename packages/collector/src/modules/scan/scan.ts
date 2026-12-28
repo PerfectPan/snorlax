@@ -7,6 +7,7 @@ export interface ScanOutcome {
   readonly records: number;
   readonly failures: number;
   readonly failuresByAgent: Record<string, number>;
+  readonly scannedAgents: ReadonlySet<string>;
   readonly state: unknown;
 }
 
@@ -38,9 +39,11 @@ export async function collectUsage(
   let records = 0;
   let failures = 0;
   const failuresByAgent: Record<string, number> = {};
+  const scannedAgents = new Set<string>();
   for await (const item of scan) {
     if (isUsageRecord(item)) {
       records += 1;
+      scannedAgents.add(item.agent);
       onRecord(item);
       continue;
     }
@@ -50,5 +53,5 @@ export async function collectUsage(
     failures += 1;
     failuresByAgent[item.agent] = (failuresByAgent[item.agent] ?? 0) + 1;
   }
-  return { records, failures, failuresByAgent, state: scan.state };
+  return { records, failures, failuresByAgent, scannedAgents, state: scan.state };
 }

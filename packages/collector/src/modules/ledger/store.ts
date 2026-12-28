@@ -1,4 +1,5 @@
 import { Effect, Exit } from "effect";
+import type { DeviceQuota } from "@rivus/snorlax-protocol";
 
 import type {
   AgentHourKey,
@@ -8,6 +9,7 @@ import type {
   RemoteDeviceRow,
   SessionSeenRow
 } from "../../core/buckets/buckets.ts";
+import { quotaOps } from "./quota-ops.ts";
 import {
   bucketFields,
   bucketOf,
@@ -110,6 +112,10 @@ export interface Ledger {
   setPullCursor(cursor: number): Effect.Effect<void>;
   /** Drops remote rows and sets `pull_cursor` back to 0 (`pair`). */
   resetRemote(): Effect.Effect<void>;
+  readQuotas(): Effect.Effect<DeviceQuota[], LedgerUnreadable>;
+  replaceLocalQuotas(rows: readonly DeviceQuota[]): Effect.Effect<void>;
+  replaceRemoteQuotas(rows: readonly DeviceQuota[]): Effect.Effect<void>;
+  setQuotaSalt(salt: string): Effect.Effect<void>;
 }
 
 type WriteTransaction = (body: () => void) => Effect.Effect<void>;
@@ -234,8 +240,10 @@ const localBucketOps = (path: string, db: SqliteDatabase) => ({
 const remoteSyncOps = (
   path: string,
   db: SqliteDatabase,
+  deviceId: string,
   writeTransaction: WriteTransaction,
-  updatePullCursor: (cursor: number) => void
+  updatePullCursor: (cursor: number) => void,
+  updateQuotaSalt: (salt: string | null) => void
 ) => ({
   readRemoteBuckets: (): Effect.Effect<RemoteBucketRow[], LedgerUnreadable> =>
     Effect.suspend(() =>
@@ -346,11 +354,13 @@ const remoteSyncOps = (
     writeTransaction(() => {
       db.prepare("DELETE FROM remote_buckets").run();
       db.prepare("DELETE FROM remote_devices").run();
-      db.prepare("UPDATE meta SET pull_cursor = 0 WHERE id = 0").run();
+      db.prepare("DELETE FROM quotas WHERE device_id != ? OR account_key LIKE 'acct:%'").run(deviceId);
+      db.prepare("UPDATE meta SET pull_cursor = 0, quota_salt = NULL WHERE id = 0").run();
     }).pipe(
       Effect.tap(() =>
         Effect.sync(() => {
           updatePullCursor(0);
+          updateQuotaSalt(null);
         })
       )
     )
@@ -369,6 +379,9 @@ export const ledgerOn = (
   const updatePullCursor = (cursor: number): void => {
     metaState = { ...metaState, pullCursor: cursor };
   };
+  const updateQuotaSalt = (salt: string | null): void => {
+    metaState = { ...metaState, quotaSalt: salt };
+  };
   return {
     get meta() {
       return metaState;
@@ -381,6 +394,7 @@ export const ledgerOn = (
         (_, exit) => (Exit.isSuccess(exit) ? Effect.void : Effect.sync(() => db.exec("ROLLBACK")))
       ),
     ...localBucketOps(path, db),
-    ...remoteSyncOps(path, db, writeTransaction, updatePullCursor)
+    ...remoteSyncOps(path, db, meta.deviceId, writeTransaction, updatePullCursor, updateQuotaSalt),
+    ...quotaOps(path, db, meta.deviceId, writeTransaction, () => metaState.quotaSalt, updateQuotaSalt)
   };
 };

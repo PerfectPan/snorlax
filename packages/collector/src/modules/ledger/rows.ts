@@ -1,5 +1,15 @@
 import type { UsageRecord } from "@rivus/agent-kit/transcript/usage";
-import { bucketColumnValues } from "@rivus/snorlax-protocol";
+import {
+  bucketColumnValues,
+  quotaAccountKeySchema,
+  quotaBalanceSchema,
+  quotaErrorCodeSchema,
+  quotaProviderIdSchema,
+  quotaSafeLabelSchema,
+  quotaStatusSchema,
+  quotaWindowSchema,
+  type DeviceQuota
+} from "@rivus/snorlax-protocol";
 import { Data, Effect } from "effect";
 import * as z from "zod/mini";
 
@@ -14,6 +24,7 @@ export interface LedgerMeta {
   readonly lastScanCompletedAt: number | null;
   readonly pullCursor: number;
   readonly pricingVersion: string | null;
+  readonly quotaSalt: string | null;
 }
 
 /**
@@ -75,7 +86,8 @@ const metaRowSchema = z.object({
   device_name: z.nullable(z.string()),
   last_scan_completed_at: z.nullable(z.number()),
   pull_cursor: z.number(),
-  pricing_version: z.nullable(z.string())
+  pricing_version: z.nullable(z.string()),
+  quota_salt: z.optional(z.nullable(z.string()))
 });
 
 /** The bucket columns `buckets` and `remote_buckets` share. */
@@ -106,6 +118,21 @@ export const remoteDeviceRowSchema = z.object({
   last_push_at: z.nullable(z.number()),
   revoked: z.number()
 });
+
+export const quotaRowSchema = z.object({
+  device_id: z.string(),
+  provider: quotaProviderIdSchema,
+  account_key: quotaAccountKeySchema,
+  label: z.nullable(quotaSafeLabelSchema),
+  plan: z.nullable(quotaSafeLabelSchema),
+  status: quotaStatusSchema,
+  error_code: z.nullable(quotaErrorCodeSchema),
+  observed_at: z.string(),
+  windows_json: z.string(),
+  balances_json: z.string()
+});
+const quotaWindowsArraySchema = z.array(quotaWindowSchema);
+const quotaBalancesArraySchema = z.array(quotaBalanceSchema);
 
 const scanStateRowSchema = z.object({ state: z.string() });
 const userVersionSchema = z.object({ user_version: z.number() });
@@ -152,7 +179,8 @@ export const readMeta = (path: string, db: SqliteDatabase): Effect.Effect<Ledger
       deviceName: meta.device_name,
       lastScanCompletedAt: meta.last_scan_completed_at,
       pullCursor: meta.pull_cursor,
-      pricingVersion: meta.pricing_version
+      pricingVersion: meta.pricing_version,
+      quotaSalt: meta.quota_salt ?? null
     });
   });
 
@@ -192,6 +220,29 @@ export const bucketOf = (bucket: z.output<typeof bucketRowSchema>): BucketRow =>
   ...bucketFields(bucket),
   dirty: bucket.dirty !== 0
 });
+
+export const quotaOf = (
+  path: string,
+  row: z.output<typeof quotaRowSchema>
+): Effect.Effect<DeviceQuota, LedgerUnreadable> =>
+  Effect.try({
+    try: () => ({
+      deviceId: row.device_id,
+      provider: row.provider,
+      accountKey: row.account_key,
+      label: row.label,
+      plan: row.plan,
+      status: row.status,
+      errorCode: row.error_code,
+      observedAt: row.observed_at,
+      windows: z.parse(quotaWindowsArraySchema, JSON.parse(row.windows_json)),
+      balances: z.parse(quotaBalancesArraySchema, JSON.parse(row.balances_json))
+    }),
+    catch: (error) =>
+      new LedgerUnreadable({
+        message: `${path}: the ledger's quotas table holds unreadable quota JSON: ${errorMessage(error)}`
+      })
+  });
 
 export const bucketParams = (bucket: BucketDelta): SqliteValue[] => bucketColumnValues(bucket);
 

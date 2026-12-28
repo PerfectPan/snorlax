@@ -9,7 +9,7 @@ import * as z from "zod/mini";
 import { describe, expect, it } from "vite-plus/test";
 
 import { SnorlaxPlatform } from "../../modules/platform/platform.ts";
-import { Secrets, storeProgramMissingNotice } from "./secrets.ts";
+import { quotaSecretId, Secrets, storeProgramMissingNotice } from "./secrets.ts";
 
 /**
  * `security -i` and `secret-tool` through stub scripts. The token is written on stdin and must not appear in
@@ -307,6 +307,61 @@ process.exit(36);
       expect(error._tag).toBe("KeychainUnavailable");
       expect(error.message).toContain("36");
       expect(error.message).not.toContain(TOKEN);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it("allows leading-dash base64url device tokens, rejects non-ASCII or quoted secrets, and isolates SNORLAX_DEVICE_TOKEN from quota secrets", async () => {
+    const home = await mkdtemp(join(tmpdir(), "snorlax-keychain-safety-"));
+    const logPath = join(home, "security.log");
+    const storePath = join(home, "items.json");
+    const stubPath = join(home, "security-stub");
+    const dashToken = "-abcDEF_0123456789-xyzABC_0123456789-012345";
+    try {
+      await writeFile(stubPath, securityStub);
+      await chmod(stubPath, 0o755);
+      await writeFile(logPath, "");
+      const platform = createNodePlatform({
+        home,
+        env: {
+          PATH: "/usr/bin:/bin",
+          SNORLAX_SECURITY: stubPath,
+          STUB_LOG: logPath,
+          STUB_STORE: storePath
+        }
+      });
+      const secrets = await Effect.runPromise(
+        Effect.gen(function* () {
+          return yield* Secrets;
+        }).pipe(Effect.provide(Layer.provide(Secrets.keychain, Layer.succeed(SnorlaxPlatform, platform))))
+      );
+      await Effect.runPromise(secrets.store(DEVICE, dashToken));
+      expect(await Effect.runPromise(secrets.read(DEVICE))).toBe(dashToken);
+      for (const bad of ['sk-"quoted"', "sk-café"]) {
+        const failed = await Effect.runPromise(
+          Effect.flip(secrets.store(quotaSecretId(DEVICE, "zhipu", "default"), bad))
+        );
+        expect(failed._tag).toBe("KeychainUnavailable");
+      }
+
+      const envSecrets = await Effect.runPromise(
+        Effect.gen(function* () {
+          return yield* Secrets;
+        }).pipe(
+          Effect.provide(
+            Layer.provide(
+              Secrets.keychain,
+              Layer.succeed(SnorlaxPlatform, {
+                ...platform,
+                env: { ...platform.env, SNORLAX_DEVICE_TOKEN: "env-device-token" }
+              })
+            )
+          )
+        )
+      );
+      expect(await Effect.runPromise(envSecrets.read(DEVICE))).toBe("env-device-token");
+      expect(await Effect.runPromise(envSecrets.read(quotaSecretId(DEVICE, "zhipu", "default")))).toBeUndefined();
     } finally {
       await rm(home, { recursive: true, force: true });
     }

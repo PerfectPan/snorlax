@@ -45,6 +45,7 @@ final class MenuModel: ObservableObject {
     private var publisher: AppGroupSnapshotPublisher?
     let pairing: PairingModel
     let pricingRebuild: PricingRebuildModel
+    let quotaSettings: QuotaSettingsModel
     let loginItem: LoginItemModel
 
     init() {
@@ -53,6 +54,7 @@ final class MenuModel: ObservableObject {
         let client = CollectorClient(executable: CollectorBundle.launcherURL())
         self.client = client
         pricingRebuild = PricingRebuildModel(client: client)
+        quotaSettings = QuotaSettingsModel(client: client)
         loginItem = LoginItemModel()
         reloader = WidgetCenterReloader()
         let watcher = SnapshotWatcher(scheduler: DispatchWatchScheduler())
@@ -73,6 +75,9 @@ final class MenuModel: ObservableObject {
         pricingRebuild.refreshSnapshot = { [weak self] in
             self?.reloadSnapshot()
             await self?.reloadDeviceName()
+        }
+        quotaSettings.onDidMutate = { [weak self] in
+            self?.reloadSnapshot()
         }
         Task { bootstrap() }
     }
@@ -171,7 +176,7 @@ final class MenuModel: ObservableObject {
         Task {
             defer { refreshing = false }
             do {
-                _ = try await client.run(["refresh"], as: RefreshResult.self)
+                _ = try await client.run(["refresh", "--quota"], as: RefreshResult.self)
                 reloadSnapshot()
                 await reloadDeviceName()
             } catch {

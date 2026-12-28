@@ -7,14 +7,18 @@ import {
   httpDeviceRegisterRequestSchema,
   httpPullQuerySchema,
   httpPushRequestSchema,
+  httpQuotasPushRequestSchema,
   type HttpDeviceRegisterResponse,
   type HttpDevicesResponse,
   type HttpHealthResponse,
   type HttpPullResponse,
-  type HttpPushResponse
+  type HttpPushResponse,
+  type HttpQuotasPullResponse,
+  type HttpQuotasPushResponse
 } from "@rivus/snorlax-protocol";
 
 import { pullBuckets, pushBuckets } from "../buckets/buckets.ts";
+import { pullQuotas, pushQuotas } from "../quotas/quotas.ts";
 import type { D1Database } from "../db.ts";
 import {
   authenticateDevice,
@@ -128,6 +132,23 @@ export const createApp = ({ db, adminToken, now }: AppDeps): Hono<AppEnv> => {
   app.get("/v1/buckets", anyDevice, sValidator("query", httpPullQuerySchema, rejectInvalid), async (c) =>
     c.json((await pullBuckets(db, c.req.valid("query"))) satisfies HttpPullResponse)
   );
+
+  app.put(
+    "/v1/devices/:id/quotas",
+    anyDevice,
+    limitBody,
+    requireJson,
+    sValidator("json", httpQuotasPushRequestSchema, rejectInvalid),
+    async (c) => {
+      const result = await pushQuotas(
+        { db, now },
+        { deviceId: c.get("device").id, pathDeviceId: c.req.param("id"), quotas: c.req.valid("json").quotas }
+      );
+      return c.json(result satisfies HttpQuotasPushResponse);
+    }
+  );
+
+  app.get("/v1/quotas", anyDevice, async (c) => c.json((await pullQuotas(db)) satisfies HttpQuotasPullResponse));
 
   app.get("/v1/devices", anyDevice, async (c) => {
     const devices = (await listDevices(db)).map((device) => ({

@@ -121,6 +121,32 @@ Schemas are versioned. The app rejects an unsupported newer schema with an updat
 models and protocol JSON schemas are committed and regeneration is checked in CI. Bucket schema additions need
 compatible defaults in the protocol, local ledger and D1; migrations remain additive.
 
+## Account quotas and balances
+
+Ledger schema `v3` adds `meta.quota_salt` and `quotas`; the Worker migration `0003_quotas.sql`
+adds `quota_meta` (one random 32-byte hex `quota_salt`) and `quotas`. Devices replace their own quota snapshot
+atomically via `PUT /v1/devices/:id/quotas` and pull active (non-revoked) devices via `GET /v1/quotas`. Older
+Workers returning HTTP `404` for those endpoints are tolerated cleanly.
+
+Deduplication uses two tracks via `accountKey`:
+
+- **OAuth CLI (`codex`, `agy`)**: `acct:<first 16 hex of HMAC-SHA256(quotaSalt, provider:normalizedAccountId)>`. Raw
+  emails and account IDs never leave the machine. Superseded local `acct:*` rows are pruned after 7 days.
+- **API key (`zhipu`, `deepseek`)**: `slot:<name>` (default `slot:default`, named slots such as `slot:sub2` for
+  multiple accounts). Multiple keys pointing to the same account share a slot without hashing secrets. API keys live
+  only in the OS keychain (`quota:<deviceId>:<provider>:<slot>`), never in `config.json`, `ledger.db`, or `snapshot.json`.
+
+Background `snorlax refresh` probes upstream providers only when forced (`--quota` / manual `Sync`), when no local row
+exists yet, when incremental log scanning returned records from associated agents (`codex` -> `codex`, `agy` ->
+`agy`, API providers -> other agents), or when a previously observed window crossed `resetsAt`. A fresh `status: "ok"`
+snapshot from another device within 4 minutes suppresses redundant background probes. During a refresh, remote quotas
+and `quotaSalt` are pulled first, due local targets are probed concurrently (8 s timeout each), and updated local rows
+are pushed back in the same run.
+
+Snapshots include optional `quotas` (all active, non-revoked devices' sanitized per-device quota rows) when non-empty;
+views deduplicate across devices in All Devices scope (preferring `status: "ok"` then newest `observedAt`) and filter
+by `deviceId` in single-device scope.
+
 ## Sync and backend
 
 The API is defined in [`http.ts`](../../packages/protocol/src/http.ts) and

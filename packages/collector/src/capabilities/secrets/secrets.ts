@@ -15,21 +15,21 @@ type SecretsShape = {
   readonly delete: (deviceId: string) => Effect.Effect<void, KeychainUnavailable | StoreBinaryMissing>;
 };
 
-/**
- * `SNORLAX_DEVICE_TOKEN`, when set and non-empty, is the token `read` returns for every device id. Store and
- * delete still talk to the implementation, so a test can inject a token without a keychain.
- */
 const withOverride = (env: Platform["env"], service: SecretsShape): SecretsShape => ({
   read: (deviceId) => {
-    const override = env.SNORLAX_DEVICE_TOKEN;
-    if (override !== undefined && override !== "") {
-      return Effect.succeed(override);
+    // `SNORLAX_DEVICE_TOKEN` overrides only device IDs, never `quota:*` API-key slots.
+    if (!deviceId.startsWith("quota:") && env.SNORLAX_DEVICE_TOKEN) {
+      return Effect.succeed(env.SNORLAX_DEVICE_TOKEN);
     }
     return service.read(deviceId);
   },
   store: (deviceId, token) => service.store(deviceId, token),
   delete: (deviceId) => service.delete(deviceId)
 });
+
+/** Device-scoped keychain identifier for an API-key quota slot. */
+export const quotaSecretId = (deviceId: string, provider: "zhipu" | "deepseek", slot: string): string =>
+  `quota:${deviceId}:${provider}:${slot}`;
 
 /**
  * The device token store. One Layer per implementation, picked by `cli/bin.ts` from

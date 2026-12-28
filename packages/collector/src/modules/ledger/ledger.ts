@@ -6,6 +6,7 @@ import type { RefreshResult, SyncState } from "@rivus/snorlax-protocol";
 import { Data, Effect, type Scope } from "effect";
 
 import { errorMessage } from "../../core/error-message/error-message.ts";
+import { filterActiveDeviceQuotas, sortDeviceQuotas } from "../../core/quotas/quotas.ts";
 import { buildSnapshot } from "../../core/snapshot/snapshot.ts";
 import { readConfig, type ConfigInvalid } from "../config/config.ts";
 import type { LogFieldValue, Logger } from "../log/log.ts";
@@ -156,7 +157,7 @@ export interface ScanAndCommitDeps<E = never> {
    * so the sync flow lives with the backend client and is passed in. Omitted, the run reports unpaired and
    * does not touch a keychain.
    */
-  readonly sync?: (ledger: Ledger) => Effect.Effect<SyncReport, E>;
+  readonly sync?: (ledger: Ledger, scannedAgents: ReadonlySet<string>) => Effect.Effect<SyncReport, E>;
 }
 
 /** What a command adds to the shared run: where its scan starts and the summary line it logs. */
@@ -259,19 +260,26 @@ export const scanAndCommit = <E>(
       const ledger = yield* openLedger({ fs: platform.fs, sqlite }, dataDir);
       const scanned = yield* commitScan(platform, ledger, run.window(ledger, now), now, pricing);
       const report: SyncReport =
-        deps.sync === undefined ? { state: "unpaired", pushed: 0, pulled: 0, at: null } : yield* deps.sync(ledger);
+        deps.sync === undefined
+          ? { state: "unpaired", pushed: 0, pulled: 0, at: null }
+          : yield* deps.sync(ledger, scanned.scannedAgents);
       const config = yield* readConfig(platform, dataDir);
-      const snapshot = buildSnapshot({
+      const remoteDevices = yield* ledger.readRemoteDevices();
+      const quotas = sortDeviceQuotas(
+        filterActiveDeviceQuotas(yield* ledger.readQuotas(), remoteDevices, ledger.meta.deviceId)
+      );
+      const snapshotInput = {
         now,
         timeZone: deps.timeZone,
         thisDevice: { id: ledger.meta.deviceId, name: config.deviceName ?? null },
         buckets: yield* ledger.readBuckets(),
         remoteBuckets: yield* ledger.readRemoteBuckets(),
-        remoteDevices: yield* ledger.readRemoteDevices(),
+        remoteDevices,
         lastScanAt: now,
         failuresByAgent: scanned.failuresByAgent,
         sync: { state: report.state, at: report.at }
-      });
+      };
+      const snapshot = buildSnapshot(quotas.length > 0 ? { ...snapshotInput, quotas } : snapshotInput);
       yield* writeSnapshot(platform, dataDir, snapshot);
       const fields: Record<string, LogFieldValue> = {
         ...run.fields,

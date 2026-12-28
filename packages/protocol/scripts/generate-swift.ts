@@ -61,6 +61,41 @@ const sharedDefs: readonly SharedDef[] = [
   {
     name: "HourlyProfileEntry",
     keys: ["costUsd", "hourOfDay", "requests", "tokens"]
+  },
+  {
+    name: "QuotaWindow",
+    keys: [
+      "group",
+      "id",
+      "label",
+      "limit",
+      "remaining",
+      "remainingPercent",
+      "resetsAt",
+      "unit",
+      "used",
+      "usedPercent",
+      "windowSeconds"
+    ]
+  },
+  {
+    name: "QuotaBalance",
+    keys: ["available", "granted", "id", "limit", "remaining", "toppedUp", "unit", "unlimited"]
+  },
+  {
+    name: "DeviceQuota",
+    keys: [
+      "accountKey",
+      "balances",
+      "deviceId",
+      "errorCode",
+      "label",
+      "observedAt",
+      "plan",
+      "provider",
+      "status",
+      "windows"
+    ]
   }
 ];
 
@@ -73,7 +108,10 @@ const titles: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     "properties/status/properties/sync": "SnapshotSync"
   },
   status: { "properties/sync": "StatusSync" },
-  "refresh-result": { "properties/sync": "RefreshSync" }
+  "refresh-result": { "properties/sync": "RefreshSync" },
+  "quota-result": {
+    "properties/targets/items": "QuotaTarget"
+  }
 };
 
 const asObject = (value: Json): JsonObject | undefined => {
@@ -105,9 +143,36 @@ const matchSharedDef = (value: JsonObject): SharedDef | undefined => {
   );
 };
 
+const ENUM_TITLES: Readonly<Record<string, string>> = {
+  state: "SyncState",
+  provider: "QuotaProvider",
+  region: "QuotaRegion",
+  errorCode: "QuotaErrorCode"
+};
+
+const enumTitle = (last: string | undefined, values: readonly unknown[]): string | undefined => {
+  if (last === undefined) {
+    return undefined;
+  }
+  const direct = ENUM_TITLES[last];
+  if (direct !== undefined) {
+    return direct;
+  }
+  if (last === "kind" && values.includes("cli")) {
+    return "QuotaTargetKind";
+  }
+  if (last === "unit") {
+    return values.includes("CNY") ? "QuotaBalanceUnit" : "QuotaUnit";
+  }
+  if (last === "status" && values.includes("unsupported")) {
+    return "QuotaStatus";
+  }
+  return undefined;
+};
+
 const withTitle = (node: JsonObject, fileName: string, path: readonly string[]): JsonObject => {
   const fromTable = titles[fileName]?.[path.join("/")];
-  const title = path.at(-1) === "state" && Array.isArray(node.enum) ? "SyncState" : fromTable;
+  const title = Array.isArray(node.enum) ? (enumTitle(path.at(-1), node.enum) ?? fromTable) : fromTable;
   if (title === undefined || node.title !== undefined) {
     return node;
   }
@@ -128,18 +193,19 @@ const prepareSchema = (document: Json, fileName: string): Json => {
     if (object === undefined) {
       return node;
     }
-    const matched = matchSharedDef(object);
-    if (matched !== undefined) {
-      if (!captured.has(matched.name)) {
-        captured.set(matched.name, object);
-      }
-      return { $ref: `#/$defs/${matched.name}` };
-    }
     const next: JsonObject = {};
     for (const [key, value] of Object.entries(object)) {
       next[key] = walk(value, [...path, key]);
     }
-    return withTitle(next, fileName, path);
+    const titled = withTitle(next, fileName, path);
+    const matched = matchSharedDef(titled);
+    if (matched !== undefined) {
+      if (!captured.has(matched.name)) {
+        captured.set(matched.name, titled);
+      }
+      return { $ref: `#/$defs/${matched.name}` };
+    }
+    return titled;
   };
   const transformed = walk(document, []);
   if (captured.size === 0) {

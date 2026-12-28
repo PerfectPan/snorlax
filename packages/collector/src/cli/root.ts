@@ -4,6 +4,7 @@ import { Context, Data, Effect, Layer, Option } from "effect";
 import { doctorCommand } from "../commands/doctor/command.ts";
 import { installCommand } from "../commands/install/command.ts";
 import { pairCommand } from "../commands/pair/command.ts";
+import { quotaCommand } from "../commands/quota/command.ts";
 import { rebuildCommand } from "../commands/rebuild/command.ts";
 import { refreshCommand } from "../commands/refresh/command.ts";
 import { snapshotCommand } from "../commands/snapshot/command.ts";
@@ -120,6 +121,7 @@ export const rootCommand = Command.make("snorlax", {}, () =>
     commandOf(refreshCommand),
     commandOf(rebuildCommand),
     commandOf(pairCommand),
+    commandOf(quotaCommand),
     commandOf(unpairCommand),
     commandOf(installCommand),
     commandOf(uninstallCommand)

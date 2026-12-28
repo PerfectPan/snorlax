@@ -20,6 +20,13 @@ const toHex = (bytes: Uint8Array): string => {
 /** The SHA-256 hex digest a device token is stored and looked up by. */
 export const hashToken = async (token: string): Promise<string> => toHex(await sha256(token));
 
+/** Random hex string of `byteLength` cryptographically random bytes. */
+export const generateRandomHex = (byteLength: number): string => {
+  const bytes = new Uint8Array(byteLength);
+  crypto.getRandomValues(bytes);
+  return toHex(bytes);
+};
+
 /** A fresh device token: 32 random bytes, base64url without padding (43 characters). */
 export const generateDeviceToken = (): string => {
   const bytes = new Uint8Array(32);

@@ -149,6 +149,7 @@ struct SettingsView: View {
                 }
             }
             SyncSection(pairing: model.pairing)
+            QuotasSection(quotas: model.quotaSettings)
             Section("Launch at login") {
                 Toggle("Launch at login", isOn: Binding(
                     get: { loginItem.enabled },
@@ -224,12 +225,14 @@ struct SettingsView: View {
             model.loadDeviceName()
             model.pairing.apply(status: model.snapshotStatus)
             Task { await model.pairing.loadDefaultDeviceName() }
+            Task { await model.quotaSettings.load() }
         }
         .onChange(of: model.snapshotStatus) { _, status in
             model.pairing.apply(status: status)
         }
         .onDisappear {
             model.pairing.settingsDisappeared()
+            model.quotaSettings.settingsDisappeared()
         }
     }
 
@@ -311,6 +314,89 @@ private struct SyncSection: View {
                 .disabled(!pairing.canPair)
             }
             if let notice = pairing.notice {
+                Text(notice)
+                    .font(.caption)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+}
+
+private struct QuotasSection: View {
+    @ObservedObject var quotas: QuotaSettingsModel
+
+    private func cliBinding(_ provider: QuotaProvider) -> Binding<Bool> {
+        Binding(
+            get: { quotas.targets.first(where: { $0.provider == provider })?.enabled ?? true },
+            set: { enabled in Task { await quotas.setCliProvider(provider, enabled: enabled) } }
+        )
+    }
+
+    private var apiTargets: [QuotaTarget] {
+        quotas.targets.filter { $0.kind == .api }
+    }
+
+    var body: some View {
+        Section("Quotas") {
+            Toggle("Codex CLI", isOn: cliBinding(.codex))
+                .disabled(quotas.running)
+            Toggle("Antigravity CLI", isOn: cliBinding(.agy))
+                .disabled(quotas.running)
+
+            if !apiTargets.isEmpty {
+                ForEach(Array(apiTargets.enumerated()), id: \.offset) { _, target in
+                    HStack {
+                        let slot = target.slot ?? "default"
+                        let regionText = target.region.map { " (\($0.rawValue))" } ?? ""
+                        let labelText = target.label.map { " · \($0)" } ?? ""
+                        Text("\(QuotaDialBuilder.providerDisplayName(target.provider)) \(slot)\(regionText)\(labelText)")
+                        Spacer()
+                        Text(target.hasKey ? "key available" : "missing")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Button("Remove", role: .destructive) {
+                            Task { await quotas.removeApiAccount(provider: target.provider, slot: slot) }
+                        }
+                        .disabled(quotas.running)
+                    }
+                }
+            }
+
+            Picker("Provider", selection: $quotas.selectedProvider) {
+                Text("Zhipu").tag(QuotaProvider.zhipu)
+                Text("DeepSeek").tag(QuotaProvider.deepseek)
+            }
+            .disabled(quotas.running)
+
+            if quotas.selectedProvider == .zhipu {
+                Picker("Region", selection: $quotas.selectedRegion) {
+                    Text("CN (bigmodel.cn)").tag(Region.cn)
+                    Text("Global (z.ai)").tag(Region.global)
+                }
+                .disabled(quotas.running)
+            }
+
+            TextField("Slot", text: $quotas.slotDraft)
+                .autocorrectionDisabled()
+                .disabled(quotas.running)
+
+            TextField("Label (optional)", text: $quotas.labelDraft)
+                .autocorrectionDisabled()
+                .disabled(quotas.running)
+
+            SecureField("API Key", text: $quotas.apiKeyDraft)
+                .disabled(quotas.running)
+
+            Text("API keys are sent over stdin to the OS keychain and cleared immediately from memory when saved, failed, or when this window closes.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Button("Save Key") {
+                Task { await quotas.saveApiAccount() }
+            }
+            .disabled(!quotas.canSaveApiKey)
+
+            if let notice = quotas.notice {
                 Text(notice)
                     .font(.caption)
                     .textSelection(.enabled)

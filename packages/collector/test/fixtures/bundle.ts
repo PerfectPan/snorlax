@@ -80,7 +80,8 @@ export const bundleEnv = (where: BundleHome): Record<string, string> => {
     SNORLAX_SYSTEMCTL: systemctl,
     SNORLAX_SECURITY: security,
     SNORLAX_SECRET_TOOL: secretTool,
-    PATH: "/usr/bin:/bin"
+    PATH: "/usr/bin:/bin",
+    SNORLAX_STRICT_PATH: where.extraEnv?.SNORLAX_STRICT_PATH ?? "1"
   };
   if (where.omitSnorlaxHome !== true) {
     env.SNORLAX_HOME = where.dataDir ?? join(where.home, "data");

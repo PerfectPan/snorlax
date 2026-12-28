@@ -1,6 +1,7 @@
 import * as z from "zod/mini";
 
 import { bucketSchema, strictBucketSchema } from "./bucket.ts";
+import { deviceQuotaSchema, quotaSaltSchema, strictDeviceQuotaSchema } from "./quota.ts";
 import { deviceIdSchema, nonNegativeIntSchema, utcTimestampSchema } from "./shared.ts";
 
 /**
@@ -84,6 +85,26 @@ export const httpHealthResponseSchema = z.object({
   ok: z.literal(true)
 });
 export type HttpHealthResponse = z.output<typeof httpHealthResponseSchema>;
+
+/** Request body of `PUT /v1/devices/:id/quotas`: replaces every quota row owned by `:id`. */
+export const httpQuotasPushRequestSchema = z.strictObject({
+  quotas: z.array(strictDeviceQuotaSchema).check(z.maxLength(32))
+});
+export type HttpQuotasPushRequest = z.output<typeof httpQuotasPushRequestSchema>;
+
+/** Response body of `PUT /v1/devices/:id/quotas`. */
+export const httpQuotasPushResponseSchema = z.object({
+  updated: nonNegativeIntSchema,
+  quotaSalt: quotaSaltSchema
+});
+export type HttpQuotasPushResponse = z.output<typeof httpQuotasPushResponseSchema>;
+
+/** Response body of `GET /v1/quotas`. */
+export const httpQuotasPullResponseSchema = z.object({
+  quotaSalt: quotaSaltSchema,
+  quotas: z.array(deviceQuotaSchema)
+});
+export type HttpQuotasPullResponse = z.output<typeof httpQuotasPullResponseSchema>;
 
 /**
  * Error body codes: `invalid-body` 400, `unauthorized` 401, `forbidden` 403, `not-found` 404,

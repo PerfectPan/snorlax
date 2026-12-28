@@ -1,5 +1,6 @@
 import * as z from "zod/mini";
 
+import { quotaProviderIdSchema, quotaRegionSchema, quotaSafeLabelSchema, quotaSlotNameSchema } from "./quota.ts";
 import {
   agentIdSchema,
   deviceIdSchema,
@@ -131,6 +132,26 @@ export const statusSchema = z.object({
   agents: z.array(detectedAgentSchema)
 });
 export type Status = z.output<typeof statusSchema>;
+
+/** One configured quota account target reported by `snorlax quota ... --json`. */
+export const quotaConfiguredTargetSchema = z.object({
+  provider: quotaProviderIdSchema,
+  kind: z.enum(["cli", "api"]),
+  slot: z.nullable(quotaSlotNameSchema),
+  region: z.nullable(quotaRegionSchema),
+  label: z.nullable(quotaSafeLabelSchema),
+  enabled: z.boolean(),
+  hasKey: z.boolean()
+});
+export type QuotaConfiguredTarget = z.output<typeof quotaConfiguredTargetSchema>;
+
+/** Success body of `snorlax quota list|set|remove|enable|disable --json`. */
+export const quotaCommandResultSchema = z.object({
+  schemaVersion: schemaVersionSchema,
+  ok: z.literal(true),
+  targets: z.array(quotaConfiguredTargetSchema)
+});
+export type QuotaCommandResult = z.output<typeof quotaCommandResultSchema>;
 
 /** One `doctor` check result. */
 export const doctorCheckSchema = z.object({

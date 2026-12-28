@@ -440,6 +440,7 @@ public struct TelemetryDeck: Equatable, Sendable {
     public let peakSharePercent: Double
     public let offPeakSharePercent: Double
     public let telemetryHeatmap: TelemetryHeatmap?
+    public let quotaDials: [QuotaDial]
 
     /// Whether the patchbay agent dropdown applies and should be shown.
     public var showsPatchbayAgentFilter: Bool {
@@ -690,6 +691,11 @@ public enum TelemetryDeckBuilder {
         )
 
         let syncInfo = buildSyncBadge(snapshot.status, now: now, timeZone: zone)
+        let quotaDials = QuotaDialBuilder.build(
+            quotas: snapshot.quotas ?? [],
+            deviceScope: effectiveDeviceScope,
+            now: now
+        )
 
         return TelemetryDeck(
             window: window,
@@ -723,7 +729,8 @@ public enum TelemetryDeckBuilder {
             hasProfile24h: profileInfo.hasData,
             peakSharePercent: profileInfo.peakShare,
             offPeakSharePercent: profileInfo.offPeakShare,
-            telemetryHeatmap: telemetryHeatmap
+            telemetryHeatmap: telemetryHeatmap,
+            quotaDials: quotaDials
         )
     }
 

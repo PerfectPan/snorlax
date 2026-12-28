@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "targets": [
+    {
+      "provider": "codex",
+      "kind": "cli",
+      "slot": null,
+      "region": null,
+      "label": null,
+      "enabled": true,
+      "hasKey": false
+    },
+    {
+      "provider": "deepseek",
+      "kind": "api",
+      "slot": "default",
+      "region": null,
+      "label": null,
+      "enabled": true,
+      "hasKey": true
+    }
+  ]
+}

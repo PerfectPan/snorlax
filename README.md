@@ -22,8 +22,13 @@ each machine
 - **Non-invasive.** The collector only reads the files the agents already write. It installs no hooks or plugins
   and changes no agent configuration. Log decoding comes from
   [`@rivus/agent-kit`](https://github.com/PerfectPan/agent-kit).
-- **Numbers only.** What leaves a machine is hourly totals keyed by device, agent and model name. Prompts, paths,
-  project names and session ids stay local.
+- **Numbers only.** What leaves a machine is hourly totals keyed by device, agent and model name, plus optional
+  sanitized account quota snapshots (`acct:<16 hex>` HMAC fingerprints or slot names, numeric windows/balances).
+  Prompts, paths, project names, session ids, emails and API keys stay local.
+- **Account quotas & balances.** Track Zhipu GLM Coding Plan windows, Codex rate limits, DeepSeek balances, and
+  Antigravity CLI quotas via `snorlax quota list|set|remove|enable|disable` (API keys sent over `stdin` into the OS
+  keychain) and `snorlax refresh --quota`. Background refreshes only probe upstream when agent activity or a window
+  reset warrants it.
 - **Your own backend.** Sync goes through a Worker deployed to your Cloudflare account. Without one, snorlax works
   on a single machine. Any service that implements the same HTTP interface can replace it.
 - **Linux too.** On Linux machines the collector runs headless and only uploads. Install and the systemd timer are described in [docs/guides/linux.md](docs/guides/linux.md). Pairing a machine is described in [docs/guides/pairing.md](docs/guides/pairing.md).

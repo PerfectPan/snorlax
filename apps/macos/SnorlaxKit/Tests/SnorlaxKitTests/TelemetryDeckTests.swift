@@ -45,6 +45,7 @@ final class TelemetryDeckTests: XCTestCase {
         byDevice: [ByDevice] = [],
         byAgent: [ByAgent] = [],
         byModel: [ByModel] = [],
+        quotas: [DeviceQuota]? = nil,
         totals: Totals? = nil,
         generatedAt: String = "2026-06-15T14:30:00Z",
         timeZone: String = "UTC"
@@ -59,6 +60,7 @@ final class TelemetryDeckTests: XCTestCase {
             generatedAt: generatedAt,
             hourlyProfile30D: hourlyProfile30D,
             hourlyToday: hourlyToday,
+            quotas: quotas,
             schemaVersion: 1,
             status: SnapshotStatus(
                 failuresByAgent: [:],
@@ -667,5 +669,224 @@ final class TelemetryDeckTests: XCTestCase {
         )
         XCTAssertFalse(legacyDeck.showsPatchbayAgentFilter)
         XCTAssertEqual(legacyDeck.filterPatchbay(PatchbayFilter(agentId: "codex")).rows.map(\.model), ["model-legacy"])
+    }
+
+    func testQuotaDialsPromoteBottleneckAndFlagLowBalancesAndResetExpiry() {
+        let now = UsageFormat.instant("2026-06-15T14:30:00Z")!
+        let devA = "6f1c8d2e-4a3b-4c5d-9e6f-7a8b9c0d1e2f"
+        let devB = "0b2a4d6c-8e9f-4a1b-b3c5-d7e9f0a1b2c3"
+        let codex = DeviceQuota(
+            accountKey: "acct:0123456789abcdef",
+            balances: [],
+            deviceId: devA,
+            errorCode: nil,
+            label: "Work",
+            observedAt: "2026-06-15T14:00:00Z",
+            plan: "pro",
+            provider: .codex,
+            status: .ok,
+            windows: [
+                QuotaWindow(group: nil, id: "5h", label: "5h", limit: nil, remaining: nil, remainingPercent: 80, resetsAt: "2026-06-15T17:00:00Z", unit: nil, used: nil, usedPercent: 20, windowSeconds: 18_000),
+                QuotaWindow(group: nil, id: "7d", label: "7d", limit: nil, remaining: nil, remainingPercent: 12, resetsAt: "2026-06-18T00:00:00Z", unit: nil, used: nil, usedPercent: 88, windowSeconds: 604_800)
+            ]
+        )
+        let deepseekLow = DeviceQuota(
+            accountKey: "slot:default",
+            balances: [QuotaBalance(available: true, granted: nil, id: "cny", limit: nil, remaining: 8.5, toppedUp: nil, unit: .cny, unlimited: false)],
+            deviceId: devB,
+            errorCode: nil,
+            label: nil,
+            observedAt: "2026-06-15T14:20:00Z",
+            plan: nil,
+            provider: .deepseek,
+            status: .ok,
+            windows: []
+        )
+        let zhipuExpired = DeviceQuota(
+            accountKey: "slot:sub2",
+            balances: [],
+            deviceId: devA,
+            errorCode: nil,
+            label: nil,
+            observedAt: "2026-06-15T10:00:00Z",
+            plan: "max",
+            provider: .zhipu,
+            status: .ok,
+            windows: [
+                QuotaWindow(group: nil, id: "5h", label: "5h", limit: nil, remaining: nil, remainingPercent: 10, resetsAt: "2026-06-15T14:00:00Z", unit: nil, used: nil, usedPercent: 90, windowSeconds: 18_000)
+            ]
+        )
+
+        let snap = makeSnapshot(
+            byDevice: [
+                ByDevice(daily: nil, deviceId: devA, hourlyProfile30D: nil, hourlyToday: nil, isThisDevice: true, last180D: nil, last30D: makeWindowTotal(), last7D: makeWindowTotal(), lastPushAt: nil, name: "A", today: makeWindowTotal()),
+                ByDevice(daily: nil, deviceId: devB, hourlyProfile30D: nil, hourlyToday: nil, isThisDevice: false, last180D: nil, last30D: makeWindowTotal(), last7D: makeWindowTotal(), lastPushAt: nil, name: "B", today: makeWindowTotal())
+            ],
+            quotas: [codex, deepseekLow, zhipuExpired]
+        )
+
+        let allDeck = TelemetryDeckBuilder.build(snapshot: snap, deviceScope: .all, now: now, timeZone: utc)
+        XCTAssertEqual(allDeck.quotaDials.count, 3)
+        XCTAssertEqual(allDeck.quotaDials.map(\.provider), [.zhipu, .codex, .deepseek])
+
+        let zpDial = allDeck.quotaDials[0]
+        XCTAssertTrue(zpDial.subtitle.contains("resetting"))
+        XCTAssertFalse(zpDial.isWarning)
+        XCTAssertEqual(zpDial.centerText, "100%")
+        XCTAssertEqual(zpDial.title, "Zhipu · sub2")
+
+        let codexDial = allDeck.quotaDials[1]
+        XCTAssertEqual(codexDial.notchText, "7D")
+        XCTAssertEqual(codexDial.centerText, "12%")
+        XCTAssertEqual(codexDial.innerProgress ?? -1, 0.8, accuracy: 0.001)
+        XCTAssertTrue(codexDial.isWarning)
+        XCTAssertEqual(codexDial.title, "Codex · Work")
+
+        let dsDial = allDeck.quotaDials[2]
+        XCTAssertEqual(dsDial.notchText, "CNY")
+        XCTAssertTrue(dsDial.isWarning)
+
+        let devADeck = TelemetryDeckBuilder.build(snapshot: snap, deviceScope: .device(devA), now: now, timeZone: utc)
+        XCTAssertEqual(devADeck.quotaDials.map(\.provider), [.zhipu, .codex])
+    }
+
+    func testQuotaDialsHandleCountOnlyExhaustedHugeBalancesAndSharedSlotsAcrossDevices() {
+        let now = UsageFormat.instant("2026-06-15T14:30:00Z")!
+        let devA = "6f1c8d2e-4a3b-4c5d-9e6f-7a8b9c0d1e2f"
+        let devB = "0b2a4d6c-8e9f-4a1b-b3c5-d7e9f0a1b2c3"
+
+        let agyExhausted = DeviceQuota(
+            accountKey: "slot:default",
+            balances: [],
+            deviceId: devA,
+            errorCode: nil,
+            label: nil,
+            observedAt: "2026-06-15T14:00:00Z",
+            plan: nil,
+            provider: .agy,
+            status: .ok,
+            windows: [
+                QuotaWindow(group: nil, id: "daily", label: "Daily", limit: nil, remaining: 0, remainingPercent: nil, resetsAt: "2026-06-16T00:00:00Z", unit: .requests, used: nil, usedPercent: nil, windowSeconds: 86_400)
+            ]
+        )
+        let agyDial = QuotaDialBuilder.dial(for: agyExhausted, now: now)
+        XCTAssertTrue(agyDial.isWarning)
+        XCTAssertEqual(agyDial.centerText, "0")
+        XCTAssertEqual(agyDial.outerProgress ?? -1, 0.08, accuracy: 0.0001)
+
+        let hugeBalance = DeviceQuota(
+            accountKey: "slot:default",
+            balances: [
+                QuotaBalance(available: true, granted: 1e20, id: "usd", limit: nil, remaining: 1e20, toppedUp: nil, unit: .usd, unlimited: false)
+            ],
+            deviceId: devA,
+            errorCode: nil,
+            label: nil,
+            observedAt: "2026-06-15T14:00:00Z",
+            plan: nil,
+            provider: .deepseek,
+            status: .ok,
+            windows: []
+        )
+        let hugeDial = QuotaDialBuilder.dial(for: hugeBalance, now: now)
+        XCTAssertEqual(hugeDial.centerText, "$1e+20")
+        XCTAssertEqual(hugeDial.subtitle, "gift $1e+20")
+
+        let sharedA = DeviceQuota(
+            accountKey: "slot:default",
+            balances: [],
+            deviceId: devA,
+            errorCode: nil,
+            label: "Alpha",
+            observedAt: "2026-06-15T14:20:00Z",
+            plan: "pro",
+            provider: .zhipu,
+            status: .ok,
+            windows: []
+        )
+        let sharedB = DeviceQuota(
+            accountKey: "slot:default",
+            balances: [],
+            deviceId: devB,
+            errorCode: nil,
+            label: "Beta",
+            observedAt: "2026-06-15T14:10:00Z",
+            plan: "max",
+            provider: .zhipu,
+            status: .ok,
+            windows: []
+        )
+        let sharedNewerError = DeviceQuota(
+            accountKey: "slot:default",
+            balances: [],
+            deviceId: devB,
+            errorCode: .timeout,
+            label: "Error",
+            observedAt: "2026-06-15T14:29:00Z",
+            plan: nil,
+            provider: .zhipu,
+            status: .error,
+            windows: []
+        )
+        let allDials = QuotaDialBuilder.build(
+            quotas: [sharedB, sharedNewerError, sharedA],
+            deviceScope: .all,
+            now: now
+        )
+        XCTAssertEqual(allDials.count, 1)
+        XCTAssertEqual(allDials.first?.title, "Zhipu · Alpha")
+
+        let devBDials = QuotaDialBuilder.build(
+            quotas: [sharedA, sharedB],
+            deviceScope: .device(devB),
+            now: now
+        )
+        XCTAssertEqual(devBDials.count, 1)
+        XCTAssertEqual(devBDials.first?.title, "Zhipu · Beta")
+    }
+
+    func testMultiCurrencyBalancePrefersHealthyBalanceAndListsSecondary() {
+        let now = UsageFormat.instant("2026-06-15T14:30:00Z")!
+        let devA = "6f1c8d2e-4a3b-4c5d-9e6f-7a8b9c0d1e2f"
+        let multi = DeviceQuota(
+            accountKey: "slot:default",
+            balances: [
+                QuotaBalance(available: true, granted: nil, id: "cny", limit: nil, remaining: 0, toppedUp: nil, unit: .cny, unlimited: false),
+                QuotaBalance(available: true, granted: nil, id: "usd", limit: nil, remaining: 20, toppedUp: nil, unit: .usd, unlimited: false)
+            ],
+            deviceId: devA,
+            errorCode: nil,
+            label: nil,
+            observedAt: "2026-06-15T14:00:00Z",
+            plan: nil,
+            provider: .deepseek,
+            status: .ok,
+            windows: []
+        )
+        let dial = QuotaDialBuilder.dial(for: multi, now: now)
+        XCTAssertFalse(dial.isWarning)
+        XCTAssertEqual(dial.centerText, "$20")
+        XCTAssertEqual(dial.notchText, "USD")
+        XCTAssertTrue(dial.subtitle.contains("¥0"))
+
+        let lowPositiveCny = DeviceQuota(
+            accountKey: "slot:default",
+            balances: [
+                QuotaBalance(available: true, granted: nil, id: "cny", limit: nil, remaining: 1, toppedUp: nil, unit: .cny, unlimited: false),
+                QuotaBalance(available: true, granted: nil, id: "usd", limit: nil, remaining: 20, toppedUp: nil, unit: .usd, unlimited: false)
+            ],
+            deviceId: devA,
+            errorCode: nil,
+            label: nil,
+            observedAt: "2026-06-15T14:00:00Z",
+            plan: nil,
+            provider: .deepseek,
+            status: .ok,
+            windows: []
+        )
+        let dialLowCny = QuotaDialBuilder.dial(for: lowPositiveCny, now: now)
+        XCTAssertFalse(dialLowCny.isWarning)
+        XCTAssertEqual(dialLowCny.centerText, "$20")
+        XCTAssertTrue(dialLowCny.subtitle.contains("¥1"))
     }
 }

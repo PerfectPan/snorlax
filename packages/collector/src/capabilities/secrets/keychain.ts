@@ -2,7 +2,15 @@ import type { Platform } from "@rivus/agent-kit/platform";
 import type { Context } from "effect";
 import { Effect } from "effect";
 
-import { commandFailureFor, commandPath, readThroughCommand, runStdinCommand, storeThroughCommand } from "./command.ts";
+import { isSafeKeychainSecret, isSafeKeychainToken } from "../../core/quotas/quotas.ts";
+import {
+  KeychainUnavailable,
+  commandFailureFor,
+  commandPath,
+  readThroughCommand,
+  runStdinCommand,
+  storeThroughCommand
+} from "./command.ts";
 import type { Secrets } from "./secrets.ts";
 
 /**
@@ -29,30 +37,44 @@ const commandFor = (deviceId: string, operation: "read" | "store" | "delete", to
 
 const failed = commandFailureFor("security");
 
+const invalidKeychainArg = () =>
+  Effect.fail(
+    new KeychainUnavailable({
+      message: "secret contains characters unsupported by macOS security -i"
+    })
+  );
+
 /** The macOS implementation over `platform`. The env override of `read` is applied by `Secrets`. */
 export const keychainSecrets = (
   platform: Pick<Platform, "env" | "home" | "process">
 ): Context.Service.Shape<typeof Secrets> => {
   const binary = commandPath(platform.env, "SNORLAX_SECURITY", "/usr/bin/security");
   const run = (stdin: string) => runStdinCommand(platform, binary, ["-i"], stdin);
+  const readOne = readThroughCommand({
+    binary: "security",
+    absent: (result) => result.code === NOT_FOUND,
+    failed,
+    run: (deviceId) => run(commandFor(deviceId, "read"))
+  });
+  const storeOne = storeThroughCommand({
+    failed,
+    run: (id, secret) => run(commandFor(id, "store", secret))
+  });
   return {
-    read: readThroughCommand({
-      binary: "security",
-      absent: (result) => result.code === NOT_FOUND,
-      failed,
-      run: (deviceId) => run(commandFor(deviceId, "read"))
-    }),
-    store: storeThroughCommand({
-      failed,
-      run: (deviceId, token) => run(commandFor(deviceId, "store", token))
-    }),
+    read: (deviceId) => (!isSafeKeychainToken(deviceId, 256) ? invalidKeychainArg() : readOne(deviceId)),
+    store: (deviceId, token) =>
+      !isSafeKeychainToken(deviceId, 256) || !isSafeKeychainSecret(token, 1024)
+        ? invalidKeychainArg()
+        : storeOne(deviceId, token),
     delete: (deviceId) =>
-      Effect.gen(function* () {
-        const result = yield* run(commandFor(deviceId, "delete"));
-        // Deleting an item that is already gone is the state `delete` promises.
-        if (result.code !== 0 && result.code !== NOT_FOUND) {
-          return yield* failed(result.stderr, result.stdout, result.code);
-        }
-      })
+      !isSafeKeychainToken(deviceId, 256)
+        ? invalidKeychainArg()
+        : Effect.gen(function* () {
+            const result = yield* run(commandFor(deviceId, "delete"));
+            // Deleting an item that is already gone is the state `delete` promises.
+            if (result.code !== 0 && result.code !== NOT_FOUND) {
+              return yield* failed(result.stderr, result.stdout, result.code);
+            }
+          })
   };
 };

@@ -7,6 +7,7 @@ import type {
   ByDeviceEntry,
   ByModelEntry,
   DailyEntry,
+  DeviceQuota,
   HourlyEntry,
   HourlyProfileEntry,
   Snapshot,
@@ -28,6 +29,7 @@ export interface BuildSnapshotInput {
   readonly failuresByAgent: Record<string, number>;
   /** The sync attempt this snapshot records. `paired` is derived from `state`. */
   readonly sync: { readonly state: SyncState; readonly at: string | null };
+  readonly quotas?: readonly DeviceQuota[];
 }
 
 type FullWindowTotal = { -readonly [K in keyof WindowTotal]-?: number };
@@ -337,7 +339,7 @@ export function buildSnapshot(input: BuildSnapshotInput): Snapshot {
   ];
   const { daily, hourlyToday, hourlyProfile30d } = seriesOf(history, windows, input.timeZone);
   const breakdown = breakdownOf(history, windows);
-  return {
+  const snapshot: Snapshot = {
     schemaVersion: 1,
     generatedAt: new Date(input.now).toISOString(),
     timeZone: input.timeZone,
@@ -357,4 +359,8 @@ export function buildSnapshot(input: BuildSnapshotInput): Snapshot {
       paired: input.sync.state === "ok" || input.sync.state === "failed"
     }
   };
+  if (input.quotas !== undefined && input.quotas.length > 0) {
+    return { ...snapshot, quotas: [...input.quotas] };
+  }
+  return snapshot;
 }
