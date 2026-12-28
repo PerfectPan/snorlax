@@ -88,23 +88,6 @@ export const mapSecrets = (secrets: ReadonlyMap<string, string>) => ({
   delete: () => Effect.void
 });
 
-export const failingConfigWritePlatform = (
-  setup: RefreshSetup,
-  env: RefreshSetup["platform"]["env"] = setup.platform.env
-): RefreshSetup["platform"] => ({
-  ...setup.platform,
-  env,
-  fs: {
-    ...setup.platform.fs,
-    writeAtomic: async (path: string, data: string | Uint8Array) => {
-      if (path.endsWith("config.json")) {
-        throw new Error("disk full");
-      }
-      return setup.platform.fs.writeAtomic(path, data);
-    }
-  }
-});
-
 export const makeZhipuFetch = (nextResetTime: number, onCall?: () => void): PlatformFetch => {
   return async (url: string): Promise<PlatformHttpResponse> => {
     if (url.includes("/api/monitor/usage/quota/limit")) {

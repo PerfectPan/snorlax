@@ -7,6 +7,7 @@ import {
   isExpiredSupersededOAuth,
   sameQuotaRows,
   sanitizeSafeLabel,
+  selectPushableQuotas,
   shouldProbeQuotaTarget,
   slotAccountKey,
   sortDeviceQuotas,
@@ -73,6 +74,8 @@ describe("quotas core", () => {
       DEV_A
     );
     expect(active.map((row) => row.deviceId)).toEqual([DEV_A]);
+    const agySlot = makeQuota({ deviceId: DEV_A, provider: "agy", accountKey: "slot:default" });
+    expect(selectPushableQuotas([agySlot])).toEqual([agySlot]);
   });
 
   it("compares quota rows canonically ignoring row and key ordering", () => {

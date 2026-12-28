@@ -16,8 +16,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { Backend } from "../src/capabilities/backend/backend.ts";
 import { synchronize } from "../src/capabilities/backend/sync.ts";
-import { probeOneTarget } from "../src/capabilities/quotas/probe.ts";
-import { refreshQuotas } from "../src/capabilities/quotas/quotas.ts";
+import { probeOneTarget, refreshQuotas } from "../src/capabilities/quotas/quotas.ts";
 import { Scheduler } from "../src/capabilities/scheduler/scheduler.ts";
 import {
   KeychainUnavailable,
@@ -39,7 +38,6 @@ import { TimeZone } from "../src/modules/time-zone/time-zone.ts";
 import { readLedger } from "./fixtures/flows.ts";
 import { createRefreshSetup, memoryKitPlatform } from "./fixtures/platform.ts";
 import {
-  failingConfigWritePlatform,
   makeQuotaRow,
   makeZhipuFetch,
   mapSecrets,
@@ -55,7 +53,7 @@ const SALT = "ab".repeat(32);
 const ADMIN = "test-admin-token-for-quotas";
 
 describe("collector quotas", () => {
-  it("stores API keys via stdin, enforces limits and action/delete errors, and preserves local quotas on unpair", async () => {
+  it("stores API keys via stdin, invalidates cached rows, enforces limits/errors, and preserves local quotas on unpair", async () => {
     const setup = withSetupHome(await createRefreshSetup({ now: NOW }));
     const secrets = new Map<string, string>();
     const secretsLayer = Secrets.memory(setup.platform.env, secrets);
@@ -91,6 +89,10 @@ describe("collector quotas", () => {
       expect(secrets.size).toBe(0);
       await writeFile(join(setup.dataDir, "config.json"), JSON.stringify({}));
 
+      const deviceId = await readLedger(setup.platform, setup.dataDir, (l) => Effect.succeed(l.meta.deviceId));
+      await readLedger(setup.platform, setup.dataDir, (l) =>
+        l.replaceLocalQuotas([makeQuotaRow({ deviceId, observedAt: new Date(NOW - 60_000).toISOString() })])
+      );
       const setRes = await runQuotaCli(
         setup,
         secretsLayer,
@@ -99,9 +101,9 @@ describe("collector quotas", () => {
       );
       expect(setRes.exitCode).toBe(0);
       expect(setRes.stdout).not.toContain(secretKey);
-      const deviceId = await readLedger(setup.platform, setup.dataDir, (l) => Effect.succeed(l.meta.deviceId));
       const secretId = quotaSecretId(deviceId, "zhipu", "default");
       expect(secrets.get(secretId)).toBe(secretKey);
+      expect(await readLedger(setup.platform, setup.dataDir, (l) => l.readQuotas())).toHaveLength(0);
 
       const parsedSet = z.parse(quotaCommandResultSchema, JSON.parse(setRes.stdout));
       expect(parsedSet.targets.find((t) => t.provider === "zhipu")).toEqual({
@@ -325,7 +327,7 @@ describe("collector quotas", () => {
       await readLedger(beta.platform, beta.dataDir, (ledger) =>
         Effect.gen(function* () {
           yield* ledger.replaceRemoteQuotas(pulled.quotas);
-          const result = yield* refreshQuotas({
+          const changed = yield* refreshQuotas({
             platform: { ...beta.platform, fetch: zhipuFetch },
             secrets: mapSecrets(secretsB),
             ledger,
@@ -334,26 +336,32 @@ describe("collector quotas", () => {
             force: false,
             nowMs: NOW + 120_000
           });
-          expect(result.quotas).toHaveLength(1);
-          expect(result.quotas[0]?.deviceId).toBe(devA.deviceId);
+          expect(changed).toBe(false);
+          const rows = yield* ledger.readQuotas();
+          expect(rows).toHaveLength(1);
+          expect(rows[0]?.deviceId).toBe(devA.deviceId);
         })
       );
       expect(zhipuCalls).toBe(1);
 
       // Force (--quota) overrides suppression; both devices keep their shared slot:default rows.
-      const forced = await readLedger(beta.platform, beta.dataDir, (ledger) =>
-        refreshQuotas({
-          platform: { ...beta.platform, fetch: zhipuFetch },
-          secrets: mapSecrets(secretsB),
-          ledger,
-          config: configB.quotas,
-          scannedAgents: new Set(),
-          force: true,
-          nowMs: NOW + 120_000
+      const forcedRows = await readLedger(beta.platform, beta.dataDir, (ledger) =>
+        Effect.gen(function* () {
+          const changed = yield* refreshQuotas({
+            platform: { ...beta.platform, fetch: zhipuFetch },
+            secrets: mapSecrets(secretsB),
+            ledger,
+            config: configB.quotas,
+            scannedAgents: new Set(),
+            force: true,
+            nowMs: NOW + 120_000
+          });
+          expect(changed).toBe(true);
+          return yield* ledger.readQuotas();
         })
       );
       expect(zhipuCalls).toBe(2);
-      expect(new Set(forced.quotas.map((row) => row.deviceId))).toEqual(new Set([devA.deviceId, devB.deviceId]));
+      expect(new Set(forcedRows.map((row) => row.deviceId))).toEqual(new Set([devA.deviceId, devB.deviceId]));
 
       const dbDump = JSON.stringify(db.prepare("SELECT * FROM quotas").all());
       expect(dbDump).not.toContain("key-a-secret");
@@ -362,61 +370,6 @@ describe("collector quotas", () => {
       db.close();
       await alpha.remove();
       await beta.remove();
-    }
-  });
-
-  it("invalidates cached row on quota set and rolls back secrets when config writes fail", async () => {
-    const setup = withSetupHome(await createRefreshSetup({ now: NOW }));
-    const secrets = new Map<string, string>();
-    const failingWrite = failingConfigWritePlatform(setup);
-    try {
-      const deviceId = await readLedger(setup.platform, setup.dataDir, (l) => Effect.succeed(l.meta.deviceId));
-      const dsSecretId = quotaSecretId(deviceId, "deepseek", "default");
-      const zhipuSecretId = quotaSecretId(deviceId, "zhipu", "default");
-
-      // No prior stored secret: failed config write deletes the newly stored key.
-      const failedInitialSet = await runQuotaCli(
-        { ...setup, platform: failingWrite },
-        Secrets.memory(setup.platform.env, secrets),
-        ["quota", "set", "--provider", "deepseek", "--slot", "default", "--json"],
-        "ephemeral-ds-key"
-      );
-      expect(failedInitialSet.exitCode).toBe(1);
-      expect(secrets.has(dsSecretId)).toBe(false);
-
-      // Existing cached row is invalidated on quota set, and rollback restores prior secret on write failure.
-      secrets.set(zhipuSecretId, "old-key");
-      await readLedger(setup.platform, setup.dataDir, (l) =>
-        l.replaceLocalQuotas([makeQuotaRow({ deviceId, observedAt: new Date(NOW - 60_000).toISOString() })])
-      );
-      const setOk = await runQuotaCli(
-        setup,
-        Secrets.memory(setup.platform.env, secrets),
-        ["quota", "set", "--provider", "zhipu", "--slot", "default", "--json"],
-        "new-key"
-      );
-      expect(setOk.exitCode).toBe(0);
-      expect(secrets.get(zhipuSecretId)).toBe("new-key");
-      expect(await readLedger(setup.platform, setup.dataDir, (l) => l.readQuotas())).toHaveLength(0);
-
-      const failedOverwrite = await runQuotaCli(
-        { ...setup, platform: failingWrite },
-        Secrets.memory(setup.platform.env, secrets),
-        ["quota", "set", "--provider", "zhipu", "--slot", "default", "--json"],
-        "broken-write-key"
-      );
-      expect(failedOverwrite.exitCode).toBe(1);
-      expect(secrets.get(zhipuSecretId)).toBe("new-key");
-
-      const failedRemove = await runQuotaCli(
-        { ...setup, platform: failingWrite },
-        Secrets.memory(setup.platform.env, secrets),
-        ["quota", "remove", "--provider", "zhipu", "--slot", "default", "--json"]
-      );
-      expect(failedRemove.exitCode).toBe(1);
-      expect(secrets.get(zhipuSecretId)).toBe("new-key");
-    } finally {
-      await setup.remove();
     }
   });
 
@@ -462,7 +415,7 @@ describe("collector quotas", () => {
         Effect.gen(function* () {
           yield* ledger.setQuotaSalt(SALT);
           yield* ledger.replaceLocalQuotas([acctRow]);
-          const result = yield* refreshQuotas({
+          yield* refreshQuotas({
             platform: { ...setup.platform, fetch: async () => ({ status: 401, headers: {}, body: "{}" }) },
             secrets: noopSecrets,
             ledger,
@@ -471,9 +424,10 @@ describe("collector quotas", () => {
             force: true,
             nowMs: NOW
           });
-          expect(result.quotas).toHaveLength(1);
-          expect(result.quotas[0]?.accountKey).toBe("acct:0123456789abcdef");
-          expect(result.quotas[0]?.windows[0]?.remainingPercent).toBe(80);
+          const rows = yield* ledger.readQuotas();
+          expect(rows).toHaveLength(1);
+          expect(rows[0]?.accountKey).toBe("acct:0123456789abcdef");
+          expect(rows[0]?.windows[0]?.remainingPercent).toBe(80);
         })
       );
 
@@ -481,7 +435,7 @@ describe("collector quotas", () => {
       await writeRollout("rollout-1.jsonl", NOW - 30_000, Math.floor((NOW + 3_600_000) / 1000), 55);
       await readLedger(setup.platform, setup.dataDir, (ledger) =>
         Effect.gen(function* () {
-          const result = yield* refreshQuotas({
+          yield* refreshQuotas({
             platform: { ...setup.platform, fetch: async () => ({ status: 401, headers: {}, body: "{}" }) },
             secrets: noopSecrets,
             ledger,
@@ -490,8 +444,9 @@ describe("collector quotas", () => {
             force: true,
             nowMs: NOW
           });
-          expect(result.quotas.some((r) => r.accountKey === "acct:0123456789abcdef")).toBe(true);
-          expect(result.quotas.some((r) => r.accountKey === "slot:default")).toBe(true);
+          const rows = yield* ledger.readQuotas();
+          expect(rows.some((r) => r.accountKey === "acct:0123456789abcdef")).toBe(true);
+          expect(rows.some((r) => r.accountKey === "slot:default")).toBe(true);
         })
       );
 
@@ -563,7 +518,7 @@ describe("collector quotas", () => {
           yield* ledger.setQuotaSalt(SALT);
           expect((yield* ledger.readQuotas()).some((r) => r.deviceId === deviceId && r.provider === "agy")).toBe(true);
 
-          const idle = yield* refreshQuotas({
+          yield* refreshQuotas({
             platform: { ...setup.platform, fetch: countingFetch },
             secrets: noopSecrets,
             ledger,
@@ -573,9 +528,10 @@ describe("collector quotas", () => {
             nowMs: NOW
           });
           expect(fetchCalls).toBe(0);
-          expect(idle.quotas.some((r) => r.accountKey === "acct:1111111111111111")).toBe(false);
-          expect(idle.quotas.some((r) => r.accountKey === "acct:2222222222222222")).toBe(true);
-          expect(idle.quotas.some((r) => r.deviceId === deviceId && r.provider === "agy")).toBe(true);
+          const rows = yield* ledger.readQuotas();
+          expect(rows.some((r) => r.accountKey === "acct:1111111111111111")).toBe(false);
+          expect(rows.some((r) => r.accountKey === "acct:2222222222222222")).toBe(true);
+          expect(rows.some((r) => r.deviceId === deviceId && r.provider === "agy")).toBe(true);
         })
       );
     } finally {
@@ -592,8 +548,9 @@ describe("collector quotas", () => {
       secrets.set(deviceId, "tok-123");
       await writeFile(join(setup.dataDir, "config.json"), JSON.stringify({ backendUrl: BASE, deviceName: "A" }));
 
-      const runSyncWith = (handler: (request: Request) => Promise<Response>) =>
-        readLedger(setup.platform, setup.dataDir, (ledger) =>
+      const runSyncWith = (handler: (request: Request) => Promise<Response>) => {
+        let probed = 0;
+        return readLedger(setup.platform, setup.dataDir, (ledger) =>
           Effect.gen(function* () {
             const backend = yield* Backend.pipe(Effect.provide(Backend.layer(handler)));
             const report = yield* synchronize({
@@ -601,11 +558,17 @@ describe("collector quotas", () => {
               dataDir: setup.dataDir,
               secrets: mapSecrets(secrets),
               backend,
-              ledger
+              ledger,
+              probeQuotas: () =>
+                Effect.sync(() => {
+                  probed += 1;
+                  return false;
+                })
             });
-            return { report, quotas: yield* ledger.readQuotas() };
+            return { report, quotas: yield* ledger.readQuotas(), probed };
           })
         );
+      };
 
       // Case 1: pullQuotas fails with 500, listDevices marks otherId revoked -> stored remote row pruned.
       await readLedger(setup.platform, setup.dataDir, (l) =>
@@ -628,6 +591,7 @@ describe("collector quotas", () => {
       });
       expect(pull500.report.state).toBe("failed");
       expect(pull500.quotas).toHaveLength(0);
+      expect(pull500.probed).toBe(1);
 
       // Case 2: pushQuotas fails with 500 -> synchronize surfaces sync.state === "failed".
       await readLedger(setup.platform, setup.dataDir, (l) => l.replaceLocalQuotas([makeQuotaRow({ deviceId })]));
@@ -649,6 +613,7 @@ describe("collector quotas", () => {
       });
       expect(push500.report.state).toBe("failed");
       expect(push500.report.message).toContain("HTTP 500");
+      expect(push500.probed).toBe(1);
 
       // Case 3: pullQuotas returns 401 -> synchronize surfaces sync.state === "revoked".
       const pull401 = await runSyncWith(async (request) => {
@@ -665,6 +630,7 @@ describe("collector quotas", () => {
         });
       });
       expect(pull401.report.state).toBe("revoked");
+      expect(pull401.probed).toBe(1);
     } finally {
       await setup.remove();
     }

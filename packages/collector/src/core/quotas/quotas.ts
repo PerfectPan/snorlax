@@ -23,12 +23,9 @@ import type { RemoteDeviceRow } from "../buckets/buckets.ts";
  */
 
 const QUOTA_PROVIDERS: readonly QuotaProviderId[] = ["zhipu", "codex", "deepseek", "agy"];
-
-/** A fresh `status: "ok"` snapshot from another device suppresses background probes for 4 minutes. */
 const REMOTE_FRESH_MS = 240_000;
-
-/** Future remote timestamps beyond this clock-skew tolerance must not suppress local probing. */
 const MAX_CLOCK_SKEW_MS = 60_000;
+const MAX_DATE_MS = 8_640_000_000_000_000;
 
 /**
  * Superseded OAuth `acct:*` rows are pruned after 7 days.
@@ -48,7 +45,7 @@ export const hmacAccountKey = (saltHex: string, provider: QuotaProviderId, rawAc
   return `acct:${digest.slice(0, 16)}`;
 };
 
-/** Builds a slot key (`slot:<name>`) for API-key providers so multiple keys share one account slot. */
+/** Builds a slot key (`slot:<name>`) for API-key providers or unattributed OAuth readings. */
 export const slotAccountKey = (slot: string = DEFAULT_QUOTA_SLOT): string => `slot:${slot}`;
 
 /** Removes `undefined`-valued keys from an object literal, preserving `""`, `0`, `false`, and `null`. */
@@ -96,7 +93,6 @@ const sanitizePlainText = <S extends z.core.$ZodType<string>>(
 export const sanitizeSafeLabel = (raw: string | null | undefined): string | null =>
   sanitizePlainText(raw, 32, quotaSafeLabelSchema);
 
-/** Sanitizes a window or balance identifier, falling back when unsafe or empty. */
 const sanitizeQuotaItemId = (raw: string | null | undefined, fallback: string): string => {
   if (raw === null || raw === undefined || hasUnsafeIdentifierChars(raw)) {
     return fallback;
@@ -110,12 +106,6 @@ const sanitizeQuotaItemId = (raw: string | null | undefined, fallback: string): 
   const parsed = z.safeParse(quotaItemIdSchema, cleaned);
   return parsed.success ? parsed.data : fallback;
 };
-
-/** Sanitizes a window label or group string so emails, paths, and colons cannot pass. */
-const sanitizeWindowText = (raw: string | null | undefined, maxLen = 40): string | null =>
-  sanitizePlainText(raw, maxLen, quotaWindowLabelSchema);
-
-const MAX_DATE_MS = 8_640_000_000_000_000;
 
 const safeIsoTimestamp = (ms: number | null): string | null =>
   ms !== null && Number.isFinite(ms) && Math.abs(ms) <= MAX_DATE_MS ? new Date(ms).toISOString() : null;
@@ -134,12 +124,14 @@ const mapWindow = (raw: QuotaReading["windows"][number], index: number): QuotaWi
     return null;
   }
   const id = sanitizeQuotaItemId(raw.id, `window-${index}`);
-  const fallbackLabel = sanitizeWindowText(id.replaceAll(":", " "), 40) ?? `window-${index}`;
-  const label = sanitizeWindowText(raw.label, 40) ?? fallbackLabel;
+  const label =
+    sanitizePlainText(raw.label, 40, quotaWindowLabelSchema) ??
+    sanitizePlainText(id.replaceAll(":", " "), 40, quotaWindowLabelSchema) ??
+    `window-${index}`;
   return definedFields({
     id,
     label,
-    group: sanitizeWindowText(raw.group, 40) ?? undefined,
+    group: sanitizePlainText(raw.group, 40, quotaWindowLabelSchema) ?? undefined,
     windowSeconds: raw.windowSeconds,
     remainingPercent: raw.remainingPercent,
     usedPercent: raw.usedPercent,
@@ -202,7 +194,7 @@ export const toDeviceQuota = (
     }
     windows.push(mapped);
   }
-  const candidate: DeviceQuota = {
+  const parsed = z.safeParse(deviceQuotaSchema, {
     deviceId,
     provider: target.provider,
     accountKey,
@@ -213,8 +205,7 @@ export const toDeviceQuota = (
     observedAt,
     windows,
     balances: reading.balances.slice(0, 8).map(mapBalance)
-  };
-  const parsed = z.safeParse(deviceQuotaSchema, candidate);
+  });
   return parsed.success ? parsed.data : failureQuota(deviceId, target, accountKey, "error", "invalid_response", nowMs);
 };
 
@@ -225,55 +216,42 @@ const observedMsOf = (quota: DeviceQuota): number => {
 
 const compareLex = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-const compareQuota = (a: DeviceQuota, b: DeviceQuota): number => {
-  const orderA = PROVIDER_ORDER.get(a.provider) ?? 99;
-  const orderB = PROVIDER_ORDER.get(b.provider) ?? 99;
-  if (orderA !== orderB) {
-    return orderA - orderB;
-  }
-  return compareLex(a.accountKey, b.accountKey);
-};
+const compareQuota = (a: DeviceQuota, b: DeviceQuota): number =>
+  (PROVIDER_ORDER.get(a.provider) ?? 99) - (PROVIDER_ORDER.get(b.provider) ?? 99) ||
+  compareLex(a.accountKey, b.accountKey);
 
 /** Returns a deterministically sorted copy of per-device quota rows. */
 export const sortDeviceQuotas = (rows: readonly DeviceQuota[]): DeviceQuota[] =>
   [...rows].sort((a, b) => compareQuota(a, b) || compareLex(a.deviceId, b.deviceId));
 
-const sortedObject = (record: object): Record<string, unknown> =>
-  Object.fromEntries(
-    Object.entries(record)
-      .filter(([, value]) => value !== undefined)
-      .sort(([left], [right]) => compareLex(left, right))
-  );
+const canonicalizeQuotas = (rows: readonly DeviceQuota[]): string | undefined => {
+  const parsed: DeviceQuota[] = [];
+  for (const row of sortDeviceQuotas(rows)) {
+    const result = z.safeParse(deviceQuotaSchema, row);
+    if (!result.success) {
+      return undefined;
+    }
+    parsed.push(result.data);
+  }
+  return JSON.stringify(parsed);
+};
 
-const normalizeQuotaRow = (row: DeviceQuota): Record<string, unknown> =>
-  sortedObject({
-    ...row,
-    windows: row.windows.map(sortedObject),
-    balances: row.balances.map(sortedObject)
-  });
-
-/** Compares two quota lists canonically, ignoring row and object-key ordering differences. */
+/** Compares two quota lists canonically using `deviceQuotaSchema` output order; fails closed on invalid rows. */
 export const sameQuotaRows = (a: readonly DeviceQuota[], b: readonly DeviceQuota[]): boolean => {
   if (a.length !== b.length) {
     return false;
   }
-  const sortRows = (rows: readonly DeviceQuota[]) =>
-    [...rows]
-      .sort((left, right) => compareLex(left.provider, right.provider) || compareLex(left.accountKey, right.accountKey))
-      .map(normalizeQuotaRow);
-  return JSON.stringify(sortRows(a)) === JSON.stringify(sortRows(b));
+  const left = canonicalizeQuotas(a);
+  const right = canonicalizeQuotas(b);
+  return left !== undefined && right !== undefined && left === right;
 };
 
-/** Returns whether incremental scan records indicate activity for the given quota provider. */
 const hasAgentActivityForProvider = (provider: QuotaProviderId, scannedAgents: ReadonlySet<string>): boolean => {
   if (scannedAgents.size === 0) {
     return false;
   }
-  if (provider === "codex") {
-    return scannedAgents.has("codex");
-  }
-  if (provider === "agy") {
-    return scannedAgents.has("agy");
+  if (provider === "codex" || provider === "agy") {
+    return scannedAgents.has(provider);
   }
   for (const agent of scannedAgents) {
     if (agent !== "codex" && agent !== "agy") {
@@ -330,13 +308,11 @@ export const shouldProbeQuotaTarget = (input: ProbeGateInput): boolean => {
       return false;
     }
   }
-  if (input.existingLocal === undefined) {
-    return true;
-  }
-  if (hasAgentActivityForProvider(input.provider, input.scannedAgents)) {
-    return true;
-  }
-  return crossedResetWindow(input.existingLocal, input.nowMs);
+  return (
+    input.existingLocal === undefined ||
+    hasAgentActivityForProvider(input.provider, input.scannedAgents) ||
+    crossedResetWindow(input.existingLocal, input.nowMs)
+  );
 };
 
 /** True when a local OAuth `acct:*` row has been superseded by another account for over 7 days. */
@@ -362,16 +338,9 @@ export const isSafeKeychainSecret = (value: string, maxLength = 1024): boolean =
   return true;
 };
 
-/**
- * Validates that a token or identifier can be passed safely as a single unquoted argument to
- * `security -i` without flag injection or tokenizer splitting.
- */
+/** Validates that a token or identifier can be passed safely as a single unquoted argument to `security -i`. */
 export const isSafeKeychainToken = (value: string, maxLength = 512): boolean =>
   !value.startsWith("-") && isSafeKeychainSecret(value, maxLength);
-
-/** Excludes un-salted local OAuth placeholder rows (`slot:default`) from Worker uploads. */
-const isPushableQuota = (row: DeviceQuota): boolean =>
-  !((row.provider === "codex" || row.provider === "agy") && row.accountKey === `slot:${DEFAULT_QUOTA_SLOT}`);
 
 /** Excludes quota rows belonging to devices marked revoked in `remote_devices`, keeping `selfDeviceId`. */
 export const filterActiveDeviceQuotas = (
@@ -380,45 +349,15 @@ export const filterActiveDeviceQuotas = (
   selfDeviceId?: string
 ): DeviceQuota[] => {
   const revokedIds = new Set(remoteDevices.filter((device) => device.revoked).map((device) => device.id));
-  if (revokedIds.size === 0) {
-    return [...quotas];
-  }
-  return quotas.filter((row) => row.deviceId === selfDeviceId || !revokedIds.has(row.deviceId));
+  return revokedIds.size === 0
+    ? [...quotas]
+    : quotas.filter((row) => row.deviceId === selfDeviceId || !revokedIds.has(row.deviceId));
 };
-
-const activeOAuthKeysOf = (rows: readonly DeviceQuota[]): Set<string> => {
-  const newest = new Map<string, DeviceQuota>();
-  for (const row of rows) {
-    if (row.provider !== "codex" && row.provider !== "agy") {
-      continue;
-    }
-    const prev = newest.get(row.provider);
-    if (prev === undefined || observedMsOf(row) > observedMsOf(prev)) {
-      newest.set(row.provider, row);
-    }
-  }
-  return new Set([...newest.values()].map((row) => `${row.provider}:${row.accountKey}`));
-};
-
-const isActivePushRow = (row: DeviceQuota, activeAccountKeys: ReadonlySet<string>): boolean =>
-  !row.accountKey.startsWith("acct:") || activeAccountKeys.has(`${row.provider}:${row.accountKey}`);
 
 /**
- * Filters pushable rows, prioritizes active/non-superseded rows ahead of superseded `acct:*` rows,
- * and caps the upload payload at `maxRows` (Worker limit: 32).
+ * Sorts quota rows newest-first and caps the upload payload at `maxRows` (Worker limit: 32).
+ * Pre-pair un-salted OAuth placeholders are already dropped by `setQuotaSalt` on sync, so any
+ * remaining `slot:default` OAuth row is an unattributed reading without PII and is safe to sync.
  */
-export const selectPushableQuotas = (rows: readonly DeviceQuota[], maxRows = 32): DeviceQuota[] => {
-  const pushable = rows.filter(isPushableQuota);
-  const activeAccountKeys = activeOAuthKeysOf(pushable);
-  return pushable
-    .sort((a, b) => {
-      const activeA = isActivePushRow(a, activeAccountKeys);
-      const activeB = isActivePushRow(b, activeAccountKeys);
-      if (activeA !== activeB) {
-        return activeA ? -1 : 1;
-      }
-      const timeDiff = observedMsOf(b) - observedMsOf(a);
-      return timeDiff !== 0 ? timeDiff : compareQuota(a, b);
-    })
-    .slice(0, maxRows);
-};
+export const selectPushableQuotas = (rows: readonly DeviceQuota[], maxRows = 32): DeviceQuota[] =>
+  [...rows].sort((a, b) => observedMsOf(b) - observedMsOf(a) || compareQuota(a, b)).slice(0, maxRows);

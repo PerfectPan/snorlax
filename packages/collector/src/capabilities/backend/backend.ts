@@ -362,8 +362,6 @@ export class Backend extends Context.Service<Backend, BackendShape>()("snorlax/b
   static readonly live: Layer.Layer<Backend> = Backend.layer();
 }
 
-export { pushSyncedQuotas } from "./sync.ts";
-
 /** @internal */
 export { PUSH_BATCH } from "./sync.ts";
 
@@ -377,21 +375,17 @@ export const pairedSync = (input: SyncInput) =>
   Effect.gen(function* () {
     const secrets = yield* Secrets;
     const backend = yield* Backend;
-    return (ledger: Ledger) => synchronize({ ...input, secrets, backend, ledger });
+    return (ledger: Ledger, scannedAgents?: ReadonlySet<string>) =>
+      synchronize({ ...input, secrets, backend, ledger, scannedAgents: scannedAgents ?? input.scannedAgents });
   });
 
 /** The prepared scan context the scan commands share: data directory, logger and paired sync. */
-export const preparedScanContextOf = (options?: { readonly skipQuotaPush?: boolean }) =>
-  Effect.gen(function* () {
-    const platform = yield* SnorlaxPlatform;
-    const nodeFiles = yield* NodeFiles;
-    const dataDir = resolveDataDir(platform);
-    yield* ensureDataDir(platform, nodeFiles, dataDir);
-    const log = appendingLogger(platform, nodeFiles, dataDir);
-    const sync = yield* pairedSync(
-      options?.skipQuotaPush === true ? { platform, dataDir, skipQuotaPush: true } : { platform, dataDir }
-    );
-    return { platform, dataDir, log, sync };
-  });
-
-export const preparedScanContext = preparedScanContextOf();
+export const preparedScanContext = Effect.gen(function* () {
+  const platform = yield* SnorlaxPlatform;
+  const nodeFiles = yield* NodeFiles;
+  const dataDir = resolveDataDir(platform);
+  yield* ensureDataDir(platform, nodeFiles, dataDir);
+  const log = appendingLogger(platform, nodeFiles, dataDir);
+  const sync = yield* pairedSync({ platform, dataDir });
+  return { platform, dataDir, log, sync };
+});
