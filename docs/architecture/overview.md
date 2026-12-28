@@ -190,10 +190,12 @@ Refresh stays every 300 seconds. Interrupted installation stops child processes 
 The collector's rotating log is capped at 5 MB with three files kept; launchd must not create unbounded redirects.
 
 The Field Meter popover (`448pt`) places a window-linked bar chart and 4-cell telemetry micro-grid inside a
-light daylight-paper readout plate above the 180-day GitHub-style heatmap, agents, devices, and top 5 models. The
-`Snorlax` Console window (`1200 × 820`, `⌘O`) cross-filters solely from `snapshot.json` without reading the
-ledger directly; visual tokens live in [`DESIGN.md`](../../DESIGN.md). The pricing-change notice offers an
-explicit asynchronous 180-day rebuild, with duplicate-click protection and no automatic retry.
+light daylight-paper readout plate above optional compact quota dials and the top 4 agents, keeping the menu
+bar panel within a single laptop screen. The `Snorlax` Console window (`1200 × 820`, `⌘O`) houses the 180-day
+GitHub-style heatmap, device share breakdown, and 9-column model patchbay, cross-filtering solely from
+`snapshot.json` without reading the ledger directly; visual tokens live in [`DESIGN.md`](../../DESIGN.md). The
+pricing-change notice offers an explicit asynchronous 180-day rebuild, with duplicate-click protection and no
+automatic retry.
 
 The main app is not sandboxed because it invokes Node. The widget is sandboxed and reads the App Group snapshot.
 An ad-hoc build is not proof that Personal Team signing, App Group access or widget registration works. A second

@@ -267,7 +267,6 @@ public struct DeviceRow: Equatable, Identifiable, Sendable {
     public let metrics: WindowMetrics
     public let sharePercent: Double
     public let metrics30d: WindowMetrics
-    public let share30dPercent: Double
     public var id: String { deviceId }
 }
 
@@ -417,6 +416,7 @@ public struct TelemetryDeck: Equatable, Sendable {
     public let timeZone: TimeZone
     public let nowHour: Int?
     public let statusLine: String
+    public let decodeFailuresLine: String?
     public let syncBadgeText: String
     public let isSyncHealthy: Bool
 
@@ -426,8 +426,6 @@ public struct TelemetryDeck: Equatable, Sendable {
     public let channels: [ChannelRow]
     public let popoverAgents: [ChannelRow]
     public let models: [ModelRow]
-    public let popoverModels: [ModelRow]
-    public let popoverModelTotalCount: Int
     public let devices: [DeviceRow]
     public let allDeviceOptions: [DeviceRow]
 
@@ -575,8 +573,6 @@ public enum TelemetryDeckBuilder {
         let channels: [ChannelRow]
         let popoverAgents: [ChannelRow]
         let models: [ModelRow]
-        let popoverModels: [ModelRow]
-        let popoverModelTotalCount: Int
         let hasLast180d: Bool
 
         if let breakdown = snapshot.breakdown {
@@ -612,10 +608,6 @@ public enum TelemetryDeckBuilder {
                 unpricedOnly: unpricedOnly
             )
             models = sortModels(rawModels, by: sortColumn, direction: sortDirection)
-
-            let folded30d = buildFoldedPopoverModels(deviceEntries)
-            popoverModelTotalCount = folded30d.count
-            popoverModels = Array(folded30d.prefix(UsageSummaryBuilder.popoverLimit))
         } else {
             hasLast180d = snapshot.totals.last180D != nil
             let selectedDevice = selectedDeviceEntry(snapshot.byDevice, scope: effectiveDeviceScope)
@@ -664,10 +656,6 @@ public enum TelemetryDeckBuilder {
                 )
                 models = sortModels(rawModels, by: sortColumn, direction: sortDirection)
             }
-
-            let folded30d = buildFoldedPopoverModelsFromByModel(snapshot.byModel)
-            popoverModelTotalCount = folded30d.count
-            popoverModels = Array(folded30d.prefix(UsageSummaryBuilder.popoverLimit))
         }
 
         let selectedDevice = selectedDeviceEntry(snapshot.byDevice, scope: effectiveDeviceScope)
@@ -709,6 +697,7 @@ public enum TelemetryDeckBuilder {
             timeZone: zone,
             nowHour: intradayInfo.nowHour,
             statusLine: UsageSummaryBuilder.statusLine(snapshot.status, now: now, timeZone: timeZone),
+            decodeFailuresLine: buildDecodeFailuresLine(snapshot.status),
             syncBadgeText: syncInfo.text,
             isSyncHealthy: syncInfo.healthy,
             metrics: metrics,
@@ -717,8 +706,6 @@ public enum TelemetryDeckBuilder {
             channels: channels,
             popoverAgents: popoverAgents,
             models: models,
-            popoverModels: popoverModels,
-            popoverModelTotalCount: popoverModelTotalCount,
             devices: allDeviceRows,
             allDeviceOptions: stableDeviceOptions,
             intradaySlots: intradayInfo.slots,
@@ -805,14 +792,12 @@ public enum TelemetryDeckBuilder {
         timeZone: TimeZone
     ) -> [DeviceRow] {
         let totalWindowTokens = devices.reduce(0) { $0 + windowTotal(for: window, in: $1).tokens }
-        let total30dTokens = devices.reduce(0) { $0 + $1.last30D.tokens }
 
         return devices.map { device in
             let name = resolvedDeviceName(device)
             let metrics = WindowMetrics(windowTotal(for: window, in: device))
             let metrics30d = WindowMetrics(device.last30D)
             let share = totalWindowTokens > 0 ? Double(metrics.tokens) / Double(totalWindowTokens) * 100.0 : 0
-            let share30d = total30dTokens > 0 ? Double(metrics30d.tokens) / Double(total30dTokens) * 100.0 : 0
             let isActive = metrics.tokens > 0 || metrics30d.tokens > 0 || device.lastPushAt != nil
             let status: String
             if device.isThisDevice {
@@ -834,8 +819,7 @@ public enum TelemetryDeckBuilder {
                 isActive: isActive,
                 metrics: metrics,
                 sharePercent: share,
-                metrics30d: metrics30d,
-                share30dPercent: share30d
+                metrics30d: metrics30d
             )
         }
         .sorted { lhs, rhs in
@@ -874,6 +858,15 @@ public enum TelemetryDeckBuilder {
         if delta < 3_600 { return "\(Int(delta / 60))m" }
         if delta < 86_400 { return "\(Int(delta / 3_600))h" }
         return "\(Int(delta / 86_400))d"
+    }
+
+    private static func buildDecodeFailuresLine(_ status: SnapshotStatus) -> String? {
+        let items = status.failuresByAgent
+            .filter { $0.value > 0 }
+            .sorted { $0.key < $1.key }
+            .map { "\($0.key) \($0.value)" }
+        guard !items.isEmpty else { return nil }
+        return "Decode failures: \(items.joined(separator: ", "))"
     }
 
     private static func buildSyncBadge(_ status: SnapshotStatus, now: Date, timeZone: TimeZone) -> (text: String, healthy: Bool) {
@@ -995,38 +988,6 @@ public enum TelemetryDeckBuilder {
                 metrics: item.metrics,
                 sharePercent: share
             )
-        }
-    }
-
-    private static func buildFoldedPopoverModels(_ entries: [BreakdownEntry]) -> [ModelRow] {
-        var grouped: [String: [WindowTotal]] = [:]
-        for entry in entries where entry.last30D.tokens > 0 || entry.last30D.requests > 0 {
-            let folded = UsageSummaryBuilder.displayModelName(entry.model)
-            grouped[folded, default: []].append(entry.last30D)
-        }
-        let summed = grouped.map { model, totals in
-            (agentId: "", model: model, metrics: WindowMetrics.sum(totals))
-        }
-        return finalizeModels(summed).sorted { lhs, rhs in
-            if lhs.metrics.costUsd != rhs.metrics.costUsd { return lhs.metrics.costUsd > rhs.metrics.costUsd }
-            if lhs.metrics.tokens != rhs.metrics.tokens { return lhs.metrics.tokens > rhs.metrics.tokens }
-            return lhs.model < rhs.model
-        }
-    }
-
-    private static func buildFoldedPopoverModelsFromByModel(_ entries: [ByModel]) -> [ModelRow] {
-        var grouped: [String: [WindowTotal]] = [:]
-        for entry in entries where entry.last30D.tokens > 0 || entry.last30D.requests > 0 {
-            let folded = UsageSummaryBuilder.displayModelName(entry.model)
-            grouped[folded, default: []].append(entry.last30D)
-        }
-        let summed = grouped.map { model, totals in
-            (agentId: "", model: model, metrics: WindowMetrics.sum(totals))
-        }
-        return finalizeModels(summed).sorted { lhs, rhs in
-            if lhs.metrics.costUsd != rhs.metrics.costUsd { return lhs.metrics.costUsd > rhs.metrics.costUsd }
-            if lhs.metrics.tokens != rhs.metrics.tokens { return lhs.metrics.tokens > rhs.metrics.tokens }
-            return lhs.model < rhs.model
         }
     }
 

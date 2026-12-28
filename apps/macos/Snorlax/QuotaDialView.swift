@@ -97,7 +97,7 @@ struct QuotaDialView: View {
                 .font(FieldMeterFont.stampBold)
                 .foregroundStyle(FieldMeterColor.inkMuted)
                 .lineLimit(1)
-                .offset(y: diameter / 2 - (diameter <= 62 ? 5.5 : 7))
+                .offset(y: diameter / 2 - (diameter < 62 ? 6.0 : (diameter <= 62 ? 5.5 : 7)))
         }
         .frame(width: diameter, height: diameter)
     }
@@ -120,14 +120,14 @@ struct QuotaDialView: View {
 
     var body: some View {
         if compactHorizontal {
-            HStack(spacing: 10) {
+            HStack(spacing: diameter < 62 ? 9 : 10) {
                 dialCanvas
                 dialLabels(alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 6)
-            .padding(.horizontal, 12)
+            .padding(.vertical, diameter < 62 ? 5 : 6)
+            .padding(.horizontal, diameter < 62 ? 10 : 12)
         } else {
             VStack(spacing: 3) {
                 dialCanvas
@@ -140,16 +140,12 @@ struct QuotaDialView: View {
     }
 }
 
-/// Adaptive grid plate for the `448pt` Popover (`1–3` -> 1 row, `4` -> `2×2`, `5+` -> 3-column rows).
+/// Compact horizontal grid plate for the `448pt` Popover (`1` -> 1 column, `2+` -> 2-column rows).
 struct PopoverQuotasPlate: View {
     let dials: [QuotaDial]
 
     private var columnsCount: Int {
-        switch dials.count {
-        case ...3: return max(1, dials.count)
-        case 4: return 2
-        default: return 3
-        }
+        dials.count <= 1 ? 1 : 2
     }
 
     private var rows: [[QuotaDial]] {
@@ -165,7 +161,7 @@ struct PopoverQuotasPlate: View {
                 ScrollView(.vertical, showsIndicators: true) {
                     gridContent
                 }
-                .frame(maxHeight: 210)
+                .frame(maxHeight: 208)
             } else {
                 gridContent
             }
@@ -178,7 +174,7 @@ struct PopoverQuotasPlate: View {
             ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
                 HStack(spacing: 0) {
                     ForEach(Array(row.enumerated()), id: \.element.id) { colIndex, dial in
-                        QuotaDialView(dial: dial, diameter: 66)
+                        QuotaDialView(dial: dial, diameter: 58, compactHorizontal: true)
                         if colIndex < row.count - 1 {
                             verticalHairline()
                         }

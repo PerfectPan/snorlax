@@ -45,10 +45,10 @@ struct PopoverView: View {
                     emptyPlate
                 }
 
-                if let statusLine = deck?.statusLine ?? model.summary?.statusLine {
-                    Text(statusLine)
+                if let failureLine = deck?.decodeFailuresLine {
+                    Text(failureLine)
                         .font(FieldMeterFont.stamp)
-                        .foregroundStyle(FieldMeterColor.inkMuted)
+                        .foregroundStyle(FieldMeterColor.accentCost)
                         .lineLimit(2)
                         .textSelection(.enabled)
                         .padding(.horizontal, 2)
@@ -112,6 +112,7 @@ struct PopoverView: View {
                         .foregroundStyle(deck.isSyncHealthy ? FieldMeterColor.signalGood : FieldMeterColor.accentCost)
                         .lineLimit(1)
                 }
+                .help(deck.statusLine)
             }
 
             Spacer(minLength: 4)
@@ -303,22 +304,7 @@ struct PopoverView: View {
             PopoverQuotasPlate(dials: deck.quotaDials)
         }
 
-        if let telemetryHeatmap = deck.telemetryHeatmap {
-            UsageHeatmapView(telemetry: telemetryHeatmap, compact: true)
-        } else {
-            Text("Daily activity is unavailable.")
-                .font(FieldMeterFont.stamp)
-                .foregroundStyle(FieldMeterColor.inkMuted)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(10)
-                .fieldMeterModule()
-        }
-
-        agentsAndDevicesRow(deck)
-
-        if !deck.popoverModels.isEmpty {
-            topModelsModule(deck)
-        }
+        agentsModule(deck)
     }
 
     private func primaryReadoutPlate(_ deck: TelemetryDeck) -> some View {
@@ -496,182 +482,55 @@ struct PopoverView: View {
         .padding(.vertical, 7)
     }
 
-    private func agentsAndDevicesRow(_ deck: TelemetryDeck) -> some View {
-        let showDevices = deck.devices.count > 1 || (deck.devices.count == 1 && !deck.devices[0].isThisDevice)
-        return HStack(alignment: .top, spacing: 9) {
-            // Agents (30d)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Agents (30d)")
-                        .font(FieldMeterFont.stampBold)
-                        .tracking(0.35)
-                        .foregroundStyle(FieldMeterColor.inkSecondary)
-                    Spacer()
-                    Text("USD")
-                        .font(FieldMeterFont.stampBold)
-                        .foregroundStyle(FieldMeterColor.inkMuted)
-                }
-
-                let rows = Array(deck.popoverAgents.prefix(4))
-                if rows.isEmpty {
-                    Text("No 30d agent usage")
-                        .font(FieldMeterFont.stamp)
-                        .foregroundStyle(FieldMeterColor.inkMuted)
-                } else {
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                        VStack(spacing: 4) {
-                            HStack(spacing: 6) {
-                                Text(row.displayName)
-                                    .font(FieldMeterFont.mono(11.5, weight: .medium))
-                                    .foregroundStyle(FieldMeterColor.inkPrimary)
-                                    .lineLimit(1)
-                                    .frame(width: showDevices ? 86 : 108, alignment: .leading)
-                                VUMeterBar(ratio: row.peakRatio, segments: 8, height: 8, spacing: 2)
-                                Text(compactCost(row.metrics))
-                                    .font(FieldMeterFont.mono(11.5, weight: .bold))
-                                    .foregroundStyle(FieldMeterColor.inkPrimary)
-                                    .monospacedDigit()
-                                    .frame(width: 54, alignment: .trailing)
-                                    .lineLimit(1)
-                            }
-                            if index < rows.count - 1 {
-                                DashedRule()
-                            }
-                        }
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-            .fieldMeterModule(padding: EdgeInsets(top: 9, leading: 11, bottom: 9, trailing: 11))
-
-            if showDevices {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Devices")
-                            .font(FieldMeterFont.stampBold)
-                            .tracking(0.35)
-                            .foregroundStyle(FieldMeterColor.inkSecondary)
-                        Spacer()
-                        Text("Share")
-                            .font(FieldMeterFont.stampBold)
-                            .foregroundStyle(FieldMeterColor.inkMuted)
-                    }
-
-                    let devRows = Array(deck.allDeviceOptions.prefix(3))
-                    ForEach(Array(devRows.enumerated()), id: \.element.id) { index, dev in
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 5) {
-                                Circle()
-                                    .fill(dev.isActive ? FieldMeterColor.signalGood : FieldMeterColor.inkMuted.opacity(0.45))
-                                    .frame(width: 6, height: 6)
-                                Text(dev.shortLabel)
-                                    .font(FieldMeterFont.mono(11.5, weight: .bold))
-                                    .foregroundStyle(FieldMeterColor.inkPrimary)
-                                    .lineLimit(1)
-                                Spacer(minLength: 2)
-                                Text(String(format: "%.0f%%", dev.share30dPercent))
-                                    .font(FieldMeterFont.mono(11.5, weight: .semibold))
-                                    .foregroundStyle(FieldMeterColor.inkPrimary)
-                                    .monospacedDigit()
-                            }
-                            HStack {
-                                Text(UsageFormat.shortTokens(dev.metrics30d.tokens))
-                                    .font(FieldMeterFont.stamp)
-                                    .foregroundStyle(FieldMeterColor.inkMuted)
-                                    .monospacedDigit()
-                                Spacer()
-                                Text(compactCost(dev.metrics30d))
-                                    .font(FieldMeterFont.stamp)
-                                    .foregroundStyle(FieldMeterColor.inkMuted)
-                                    .monospacedDigit()
-                            }
-                            if index < devRows.count - 1 {
-                                DashedRule()
-                                    .padding(.top, 3)
-                            }
-                        }
-                    }
-                }
-                .frame(width: 154, alignment: .topLeading)
-                .fieldMeterModule(padding: EdgeInsets(top: 9, leading: 11, bottom: 9, trailing: 11))
-            }
-        }
-    }
-
-    private func topModelsModule(_ deck: TelemetryDeck) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+    private func agentsModule(_ deck: TelemetryDeck) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Top models (30d)")
+                Text("Agents (30d)")
                     .font(FieldMeterFont.stampBold)
                     .tracking(0.35)
                     .foregroundStyle(FieldMeterColor.inkSecondary)
                 Spacer()
-                Text("\(deck.popoverModelTotalCount) total")
+                Text("Tok · USD")
                     .font(FieldMeterFont.stampBold)
                     .foregroundStyle(FieldMeterColor.inkMuted)
-                    .monospacedDigit()
             }
 
-            HStack(spacing: 4) {
-                Text("Model")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text("Hit")
-                    .frame(width: 40, alignment: .trailing)
-                Text("T/s")
-                    .frame(width: 40, alignment: .trailing)
-                Text("Tok")
-                    .frame(width: 50, alignment: .trailing)
-                Text("USD")
-                    .frame(width: 56, alignment: .trailing)
-            }
-            .font(FieldMeterFont.stampBold)
-            .foregroundStyle(FieldMeterColor.inkMuted)
-            .padding(.bottom, 4)
-            .overlay(alignment: .bottom) {
-                Rectangle()
-                    .fill(FieldMeterColor.inkPrimary)
-                    .frame(height: 1)
-            }
-
-            ForEach(Array(deck.popoverModels.enumerated()), id: \.element.id) { index, row in
-                HStack(spacing: 4) {
-                    Text(row.model)
-                        .font(FieldMeterFont.tableRow)
-                        .foregroundStyle(FieldMeterColor.inkPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(row.metrics.inputTokens > 0 ? String(format: "%.0f%%", row.metrics.cacheHitPercent) : "—")
-                        .font(FieldMeterFont.tableRow)
-                        .foregroundStyle(FieldMeterColor.inkMuted)
-                        .monospacedDigit()
-                        .frame(width: 40, alignment: .trailing)
-                    Text(UsageFormat.tokensPerSecond(row.metrics.tokensPerSecond, decimals: 0))
-                        .font(FieldMeterFont.tableRow)
-                        .foregroundStyle(row.metrics.tokensPerSecond != nil ? FieldMeterColor.signalGood : FieldMeterColor.inkMuted)
-                        .monospacedDigit()
-                        .frame(width: 40, alignment: .trailing)
-                    Text(UsageFormat.shortTokens(row.metrics.tokens))
-                        .font(FieldMeterFont.tableRow)
-                        .foregroundStyle(FieldMeterColor.inkPrimary)
-                        .monospacedDigit()
-                        .frame(width: 50, alignment: .trailing)
-                    Text(compactCost(row.metrics))
-                        .font(FieldMeterFont.tableRowBold)
-                        .foregroundStyle(FieldMeterColor.inkPrimary)
-                        .monospacedDigit()
-                        .frame(width: 56, alignment: .trailing)
-                }
-                .padding(.vertical, 3.5)
-                .overlay(alignment: .bottom) {
-                    if index < deck.popoverModels.count - 1 {
-                        Rectangle()
-                            .fill(FieldMeterColor.moduleDivider)
-                            .frame(height: 1)
+            let rows = Array(deck.popoverAgents.prefix(4))
+            if rows.isEmpty {
+                Text("No 30d agent usage")
+                    .font(FieldMeterFont.stamp)
+                    .foregroundStyle(FieldMeterColor.inkMuted)
+            } else {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    VStack(spacing: 4) {
+                        HStack(spacing: 8) {
+                            Text(row.displayName)
+                                .font(FieldMeterFont.mono(11.5, weight: .medium))
+                                .foregroundStyle(FieldMeterColor.inkPrimary)
+                                .lineLimit(1)
+                                .frame(width: 110, alignment: .leading)
+                            VUMeterBar(ratio: row.peakRatio, segments: 10, height: 8, spacing: 2.5)
+                            Text(UsageFormat.shortTokens(row.metrics.tokens))
+                                .font(FieldMeterFont.mono(11, weight: .medium))
+                                .foregroundStyle(FieldMeterColor.inkMuted)
+                                .monospacedDigit()
+                                .frame(width: 52, alignment: .trailing)
+                                .lineLimit(1)
+                            Text(compactCost(row.metrics))
+                                .font(FieldMeterFont.mono(11.5, weight: .bold))
+                                .foregroundStyle(FieldMeterColor.inkPrimary)
+                                .monospacedDigit()
+                                .frame(width: 56, alignment: .trailing)
+                                .lineLimit(1)
+                        }
+                        if index < rows.count - 1 {
+                            DashedRule()
+                        }
                     }
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .fieldMeterModule(padding: EdgeInsets(top: 9, leading: 11, bottom: 9, trailing: 11))
     }
 
