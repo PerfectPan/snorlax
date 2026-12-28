@@ -350,7 +350,6 @@ final class PairingModelTests: XCTestCase {
             lastScanAt: nil,
             ok: true,
             pricingChanged: false,
-            quotas: nil,
             schemaVersion: 1,
             sync: StatusSync(at: nil, state: .unpaired),
             version: "0.0.0"

@@ -1,14 +1,17 @@
 import type { DeviceQuota } from "@rivus/snorlax-protocol";
 import { Effect } from "effect";
 
-import { localQuotaRowSchema, parseRows, quotaOf, remoteQuotaRowSchema, type LedgerUnreadable } from "./rows.ts";
+import { parseRows, quotaOf, quotaRowSchema, type LedgerUnreadable } from "./rows.ts";
 import type { SqliteDatabase } from "./sqlite.ts";
 
-const QUOTA_BASE_COLUMNS =
-  "provider, account_key, label, plan, status, error_code, observed_at, windows_json, balances_json";
+const QUOTA_COLUMNS =
+  "device_id, provider, account_key, label, plan, status, error_code, observed_at, windows_json, balances_json";
 
-const quotaBaseParams = (row: DeviceQuota) =>
+const INSERT_QUOTA_SQL = `INSERT INTO quotas (${QUOTA_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+
+const quotaParams = (targetDeviceId: string, row: DeviceQuota) =>
   [
+    targetDeviceId,
     row.provider,
     row.accountKey,
     row.label,
@@ -28,44 +31,31 @@ export const quotaOps = (
   getQuotaSalt: () => string | null,
   updateQuotaSalt: (salt: string | null) => void
 ) => ({
-  readLocalQuotas: (): Effect.Effect<DeviceQuota[], LedgerUnreadable> =>
+  readQuotas: (): Effect.Effect<DeviceQuota[], LedgerUnreadable> =>
     Effect.suspend(() =>
       parseRows(
         path,
-        "local_quotas",
-        localQuotaRowSchema,
-        db.prepare(`SELECT ${QUOTA_BASE_COLUMNS} FROM local_quotas ORDER BY provider, account_key`).all()
+        "quotas",
+        quotaRowSchema,
+        db.prepare(`SELECT ${QUOTA_COLUMNS} FROM quotas ORDER BY device_id, provider, account_key`).all()
       )
-    ).pipe(Effect.flatMap((rows) => Effect.forEach(rows, (row) => quotaOf(path, "local_quotas", deviceId, row)))),
+    ).pipe(Effect.flatMap((rows) => Effect.forEach(rows, (row) => quotaOf(path, row)))),
   replaceLocalQuotas: (rows: readonly DeviceQuota[]): Effect.Effect<void> =>
     writeTransaction(() => {
-      db.prepare("DELETE FROM local_quotas").run();
-      const stmt = db.prepare(`INSERT INTO local_quotas (${QUOTA_BASE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      db.prepare("DELETE FROM quotas WHERE device_id = ?").run(deviceId);
+      const stmt = db.prepare(INSERT_QUOTA_SQL);
       for (const row of rows) {
-        stmt.run(...quotaBaseParams(row));
+        stmt.run(...quotaParams(deviceId, row));
       }
     }),
-  readRemoteQuotas: (): Effect.Effect<DeviceQuota[], LedgerUnreadable> =>
-    Effect.suspend(() =>
-      parseRows(
-        path,
-        "remote_quotas",
-        remoteQuotaRowSchema,
-        db
-          .prepare(
-            `SELECT device_id, ${QUOTA_BASE_COLUMNS} FROM remote_quotas ORDER BY device_id, provider, account_key`
-          )
-          .all()
-      )
-    ).pipe(Effect.flatMap((rows) => Effect.forEach(rows, (row) => quotaOf(path, "remote_quotas", row.device_id, row)))),
   replaceRemoteQuotas: (rows: readonly DeviceQuota[]): Effect.Effect<void> =>
     writeTransaction(() => {
-      db.prepare("DELETE FROM remote_quotas").run();
-      const stmt = db.prepare(
-        `INSERT INTO remote_quotas (device_id, ${QUOTA_BASE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      );
+      db.prepare("DELETE FROM quotas WHERE device_id != ?").run(deviceId);
+      const stmt = db.prepare(INSERT_QUOTA_SQL);
       for (const row of rows) {
-        stmt.run(row.deviceId, ...quotaBaseParams(row));
+        if (row.deviceId !== deviceId) {
+          stmt.run(...quotaParams(row.deviceId, row));
+        }
       }
     }),
   setQuotaSalt: (salt: string): Effect.Effect<void> =>
@@ -76,12 +66,12 @@ export const quotaOps = (
       }
       return writeTransaction(() => {
         if (previousSalt !== null) {
-          db.prepare("DELETE FROM local_quotas WHERE account_key LIKE 'acct:%'").run();
+          db.prepare("DELETE FROM quotas WHERE device_id = ? AND account_key LIKE 'acct:%'").run(deviceId);
         }
         // Dropping local OAuth placeholders on a salt transition triggers one probe per provider to attempt HMAC attribution.
         db.prepare(
-          "DELETE FROM local_quotas WHERE provider IN ('codex', 'agy') AND account_key = 'slot:default'"
-        ).run();
+          "DELETE FROM quotas WHERE device_id = ? AND provider IN ('codex', 'agy') AND account_key = 'slot:default'"
+        ).run(deviceId);
         db.prepare("UPDATE meta SET quota_salt = ? WHERE id = 0").run(salt);
       }).pipe(Effect.tap(() => Effect.sync(() => updateQuotaSalt(salt))));
     })

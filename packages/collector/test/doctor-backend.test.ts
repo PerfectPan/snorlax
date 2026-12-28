@@ -113,7 +113,6 @@ const unavailableSecrets = Layer.succeed(
   Secrets,
   Secrets.of({
     read: () => Effect.fail(new KeychainUnavailable({ message: "keychain is locked" })),
-    readStored: () => Effect.fail(new KeychainUnavailable({ message: "keychain is locked" })),
     store: () => Effect.fail(new KeychainUnavailable({ message: "keychain is locked" })),
     delete: () => Effect.fail(new KeychainUnavailable({ message: "keychain is locked" }))
   })

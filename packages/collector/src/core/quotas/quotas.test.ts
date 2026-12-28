@@ -2,13 +2,16 @@ import type { DeviceQuota } from "@rivus/snorlax-protocol";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  filterActiveDeviceQuotas,
   hmacAccountKey,
   isExpiredSupersededOAuth,
-  mergeQuotas,
+  sameQuotaRows,
   sanitizeSafeLabel,
   shouldProbeQuotaTarget,
   slotAccountKey,
-  SUPERSEDED_OAUTH_TTL_MS
+  sortDeviceQuotas,
+  SUPERSEDED_OAUTH_TTL_MS,
+  toDeviceQuota
 } from "./quotas.ts";
 
 const DEV_A = "6f1c8d2e-4a3b-4c5d-9e6f-7a8b9c0d1e2f";
@@ -50,28 +53,94 @@ describe("quotas core", () => {
     expect(sanitizeSafeLabel("foo:bar")).toBeNull();
   });
 
-  it("deduplicates by provider+accountKey preferring ok, then newest timestamp", () => {
-    const oldOk = makeQuota({ deviceId: DEV_A, observedAt: "2026-10-26T11:00:00Z" });
-    const newerErr = makeQuota({
-      deviceId: DEV_B,
-      status: "error",
-      errorCode: "timeout",
-      observedAt: "2026-10-26T11:55:00Z"
-    });
-    const newerOk = makeQuota({
-      deviceId: DEV_B,
-      provider: "zhipu",
-      accountKey: "slot:default",
-      observedAt: "2026-10-26T11:59:00Z"
-    });
-    const merged = mergeQuotas([oldOk], [newerErr, newerOk]);
-    expect(merged.map((q) => `${q.provider}:${q.accountKey}:${q.deviceId}`)).toEqual([
+  it("sorts per-device quota rows deterministically and preserves selfDeviceId when filtering revoked devices", () => {
+    const codexA = makeQuota({ deviceId: DEV_A });
+    const codexB = makeQuota({ deviceId: DEV_B });
+    const zhipuB = makeQuota({ deviceId: DEV_B, provider: "zhipu", accountKey: "slot:default" });
+    expect(
+      sortDeviceQuotas([codexA, zhipuB, codexB]).map((q) => `${q.provider}:${q.accountKey}:${q.deviceId}`)
+    ).toEqual([
       `zhipu:slot:default:${DEV_B}`,
+      `codex:acct:0123456789abcdef:${DEV_B}`,
       `codex:acct:0123456789abcdef:${DEV_A}`
     ]);
+    const active = filterActiveDeviceQuotas(
+      [codexA, codexB],
+      [
+        { id: DEV_A, name: "A", lastPushAt: null, revoked: true },
+        { id: DEV_B, name: "B", lastPushAt: null, revoked: true }
+      ],
+      DEV_A
+    );
+    expect(active.map((row) => row.deviceId)).toEqual([DEV_A]);
   });
 
-  it("gates background probes by freshness, activity, and reset boundary", () => {
+  it("compares quota rows canonically ignoring row and key ordering", () => {
+    const zhipuA = makeQuota({
+      provider: "zhipu",
+      accountKey: "slot:default",
+      windows: [
+        {
+          id: "5h",
+          label: "5h",
+          windowSeconds: 18_000,
+          remainingPercent: 80,
+          usedPercent: 20,
+          resetsAt: "2026-10-26T13:00:00.000Z"
+        }
+      ]
+    });
+    const deepseek = makeQuota({
+      provider: "deepseek",
+      accountKey: "slot:default",
+      balances: [{ id: "cny", unit: "CNY", available: true, unlimited: false, remaining: 50 }]
+    });
+    const zhipuReordered: DeviceQuota = {
+      ...zhipuA,
+      windows: [
+        {
+          id: "5h",
+          label: "5h",
+          group: undefined,
+          resetsAt: "2026-10-26T13:00:00.000Z",
+          windowSeconds: 18_000,
+          remainingPercent: 80,
+          usedPercent: 20
+        }
+      ]
+    };
+    expect(sameQuotaRows([zhipuA, deepseek], [deepseek, zhipuReordered])).toBe(true);
+  });
+
+  it("maps out-of-range resetsAtMs to invalid_response without throwing", () => {
+    const mapped = toDeviceQuota(
+      DEV_A,
+      { provider: "zhipu", kind: "api", slot: "default", region: "cn", label: null },
+      "slot:default",
+      {
+        provider: "zhipu",
+        source: "live",
+        observedAtMs: NOW,
+        plan: "pro",
+        windows: [
+          {
+            id: "5h",
+            label: "5h",
+            windowSeconds: 18_000,
+            remainingPercent: 75,
+            usedPercent: 25,
+            resetsAtMs: 1e16
+          }
+        ],
+        balances: []
+      },
+      NOW
+    );
+    expect(mapped.status).toBe("error");
+    expect(mapped.errorCode).toBe("invalid_response");
+  });
+
+  it("gates background probes by freshness, future clock skew, activity, and reset boundary", () => {
     const localOk = makeQuota({
       observedAt: "2026-10-26T11:00:00Z",
       windows: [
@@ -105,6 +174,16 @@ describe("quotas core", () => {
         scannedAgents: new Set(["codex"])
       })
     ).toBe(false);
+    expect(
+      shouldProbeQuotaTarget({
+        provider: "zhipu",
+        force: false,
+        nowMs: NOW,
+        existingLocal: makeQuota({ provider: "zhipu", accountKey: "slot:default", observedAt: "2026-10-26T11:00:00Z" }),
+        remoteWinner: makeQuota({ deviceId: DEV_B, observedAt: new Date(NOW + 48 * 3_600_000).toISOString() }),
+        scannedAgents: new Set(["claude-code"])
+      })
+    ).toBe(true);
     expect(
       shouldProbeQuotaTarget({
         provider: "codex",

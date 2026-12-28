@@ -111,19 +111,7 @@ const MIGRATIONS: readonly Migration[] = [
   {
     version: 3,
     sql: [
-      `CREATE TABLE IF NOT EXISTS local_quotas (
-         provider      TEXT NOT NULL,
-         account_key   TEXT NOT NULL,
-         label         TEXT,
-         plan          TEXT,
-         status        TEXT NOT NULL,
-         error_code    TEXT,
-         observed_at   TEXT NOT NULL,
-         windows_json  TEXT NOT NULL,
-         balances_json TEXT NOT NULL,
-         PRIMARY KEY (provider, account_key)
-       )`,
-      `CREATE TABLE IF NOT EXISTS remote_quotas (
+      `CREATE TABLE IF NOT EXISTS quotas (
          device_id     TEXT NOT NULL,
          provider      TEXT NOT NULL,
          account_key   TEXT NOT NULL,

@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 
 import { deleteDeviceToken, storeProgramMissingNotice } from "../../capabilities/secrets/secrets.ts";
+import { sortDeviceQuotas } from "../../core/quotas/quotas.ts";
 import { buildSnapshot } from "../../core/snapshot/snapshot.ts";
 import { readConfig, writeConfig } from "../../modules/config/config.ts";
 import { resolveDataDir } from "../../modules/data-dir/data-dir.ts";
@@ -48,7 +49,7 @@ export const unpairFlow = Effect.gen(function* () {
         yield* writeConfig(platform, dataDir, rest);
         config = rest;
       }
-      const localQuotas = yield* ledger.readLocalQuotas();
+      const quotas = sortDeviceQuotas(yield* ledger.readQuotas());
       const baseInput = {
         now: platform.clock.now(),
         timeZone,
@@ -60,9 +61,7 @@ export const unpairFlow = Effect.gen(function* () {
         failuresByAgent: {},
         sync: { state: "unpaired" as const, at: null }
       };
-      const snapshot = buildSnapshot(
-        localQuotas.length > 0 ? { ...baseInput, quotas: localQuotas, deviceQuotas: localQuotas } : baseInput
-      );
+      const snapshot = buildSnapshot(quotas.length > 0 ? { ...baseInput, quotas } : baseInput);
       yield* writeSnapshot(platform, dataDir, snapshot);
       return notice;
     })

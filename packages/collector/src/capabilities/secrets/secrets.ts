@@ -11,40 +11,18 @@ export { KeychainUnavailable, StoreBinaryMissing, storeProgramMissingNotice };
 type SecretsShape = {
   /** The device token, or undefined when none is stored. `SNORLAX_DEVICE_TOKEN` overrides the store. */
   readonly read: (deviceId: string) => Effect.Effect<string | undefined, KeychainUnavailable | StoreBinaryMissing>;
-  /** Reads directly from the underlying store, bypassing env overrides (for rollback snapshots). */
-  readonly readStored: (
-    deviceId: string
-  ) => Effect.Effect<string | undefined, KeychainUnavailable | StoreBinaryMissing>;
   readonly store: (deviceId: string, token: string) => Effect.Effect<void, KeychainUnavailable>;
   readonly delete: (deviceId: string) => Effect.Effect<void, KeychainUnavailable | StoreBinaryMissing>;
 };
 
-/**
- * `SNORLAX_DEVICE_TOKEN`, when set and non-empty, overrides reads for device IDs (never `quota:*` keys).
- * `SNORLAX_QUOTA_ZHIPU_KEY` and `SNORLAX_QUOTA_DEEPSEEK_KEY` override only the `default` slot for their provider.
- */
-const envOverrideFor = (env: Platform["env"], id: string): string | undefined => {
-  if (id.startsWith("quota:") && id.endsWith(":zhipu:default")) {
-    return env.SNORLAX_QUOTA_ZHIPU_KEY || undefined;
-  }
-  if (id.startsWith("quota:") && id.endsWith(":deepseek:default")) {
-    return env.SNORLAX_QUOTA_DEEPSEEK_KEY || undefined;
-  }
-  if (id.startsWith("quota:")) {
-    return undefined;
-  }
-  return env.SNORLAX_DEVICE_TOKEN || undefined;
-};
-
-const withOverride = (env: Platform["env"], service: Omit<SecretsShape, "readStored">): SecretsShape => ({
+const withOverride = (env: Platform["env"], service: SecretsShape): SecretsShape => ({
   read: (deviceId) => {
-    const override = envOverrideFor(env, deviceId);
-    if (override !== undefined) {
-      return Effect.succeed(override);
+    // `SNORLAX_DEVICE_TOKEN` overrides only device IDs, never `quota:*` API-key slots.
+    if (!deviceId.startsWith("quota:") && env.SNORLAX_DEVICE_TOKEN) {
+      return Effect.succeed(env.SNORLAX_DEVICE_TOKEN);
     }
     return service.read(deviceId);
   },
-  readStored: (deviceId) => service.read(deviceId),
   store: (deviceId, token) => service.store(deviceId, token),
   delete: (deviceId) => service.delete(deviceId)
 });

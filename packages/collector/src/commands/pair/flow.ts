@@ -35,8 +35,8 @@ import {
 } from "../../modules/ledger/ledger.ts";
 import { appendingLogger } from "../../modules/log/log.ts";
 import { NodeFiles, SnorlaxPlatform, type NodeFileOps } from "../../modules/platform/platform.ts";
+import { CliStdin } from "../../modules/stdin/stdin.ts";
 import { TimeZone } from "../../modules/time-zone/time-zone.ts";
-import { PairStdin } from "./stdin.ts";
 import { adminTokenSchema, adminTokenText } from "./token.ts";
 
 /** `--url`, `--name`, or the admin token on stdin cannot be used. Exit 2. */
@@ -239,7 +239,7 @@ const refreshPaired = (input: {
  */
 export const pairFlow = (input: { readonly url: string; readonly name: string }) =>
   Effect.gen(function* () {
-    const adminToken = adminTokenText(yield* (yield* PairStdin).text);
+    const adminToken = adminTokenText(yield* (yield* CliStdin).text);
     if (adminToken === "") {
       return yield* new PairUsage({ message: "the admin token on stdin is empty" });
     }

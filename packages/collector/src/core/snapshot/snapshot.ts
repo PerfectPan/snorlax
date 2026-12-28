@@ -30,7 +30,6 @@ export interface BuildSnapshotInput {
   /** The sync attempt this snapshot records. `paired` is derived from `state`. */
   readonly sync: { readonly state: SyncState; readonly at: string | null };
   readonly quotas?: readonly DeviceQuota[];
-  readonly deviceQuotas?: readonly DeviceQuota[];
 }
 
 type FullWindowTotal = { -readonly [K in keyof WindowTotal]-?: number };
@@ -361,9 +360,6 @@ export function buildSnapshot(input: BuildSnapshotInput): Snapshot {
     }
   };
   if (input.quotas !== undefined && input.quotas.length > 0) {
-    if (input.deviceQuotas !== undefined && input.deviceQuotas.length > 0) {
-      return { ...snapshot, quotas: [...input.quotas], deviceQuotas: [...input.deviceQuotas] };
-    }
     return { ...snapshot, quotas: [...input.quotas] };
   }
   return snapshot;

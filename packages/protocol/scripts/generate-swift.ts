@@ -281,49 +281,6 @@ if (snapshotDoc !== undefined && wrapperDoc !== undefined) {
   preparedByName.delete("snapshot.json");
 }
 
-/** Rewrite repeated quota `$defs` in other documents to `snapshot-output.json` so quicktype emits one Swift type per concept. */
-const SHARED_QUOTA_DEFS = new Set(["DeviceQuota", "QuotaWindow", "QuotaBalance"]);
-const rewriteQuotaRefs = (node: Json): Json => {
-  if (Array.isArray(node)) {
-    return node.map(rewriteQuotaRefs);
-  }
-  const object = asObject(node);
-  if (object === undefined) {
-    return node;
-  }
-  const ref = object.$ref;
-  if (typeof ref === "string" && ref.startsWith("#/$defs/")) {
-    const defName = ref.slice("#/$defs/".length);
-    if (SHARED_QUOTA_DEFS.has(defName)) {
-      return { $ref: `snapshot-output.json#/$defs/${defName}` };
-    }
-  }
-  const next: JsonObject = {};
-  for (const [key, value] of Object.entries(object)) {
-    next[key] = rewriteQuotaRefs(value);
-  }
-  return next;
-};
-for (const docName of ["status.json", "quota-result.json"] as const) {
-  const doc = preparedByName.get(docName);
-  if (doc === undefined) {
-    continue;
-  }
-  const { $defs, ...rest } = doc;
-  const defsObj = $defs === undefined ? {} : (asObject($defs) ?? {});
-  const remainingDefs: JsonObject = {};
-  for (const [name, schema] of Object.entries(defsObj)) {
-    if (!SHARED_QUOTA_DEFS.has(name)) {
-      remainingDefs[name] = rewriteQuotaRefs(schema);
-    }
-  }
-  const rewritten = asObject(rewriteQuotaRefs(rest)) ?? rest;
-  preparedByName.set(
-    docName,
-    Object.keys(remainingDefs).length > 0 ? { ...rewritten, $defs: remainingDefs } : rewritten
-  );
-}
-
 const tempDir = mkdtempSync(join(tmpdir(), "snorlax-swift-"));
 try {
   const sources: string[] = [];

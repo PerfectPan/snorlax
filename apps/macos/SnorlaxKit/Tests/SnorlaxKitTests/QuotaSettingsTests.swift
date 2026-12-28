@@ -33,7 +33,6 @@ private actor RecordingQuotaRunner: ProcessRunning {
         }
         let result = QuotaResult(
             ok: true,
-            quotas: [],
             schemaVersion: 1,
             targets: [
                 QuotaTarget(enabled: true, hasKey: true, kind: .api, label: "Team", provider: .zhipu, region: .cn, slot: "default")

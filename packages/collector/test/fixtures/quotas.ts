@@ -78,14 +78,12 @@ export const makeQuotaRow = (overrides: Partial<DeviceQuota> & { deviceId: strin
 
 export const noopSecrets = {
   read: () => Effect.succeed(undefined),
-  readStored: () => Effect.succeed(undefined),
   store: () => Effect.void,
   delete: () => Effect.void
 };
 
 export const mapSecrets = (secrets: ReadonlyMap<string, string>) => ({
   read: (id: string) => Effect.succeed(secrets.get(id)),
-  readStored: (id: string) => Effect.succeed(secrets.get(id)),
   store: () => Effect.void,
   delete: () => Effect.void
 });

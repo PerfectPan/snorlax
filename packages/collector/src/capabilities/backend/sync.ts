@@ -161,7 +161,7 @@ const syncQuotasBestEffort = (
   Effect.gen(function* () {
     const deviceId = ledger.meta.deviceId;
     if (revokedIds.size > 0) {
-      const storedRemote = yield* ledger.readRemoteQuotas();
+      const storedRemote = (yield* ledger.readQuotas()).filter((row) => row.deviceId !== deviceId);
       const activeStored = storedRemote.filter((row) => !revokedIds.has(row.deviceId));
       if (activeStored.length !== storedRemote.length) {
         yield* ledger.replaceRemoteQuotas(activeStored);
@@ -181,7 +181,7 @@ const syncQuotasBestEffort = (
     if (skipPush) {
       return { remoteSelfQuotas };
     }
-    const refreshedLocal = yield* ledger.readLocalQuotas();
+    const refreshedLocal = (yield* ledger.readQuotas()).filter((row) => row.deviceId === deviceId);
     const pushError = yield* pushQuotasWithToken(
       backend,
       ledger,

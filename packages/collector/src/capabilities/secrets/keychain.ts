@@ -47,7 +47,7 @@ const invalidKeychainArg = () =>
 /** The macOS implementation over `platform`. The env override of `read` is applied by `Secrets`. */
 export const keychainSecrets = (
   platform: Pick<Platform, "env" | "home" | "process">
-): Omit<Context.Service.Shape<typeof Secrets>, "readStored"> => {
+): Context.Service.Shape<typeof Secrets> => {
   const binary = commandPath(platform.env, "SNORLAX_SECURITY", "/usr/bin/security");
   const run = (stdin: string) => runStdinCommand(platform, binary, ["-i"], stdin);
   const readOne = readThroughCommand({

@@ -312,7 +312,7 @@ process.exit(36);
     }
   });
 
-  it("allows leading-dash base64url device tokens, rejects non-ASCII or quoted secrets, and scopes quota env overrides to default", async () => {
+  it("allows leading-dash base64url device tokens, rejects non-ASCII or quoted secrets, and isolates SNORLAX_DEVICE_TOKEN from quota secrets", async () => {
     const home = await mkdtemp(join(tmpdir(), "snorlax-keychain-safety-"));
     const logPath = join(home, "security.log");
     const storePath = join(home, "items.json");
@@ -327,7 +327,6 @@ process.exit(36);
         env: {
           PATH: "/usr/bin:/bin",
           SNORLAX_SECURITY: stubPath,
-          SNORLAX_QUOTA_ZHIPU_KEY: "env-zhipu-default",
           STUB_LOG: logPath,
           STUB_STORE: storePath
         }
@@ -345,10 +344,24 @@ process.exit(36);
         );
         expect(failed._tag).toBe("KeychainUnavailable");
       }
-      expect(await Effect.runPromise(secrets.read(quotaSecretId(DEVICE, "zhipu", "default")))).toBe(
-        "env-zhipu-default"
+
+      const envSecrets = await Effect.runPromise(
+        Effect.gen(function* () {
+          return yield* Secrets;
+        }).pipe(
+          Effect.provide(
+            Layer.provide(
+              Secrets.keychain,
+              Layer.succeed(SnorlaxPlatform, {
+                ...platform,
+                env: { ...platform.env, SNORLAX_DEVICE_TOKEN: "env-device-token" }
+              })
+            )
+          )
+        )
       );
-      expect(await Effect.runPromise(secrets.read(quotaSecretId(DEVICE, "zhipu", "sub2")))).toBeUndefined();
+      expect(await Effect.runPromise(envSecrets.read(DEVICE))).toBe("env-device-token");
+      expect(await Effect.runPromise(envSecrets.read(quotaSecretId(DEVICE, "zhipu", "default")))).toBeUndefined();
     } finally {
       await rm(home, { recursive: true, force: true });
     }

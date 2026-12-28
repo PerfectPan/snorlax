@@ -693,7 +693,6 @@ public enum TelemetryDeckBuilder {
         let syncInfo = buildSyncBadge(snapshot.status, now: now, timeZone: zone)
         let quotaDials = QuotaDialBuilder.build(
             quotas: snapshot.quotas ?? [],
-            deviceQuotas: snapshot.deviceQuotas,
             deviceScope: effectiveDeviceScope,
             now: now
         )

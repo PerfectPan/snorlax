@@ -6,11 +6,17 @@ import type { DeviceQuota, QuotaErrorCode } from "@rivus/snorlax-protocol";
 import type { Context } from "effect";
 import { Effect } from "effect";
 
-import { definedFields, hmacAccountKey, slotAccountKey } from "../../core/quotas/quotas.ts";
+import {
+  definedFields,
+  failureQuota,
+  hmacAccountKey,
+  slotAccountKey,
+  toDeviceQuota,
+  type QuotaTarget
+} from "../../core/quotas/quotas.ts";
 import { resolveDataDir } from "../../modules/data-dir/data-dir.ts";
 import { readTextFile } from "../../modules/read-text-file/read-text-file.ts";
 import { quotaSecretId, type Secrets } from "../secrets/secrets.ts";
-import { failureQuota, toDeviceQuota, type QuotaTarget } from "./map.ts";
 
 /** Per-provider timeout for quota probes. */
 const QUOTA_TIMEOUT_MS = 8_000;

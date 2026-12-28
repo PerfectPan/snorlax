@@ -8,12 +8,11 @@ import { layerTest as stdioLayerTest } from "effect/Stdio";
 import type { Backend } from "../capabilities/backend/backend.ts";
 import type { Scheduler } from "../capabilities/scheduler/scheduler.ts";
 import type { Secrets } from "../capabilities/secrets/secrets.ts";
-import { PairStdin } from "../commands/pair/stdin.ts";
-import { QuotaStdin } from "../commands/quota/flow.ts";
 import { errorMessage } from "../core/error-message/error-message.ts";
 import { resolveDataDir } from "../modules/data-dir/data-dir.ts";
 import { appendingLogger, type LogFieldValue } from "../modules/log/log.ts";
 import { NodeFiles, SnorlaxPlatform } from "../modules/platform/platform.ts";
+import { CliStdin } from "../modules/stdin/stdin.ts";
 import { RuntimeInfo } from "../modules/version/version.ts";
 import { CliEnv } from "./env.ts";
 import { FAILURES, UNMAPPED, type FailureExit } from "./failures.ts";
@@ -200,10 +199,7 @@ export const runCli = (argv: readonly string[], base: Layer.Layer<CliBase>): Eff
     );
 
     const stdinText = env.stdin === undefined ? processStdin : Effect.succeed(env.stdin);
-    const outcome = yield* program.pipe(
-      Effect.provideService(PairStdin, PairStdin.of({ text: stdinText })),
-      Effect.provideService(QuotaStdin, QuotaStdin.of({ text: stdinText }))
-    );
+    const outcome = yield* program.pipe(Effect.provideService(CliStdin, CliStdin.of({ text: stdinText })));
 
     if (outcome.output === "human") {
       for (const text of buffered.out) {

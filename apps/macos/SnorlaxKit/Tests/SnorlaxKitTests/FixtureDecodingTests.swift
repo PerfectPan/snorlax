@@ -13,7 +13,6 @@ final class FixtureDecodingTests: XCTestCase {
         let quotaResult = try JSONDecoder().decode(QuotaResult.self, from: Fixtures.data("quota-result"))
         XCTAssertTrue(quotaResult.ok)
         XCTAssertFalse(quotaResult.targets.isEmpty)
-        XCTAssertFalse(quotaResult.quotas.isEmpty)
         let refresh = try JSONDecoder().decode(RefreshResult.self, from: Fixtures.data("refresh-result"))
         XCTAssertEqual(refresh.records, 412)
         XCTAssertEqual(refresh.sync.pushed, 9)

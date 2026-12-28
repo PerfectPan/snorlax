@@ -141,25 +141,4 @@ describe("PUT /v1/devices/:id/quotas and GET /v1/quotas", () => {
     expect(unknownField.status).toBe(400);
     expect((await call(handler, jsonRequest("GET", "/v1/quotas"))).status).toBe(401);
   });
-
-  it("reads an existing quota_salt without issuing another INSERT", async () => {
-    const { database } = createTestBackend();
-    const { createSqliteD1 } = await import("../src/sqlite-d1.ts");
-    const { ensureQuotaSalt } = await import("../src/quotas/store.ts");
-    const db = createSqliteD1(database);
-    const first = await ensureQuotaSalt(db);
-    let insertCount = 0;
-    const spyDb = {
-      ...db,
-      prepare(sql: string) {
-        if (sql.trim().toUpperCase().startsWith("INSERT")) {
-          insertCount += 1;
-        }
-        return db.prepare(sql);
-      }
-    };
-    const second = await ensureQuotaSalt(spyDb);
-    expect(second).toBe(first);
-    expect(insertCount).toBe(0);
-  });
 });

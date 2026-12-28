@@ -8,17 +8,10 @@ import {
   type QuotaProviderId,
   type QuotaRegion
 } from "@rivus/snorlax-protocol";
-import { Context, Data, Effect } from "effect";
+import { Data, Effect } from "effect";
 import * as z from "zod/mini";
 
-import {
-  DEFAULT_QUOTA_SLOT,
-  definedFields,
-  filterActiveDeviceQuotas,
-  isSafeKeychainToken,
-  mergeQuotas,
-  slotAccountKey
-} from "../../core/quotas/quotas.ts";
+import { DEFAULT_QUOTA_SLOT, definedFields, isSafeKeychainToken, slotAccountKey } from "../../core/quotas/quotas.ts";
 import {
   MAX_API_QUOTA_SLOTS,
   readConfig,
@@ -46,6 +39,7 @@ import {
   writeSnapshot,
   type SnapshotWriteFailed
 } from "../../modules/snapshot-file/snapshot-file.ts";
+import { CliStdin } from "../../modules/stdin/stdin.ts";
 import {
   deleteDeviceToken,
   KeychainUnavailable,
@@ -57,11 +51,6 @@ import {
 
 /** Invalid arguments passed to `snorlax quota ...`. */
 export class QuotaUsage extends Data.TaggedError("QuotaUsage")<{ readonly message: string }> {}
-
-/** The API key text `quota set` reads over stdin so secrets never appear on argv or in logs. */
-export class QuotaStdin extends Context.Service<QuotaStdin, { readonly text: Effect.Effect<string> }>()(
-  "snorlax/commands/quota/QuotaStdin"
-) {}
 
 const apiProviderSchema = z.enum(["zhipu", "deepseek"]);
 const cliProviderSchema = z.enum(["codex", "agy"]);
@@ -120,29 +109,32 @@ const pruneStoredQuota = (
   matches: (row: DeviceQuota) => boolean
 ): Effect.Effect<void, LedgerUnreadable | SnapshotWriteFailed> =>
   Effect.gen(function* () {
-    const localRows = yield* ledger.readLocalQuotas();
-    const remoteRows = yield* ledger.readRemoteQuotas();
-    const remoteDevices = yield* ledger.readRemoteDevices();
+    const deviceId = ledger.meta.deviceId;
+    const stored = yield* ledger.readQuotas();
+    const localRows = stored.filter((row) => row.deviceId === deviceId);
     const keptLocal = localRows.filter((row) => !matches(row));
     if (keptLocal.length !== localRows.length) {
       yield* ledger.replaceLocalQuotas(keptLocal);
     }
-    const activeRemoteRows = filterActiveDeviceQuotas(remoteRows, remoteDevices);
-    const updatedQuotas = mergeQuotas(keptLocal, activeRemoteRows);
-    const updatedDeviceQuotas = [...keptLocal, ...activeRemoteRows];
 
     const snap = yield* Effect.promise(() => readSnapshotFile(platform, dataDir));
     if (snap.kind !== "ok") {
       return;
     }
-    const { quotas: _oldQuotas, deviceQuotas: _oldDeviceQuotas, ...baseSnapshot } = snap.snapshot;
+    const { quotas: oldQuotas, ...baseSnapshot } = snap.snapshot;
+    if (oldQuotas === undefined) {
+      return;
+    }
+    const keptSnapshotQuotas = oldQuotas.filter((row) => !(row.deviceId === deviceId && matches(row)));
+    if (keptSnapshotQuotas.length === oldQuotas.length) {
+      return;
+    }
     yield* writeSnapshot(
       platform,
       dataDir,
       definedFields({
         ...baseSnapshot,
-        quotas: updatedQuotas.length > 0 ? updatedQuotas : undefined,
-        deviceQuotas: updatedDeviceQuotas.length > 0 ? updatedDeviceQuotas : undefined
+        quotas: keptSnapshotQuotas.length > 0 ? keptSnapshotQuotas : undefined
       })
     );
   });
@@ -165,7 +157,6 @@ const buildResult = Effect.gen(function* () {
   const secrets = yield* Secrets;
   const dataDir = resolveDataDir(platform);
   const config = yield* readConfig(platform, dataDir);
-  const snapshot = yield* Effect.promise(() => readSnapshotFile(platform, dataDir));
   const ledgerStatus = yield* readLedgerStatus(platform, dataDir).pipe(Effect.catch(() => Effect.succeed(null)));
   const secretScopeDeviceId = ledgerStatus?.deviceId ?? "uninitialized";
   const quotasConfig = config.quotas;
@@ -196,8 +187,7 @@ const buildResult = Effect.gen(function* () {
   return {
     schemaVersion: 1,
     ok: true,
-    targets,
-    quotas: snapshot.kind === "ok" ? (snapshot.snapshot.quotas ?? []) : []
+    targets
   } satisfies QuotaCommandResult;
 });
 
@@ -249,14 +239,14 @@ export const quotaSetFlow = (input: {
 }): Effect.Effect<
   QuotaCommandResult,
   QuotaUsage | ConfigInvalid | ConfigWriteFailed | DataDirCreateFailed | KeychainUnavailable | QuotaLedgerError,
-  SnorlaxPlatform | NodeFiles | Secrets | QuotaStdin
+  SnorlaxPlatform | NodeFiles | Secrets | CliStdin
 > =>
   Effect.gen(function* () {
     const provider = yield* parseQuotaArg(apiProviderSchema, input.provider, "provider must be zhipu or deepseek");
     const slot = yield* parseSlot(input.slot);
     const region = yield* parseRegion(provider, input.region);
     const label = yield* parseLabel(input.label);
-    const rawKey = (yield* (yield* QuotaStdin).text).trim();
+    const rawKey = (yield* (yield* CliStdin).text).trim();
     if (!isSafeKeychainToken(rawKey, 512)) {
       return yield* new QuotaUsage({
         message: "API key must be a single non-empty token without whitespace, quotes, backslashes, or leading '-'"
@@ -277,7 +267,7 @@ export const quotaSetFlow = (input: {
           });
         }
         const prevStored = yield* secrets
-          .readStored(secretId)
+          .read(secretId)
           .pipe(Effect.catchTag("StoreBinaryMissing", () => Effect.succeed(undefined)));
         yield* secrets.store(secretId, rawKey);
         yield* writeConfig(platform, dataDir, { ...config, quotas: nextQuotas }).pipe(
@@ -306,7 +296,7 @@ export const quotaRemoveFlow = (input: {
     return yield* withApiSlotLedger(provider, slot, ({ platform, dataDir, config, existing, secretId }) =>
       Effect.gen(function* () {
         const prevStored = yield* secrets
-          .readStored(secretId)
+          .read(secretId)
           .pipe(Effect.catchTag("StoreBinaryMissing", (error) => Effect.fail(toKeychainUnavailable(error))));
         const deleted = yield* deleteDeviceToken(secretId);
         if (deleted !== undefined) {

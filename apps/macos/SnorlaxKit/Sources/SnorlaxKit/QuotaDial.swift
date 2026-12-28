@@ -10,7 +10,6 @@ public struct QuotaDial: Equatable, Identifiable, Sendable {
     public let centerText: String
     public let notchText: String
     public let isWarning: Bool
-    public let isResetExpired: Bool
 
     public init(
         id: String,
@@ -21,8 +20,7 @@ public struct QuotaDial: Equatable, Identifiable, Sendable {
         innerProgress: Double?,
         centerText: String,
         notchText: String,
-        isWarning: Bool,
-        isResetExpired: Bool
+        isWarning: Bool
     ) {
         self.id = id
         self.provider = provider
@@ -33,7 +31,6 @@ public struct QuotaDial: Equatable, Identifiable, Sendable {
         self.centerText = centerText
         self.notchText = notchText
         self.isWarning = isWarning
-        self.isResetExpired = isResetExpired
     }
 }
 
@@ -47,19 +44,55 @@ public enum QuotaDialBuilder {
         }
     }
 
+    private static func providerRank(_ provider: QuotaProvider) -> Int {
+        switch provider {
+        case .zhipu: return 0
+        case .codex: return 1
+        case .deepseek: return 2
+        case .agy: return 3
+        }
+    }
+
+    private static func isPreferred(_ candidate: DeviceQuota, over current: DeviceQuota) -> Bool {
+        let candOk = candidate.status == .ok
+        let currOk = current.status == .ok
+        if candOk != currOk { return candOk }
+        let candDate = UsageFormat.instant(candidate.observedAt) ?? .distantPast
+        let currDate = UsageFormat.instant(current.observedAt) ?? .distantPast
+        if candDate != currDate { return candDate > currDate }
+        return candidate.deviceId < current.deviceId
+    }
+
+    private static func compareOrder(_ lhs: DeviceQuota, _ rhs: DeviceQuota) -> Bool {
+        let rankL = providerRank(lhs.provider)
+        let rankR = providerRank(rhs.provider)
+        if rankL != rankR { return rankL < rankR }
+        if lhs.accountKey != rhs.accountKey { return lhs.accountKey < rhs.accountKey }
+        return lhs.deviceId < rhs.deviceId
+    }
+
     public static func build(
         quotas: [DeviceQuota],
-        deviceQuotas: [DeviceQuota]?,
         deviceScope: DeviceScope,
         now: Date
     ) -> [QuotaDial] {
         let source: [DeviceQuota]
         switch deviceScope {
         case .all:
-            source = quotas
+            var winners: [String: DeviceQuota] = [:]
+            for row in quotas {
+                let key = "\(row.provider.rawValue):\(row.accountKey)"
+                if let current = winners[key] {
+                    if isPreferred(row, over: current) {
+                        winners[key] = row
+                    }
+                } else {
+                    winners[key] = row
+                }
+            }
+            source = winners.values.sorted(by: compareOrder)
         case let .device(id):
-            let localMatches = (deviceQuotas ?? []).filter { $0.deviceId == id }
-            source = localMatches.isEmpty ? quotas.filter { $0.deviceId == id } : localMatches
+            source = quotas.filter { $0.deviceId == id }.sorted(by: compareOrder)
         }
         return source.map { dial(for: $0, now: now) }
     }
@@ -92,8 +125,7 @@ public enum QuotaDialBuilder {
                 innerProgress: nil,
                 centerText: isUnsupported ? "N/A" : "ERR",
                 notchText: notch,
-                isWarning: !isUnsupported,
-                isResetExpired: false
+                isWarning: !isUnsupported
             )
         }
 
@@ -113,8 +145,7 @@ public enum QuotaDialBuilder {
             innerProgress: nil,
             centerText: "OK",
             notchText: quota.provider.rawValue.uppercased(),
-            isWarning: false,
-            isResetExpired: false
+            isWarning: false
         )
     }
 
@@ -188,8 +219,7 @@ public enum QuotaDialBuilder {
             innerProgress: secondary.map { $0.effectiveRemaining / 100.0 },
             centerText: primary.centerText,
             notchText: notch,
-            isWarning: primary.isWarning,
-            isResetExpired: primary.expired
+            isWarning: primary.isWarning
         )
     }
 
@@ -268,8 +298,7 @@ public enum QuotaDialBuilder {
             innerProgress: nil,
             centerText: centerText,
             notchText: notch,
-            isWarning: isLow,
-            isResetExpired: false
+            isWarning: isLow
         )
     }
 

@@ -211,7 +211,6 @@ const sampleSnapshot: protocol.Snapshot = {
     }
   ],
   quotas: [sampleQuota, sampleApiQuota],
-  deviceQuotas: [sampleQuota, sampleApiQuota],
   status: {
     lastScanAt: "2026-10-23T02:35:10.205Z",
     sync: { state: "ok", at: "2026-10-23T02:35:11.901Z" },
@@ -234,8 +233,7 @@ const sampleStatus: protocol.Status = {
     { agent: "claude-code", displayName: "Claude Code", status: "found" },
     { agent: "codex", displayName: "Codex CLI", status: "found" },
     { agent: "cursor", displayName: "Cursor", status: "missing" }
-  ],
-  quotas: [sampleQuota, sampleApiQuota]
+  ]
 };
 
 const sampleQuotaResult: protocol.QuotaCommandResult = {
@@ -260,8 +258,7 @@ const sampleQuotaResult: protocol.QuotaCommandResult = {
       enabled: true,
       hasKey: true
     }
-  ],
-  quotas: [sampleQuota, sampleApiQuota]
+  ]
 };
 
 const sampleDoctor: protocol.Doctor = {

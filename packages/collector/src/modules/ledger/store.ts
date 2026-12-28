@@ -112,9 +112,8 @@ export interface Ledger {
   setPullCursor(cursor: number): Effect.Effect<void>;
   /** Drops remote rows and sets `pull_cursor` back to 0 (`pair`). */
   resetRemote(): Effect.Effect<void>;
-  readLocalQuotas(): Effect.Effect<DeviceQuota[], LedgerUnreadable>;
+  readQuotas(): Effect.Effect<DeviceQuota[], LedgerUnreadable>;
   replaceLocalQuotas(rows: readonly DeviceQuota[]): Effect.Effect<void>;
-  readRemoteQuotas(): Effect.Effect<DeviceQuota[], LedgerUnreadable>;
   replaceRemoteQuotas(rows: readonly DeviceQuota[]): Effect.Effect<void>;
   setQuotaSalt(salt: string): Effect.Effect<void>;
 }
@@ -241,6 +240,7 @@ const localBucketOps = (path: string, db: SqliteDatabase) => ({
 const remoteSyncOps = (
   path: string,
   db: SqliteDatabase,
+  deviceId: string,
   writeTransaction: WriteTransaction,
   updatePullCursor: (cursor: number) => void,
   updateQuotaSalt: (salt: string | null) => void
@@ -354,8 +354,7 @@ const remoteSyncOps = (
     writeTransaction(() => {
       db.prepare("DELETE FROM remote_buckets").run();
       db.prepare("DELETE FROM remote_devices").run();
-      db.prepare("DELETE FROM remote_quotas").run();
-      db.prepare("DELETE FROM local_quotas WHERE account_key LIKE 'acct:%'").run();
+      db.prepare("DELETE FROM quotas WHERE device_id != ? OR account_key LIKE 'acct:%'").run(deviceId);
       db.prepare("UPDATE meta SET pull_cursor = 0, quota_salt = NULL WHERE id = 0").run();
     }).pipe(
       Effect.tap(() =>
@@ -395,7 +394,7 @@ export const ledgerOn = (
         (_, exit) => (Exit.isSuccess(exit) ? Effect.void : Effect.sync(() => db.exec("ROLLBACK")))
       ),
     ...localBucketOps(path, db),
-    ...remoteSyncOps(path, db, writeTransaction, updatePullCursor, updateQuotaSalt),
+    ...remoteSyncOps(path, db, meta.deviceId, writeTransaction, updatePullCursor, updateQuotaSalt),
     ...quotaOps(path, db, meta.deviceId, writeTransaction, () => metaState.quotaSalt, updateQuotaSalt)
   };
 };

@@ -6,7 +6,7 @@ import type { DeviceQuota, RefreshResult, SyncState } from "@rivus/snorlax-proto
 import { Data, Effect, type Scope } from "effect";
 
 import { errorMessage } from "../../core/error-message/error-message.ts";
-import { filterActiveDeviceQuotas, mergeQuotas } from "../../core/quotas/quotas.ts";
+import { filterActiveDeviceQuotas, sortDeviceQuotas } from "../../core/quotas/quotas.ts";
 import { buildSnapshot } from "../../core/snapshot/snapshot.ts";
 import { readConfig, type ConfigInvalid, type QuotasConfig } from "../config/config.ts";
 import type { LogFieldValue, Logger } from "../log/log.ts";
@@ -170,8 +170,6 @@ export interface ScanAndCommitDeps<E = never> {
   }) => Effect.Effect<
     {
       readonly quotas: DeviceQuota[];
-      readonly localQuotas?: DeviceQuota[];
-      readonly deviceQuotas: DeviceQuota[];
       readonly syncFailure?: { readonly state: "failed" | "revoked"; readonly message: string };
     },
     LedgerUnreadable
@@ -301,11 +299,10 @@ export const scanAndCommit = <E>(
               message: quotaResult.syncFailure.message
             };
       const remoteDevices = yield* ledger.readRemoteDevices();
-      const fallbackLocal = quotaResult === undefined ? yield* ledger.readLocalQuotas() : [];
-      const fallbackRemote =
-        quotaResult === undefined ? filterActiveDeviceQuotas(yield* ledger.readRemoteQuotas(), remoteDevices) : [];
-      const mergedQuotas = quotaResult === undefined ? mergeQuotas(fallbackLocal, fallbackRemote) : quotaResult.quotas;
-      const deviceQuotas = quotaResult === undefined ? [...fallbackLocal, ...fallbackRemote] : quotaResult.deviceQuotas;
+      const quotas =
+        quotaResult === undefined
+          ? sortDeviceQuotas(filterActiveDeviceQuotas(yield* ledger.readQuotas(), remoteDevices, ledger.meta.deviceId))
+          : quotaResult.quotas;
       const snapshotInput = {
         now,
         timeZone: deps.timeZone,
@@ -317,9 +314,7 @@ export const scanAndCommit = <E>(
         failuresByAgent: scanned.failuresByAgent,
         sync: { state: report.state, at: report.at }
       };
-      const snapshot = buildSnapshot(
-        mergedQuotas.length > 0 ? { ...snapshotInput, quotas: mergedQuotas, deviceQuotas } : snapshotInput
-      );
+      const snapshot = buildSnapshot(quotas.length > 0 ? { ...snapshotInput, quotas } : snapshotInput);
       yield* writeSnapshot(platform, dataDir, snapshot);
       const fields: Record<string, LogFieldValue> = {
         ...run.fields,

@@ -1,12 +1,6 @@
 import * as z from "zod/mini";
 
-import {
-  deviceQuotaSchema,
-  quotaProviderIdSchema,
-  quotaRegionSchema,
-  quotaSafeLabelSchema,
-  quotaSlotNameSchema
-} from "./quota.ts";
+import { quotaProviderIdSchema, quotaRegionSchema, quotaSafeLabelSchema, quotaSlotNameSchema } from "./quota.ts";
 import {
   agentIdSchema,
   deviceIdSchema,
@@ -135,8 +129,7 @@ export const statusSchema = z.object({
   sync: z.object({ state: syncStateSchema, at: z.nullable(utcTimestampSchema) }),
   failuresByAgent: z.record(agentIdSchema, nonNegativeIntSchema),
   pricingChanged: z.boolean(),
-  agents: z.array(detectedAgentSchema),
-  quotas: z.optional(z.array(deviceQuotaSchema))
+  agents: z.array(detectedAgentSchema)
 });
 export type Status = z.output<typeof statusSchema>;
 
@@ -156,8 +149,7 @@ export type QuotaConfiguredTarget = z.output<typeof quotaConfiguredTargetSchema>
 export const quotaCommandResultSchema = z.object({
   schemaVersion: schemaVersionSchema,
   ok: z.literal(true),
-  targets: z.array(quotaConfiguredTargetSchema),
-  quotas: z.array(deviceQuotaSchema)
+  targets: z.array(quotaConfiguredTargetSchema)
 });
 export type QuotaCommandResult = z.output<typeof quotaCommandResultSchema>;
 

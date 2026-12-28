@@ -1,19 +1,25 @@
 import { createHmac } from "node:crypto";
 
+import type { QuotaReading } from "@rivus/agent-kit/quota";
 import {
+  deviceQuotaSchema,
   quotaItemIdSchema,
   quotaSafeLabelSchema,
   quotaWindowLabelSchema,
   type DeviceQuota,
-  type QuotaProviderId
+  type QuotaBalance,
+  type QuotaErrorCode,
+  type QuotaProviderId,
+  type QuotaRegion,
+  type QuotaWindow
 } from "@rivus/snorlax-protocol";
 import * as z from "zod/mini";
 
 import type { RemoteDeviceRow } from "../buckets/buckets.ts";
 
 /**
- * Pure domain helpers for sanitized account quotas: two-track account keys, cross-device
- * deduplication, activity-driven probe gating, and 7-day pruning for superseded OAuth accounts.
+ * Pure domain helpers for sanitized account quotas: two-track account keys, deterministic sorting,
+ * reading mapping, activity-driven probe gating, and 7-day pruning for superseded OAuth accounts.
  */
 
 const QUOTA_PROVIDERS: readonly QuotaProviderId[] = ["zhipu", "codex", "deepseek", "agy"];
@@ -91,7 +97,7 @@ export const sanitizeSafeLabel = (raw: string | null | undefined): string | null
   sanitizePlainText(raw, 32, quotaSafeLabelSchema);
 
 /** Sanitizes a window or balance identifier, falling back when unsafe or empty. */
-export const sanitizeQuotaItemId = (raw: string | null | undefined, fallback: string): string => {
+const sanitizeQuotaItemId = (raw: string | null | undefined, fallback: string): string => {
   if (raw === null || raw === undefined || hasUnsafeIdentifierChars(raw)) {
     return fallback;
   }
@@ -106,26 +112,115 @@ export const sanitizeQuotaItemId = (raw: string | null | undefined, fallback: st
 };
 
 /** Sanitizes a window label or group string so emails, paths, and colons cannot pass. */
-export const sanitizeWindowText = (raw: string | null | undefined, maxLen = 40): string | null =>
+const sanitizeWindowText = (raw: string | null | undefined, maxLen = 40): string | null =>
   sanitizePlainText(raw, maxLen, quotaWindowLabelSchema);
+
+const MAX_DATE_MS = 8_640_000_000_000_000;
+
+const safeIsoTimestamp = (ms: number | null): string | null =>
+  ms !== null && Number.isFinite(ms) && Math.abs(ms) <= MAX_DATE_MS ? new Date(ms).toISOString() : null;
+
+export interface QuotaTarget {
+  readonly provider: QuotaProviderId;
+  readonly kind: "oauth" | "api";
+  readonly slot: string;
+  readonly region: QuotaRegion | undefined;
+  readonly label: string | null;
+}
+
+const mapWindow = (raw: QuotaReading["windows"][number], index: number): QuotaWindow | null => {
+  const resetsAt = raw.resetsAtMs === null ? null : safeIsoTimestamp(raw.resetsAtMs);
+  if (raw.resetsAtMs !== null && resetsAt === null) {
+    return null;
+  }
+  const id = sanitizeQuotaItemId(raw.id, `window-${index}`);
+  const fallbackLabel = sanitizeWindowText(id.replaceAll(":", " "), 40) ?? `window-${index}`;
+  const label = sanitizeWindowText(raw.label, 40) ?? fallbackLabel;
+  return definedFields({
+    id,
+    label,
+    group: sanitizeWindowText(raw.group, 40) ?? undefined,
+    windowSeconds: raw.windowSeconds,
+    remainingPercent: raw.remainingPercent,
+    usedPercent: raw.usedPercent,
+    resetsAt,
+    remaining: raw.remaining,
+    limit: raw.limit,
+    used: raw.used,
+    unit: raw.unit
+  });
+};
+
+const mapBalance = (raw: QuotaReading["balances"][number], index: number): QuotaBalance =>
+  definedFields({
+    id: sanitizeQuotaItemId(raw.id, `balance-${index}`),
+    unit: raw.unit,
+    available: raw.available,
+    unlimited: raw.unlimited,
+    remaining: raw.remaining,
+    granted: raw.granted,
+    toppedUp: raw.toppedUp,
+    limit: raw.limit
+  });
+
+export const failureQuota = (
+  deviceId: string,
+  target: QuotaTarget,
+  accountKey: string,
+  status: "error" | "unsupported",
+  errorCode: QuotaErrorCode | null,
+  nowMs: number
+): DeviceQuota => ({
+  deviceId,
+  provider: target.provider,
+  accountKey,
+  label: target.label,
+  plan: null,
+  status,
+  errorCode,
+  observedAt: new Date(nowMs).toISOString(),
+  windows: [],
+  balances: []
+});
+
+export const toDeviceQuota = (
+  deviceId: string,
+  target: QuotaTarget,
+  accountKey: string,
+  reading: QuotaReading,
+  nowMs: number
+): DeviceQuota => {
+  const observedAt = safeIsoTimestamp(reading.observedAtMs);
+  if (observedAt === null) {
+    return failureQuota(deviceId, target, accountKey, "error", "invalid_response", nowMs);
+  }
+  const windows: QuotaWindow[] = [];
+  for (const [index, raw] of reading.windows.slice(0, 24).entries()) {
+    const mapped = mapWindow(raw, index);
+    if (mapped === null) {
+      return failureQuota(deviceId, target, accountKey, "error", "invalid_response", nowMs);
+    }
+    windows.push(mapped);
+  }
+  const candidate: DeviceQuota = {
+    deviceId,
+    provider: target.provider,
+    accountKey,
+    label: target.label,
+    plan: sanitizeSafeLabel(reading.plan),
+    status: "ok",
+    errorCode: null,
+    observedAt,
+    windows,
+    balances: reading.balances.slice(0, 8).map(mapBalance)
+  };
+  const parsed = z.safeParse(deviceQuotaSchema, candidate);
+  return parsed.success ? parsed.data : failureQuota(deviceId, target, accountKey, "error", "invalid_response", nowMs);
+};
 
 const observedMsOf = (quota: DeviceQuota): number => {
   const ms = Date.parse(quota.observedAt);
   return Number.isFinite(ms) ? ms : 0;
-};
-
-const isPreferred = (candidate: DeviceQuota, current: DeviceQuota): boolean => {
-  const candOk = candidate.status === "ok";
-  const currOk = current.status === "ok";
-  if (candOk !== currOk) {
-    return candOk;
-  }
-  const candMs = observedMsOf(candidate);
-  const currMs = observedMsOf(current);
-  if (candMs !== currMs) {
-    return candMs > currMs;
-  }
-  return candidate.deviceId < current.deviceId;
 };
 
 const compareLex = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -138,6 +233,10 @@ const compareQuota = (a: DeviceQuota, b: DeviceQuota): number => {
   }
   return compareLex(a.accountKey, b.accountKey);
 };
+
+/** Returns a deterministically sorted copy of per-device quota rows. */
+export const sortDeviceQuotas = (rows: readonly DeviceQuota[]): DeviceQuota[] =>
+  [...rows].sort((a, b) => compareQuota(a, b) || compareLex(a.deviceId, b.deviceId));
 
 const sortedObject = (record: object): Record<string, unknown> =>
   Object.fromEntries(
@@ -163,22 +262,6 @@ export const sameQuotaRows = (a: readonly DeviceQuota[], b: readonly DeviceQuota
       .sort((left, right) => compareLex(left.provider, right.provider) || compareLex(left.accountKey, right.accountKey))
       .map(normalizeQuotaRow);
   return JSON.stringify(sortRows(a)) === JSON.stringify(sortRows(b));
-};
-
-/**
- * Deduplicates local and remote device snapshots per `(provider, accountKey)`.
- * Prefers `status: "ok"` over errors, then newest `observedAt`, then lexicographically smallest `deviceId`.
- */
-export const mergeQuotas = (local: readonly DeviceQuota[], remote: readonly DeviceQuota[]): DeviceQuota[] => {
-  const winners = new Map<string, DeviceQuota>();
-  for (const row of [...local, ...remote]) {
-    const key = `${row.provider}:${row.accountKey}`;
-    const current = winners.get(key);
-    if (current === undefined || isPreferred(row, current)) {
-      winners.set(key, row);
-    }
-  }
-  return [...winners.values()].sort(compareQuota);
 };
 
 /** Returns whether incremental scan records indicate activity for the given quota provider. */
@@ -290,13 +373,17 @@ export const isSafeKeychainToken = (value: string, maxLength = 512): boolean =>
 const isPushableQuota = (row: DeviceQuota): boolean =>
   !((row.provider === "codex" || row.provider === "agy") && row.accountKey === `slot:${DEFAULT_QUOTA_SLOT}`);
 
-/** Excludes remote quota rows belonging to devices marked revoked in `remote_devices`. */
+/** Excludes quota rows belonging to devices marked revoked in `remote_devices`, keeping `selfDeviceId`. */
 export const filterActiveDeviceQuotas = (
-  remoteQuotas: readonly DeviceQuota[],
-  remoteDevices: readonly RemoteDeviceRow[]
+  quotas: readonly DeviceQuota[],
+  remoteDevices: readonly RemoteDeviceRow[],
+  selfDeviceId?: string
 ): DeviceQuota[] => {
   const revokedIds = new Set(remoteDevices.filter((device) => device.revoked).map((device) => device.id));
-  return revokedIds.size === 0 ? [...remoteQuotas] : remoteQuotas.filter((row) => !revokedIds.has(row.deviceId));
+  if (revokedIds.size === 0) {
+    return [...quotas];
+  }
+  return quotas.filter((row) => row.deviceId === selfDeviceId || !revokedIds.has(row.deviceId));
 };
 
 const activeOAuthKeysOf = (rows: readonly DeviceQuota[]): Set<string> => {

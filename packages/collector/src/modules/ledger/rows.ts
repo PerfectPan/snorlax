@@ -119,7 +119,8 @@ export const remoteDeviceRowSchema = z.object({
   revoked: z.number()
 });
 
-const quotaBaseColumnsSchema = {
+export const quotaRowSchema = z.object({
+  device_id: z.string(),
   provider: quotaProviderIdSchema,
   account_key: quotaAccountKeySchema,
   label: z.nullable(quotaSafeLabelSchema),
@@ -129,10 +130,7 @@ const quotaBaseColumnsSchema = {
   observed_at: z.string(),
   windows_json: z.string(),
   balances_json: z.string()
-};
-
-export const localQuotaRowSchema = z.object(quotaBaseColumnsSchema);
-export const remoteQuotaRowSchema = z.object({ device_id: z.string(), ...quotaBaseColumnsSchema });
+});
 const quotaWindowsArraySchema = z.array(quotaWindowSchema);
 const quotaBalancesArraySchema = z.array(quotaBalanceSchema);
 
@@ -225,13 +223,11 @@ export const bucketOf = (bucket: z.output<typeof bucketRowSchema>): BucketRow =>
 
 export const quotaOf = (
   path: string,
-  table: string,
-  deviceId: string,
-  row: z.output<typeof localQuotaRowSchema>
+  row: z.output<typeof quotaRowSchema>
 ): Effect.Effect<DeviceQuota, LedgerUnreadable> =>
   Effect.try({
     try: () => ({
-      deviceId,
+      deviceId: row.device_id,
       provider: row.provider,
       accountKey: row.account_key,
       label: row.label,
@@ -244,7 +240,7 @@ export const quotaOf = (
     }),
     catch: (error) =>
       new LedgerUnreadable({
-        message: `${path}: the ledger's ${table} table holds unreadable quota JSON: ${errorMessage(error)}`
+        message: `${path}: the ledger's quotas table holds unreadable quota JSON: ${errorMessage(error)}`
       })
   });
 

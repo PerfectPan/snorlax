@@ -45,7 +45,6 @@ final class TelemetryDeckTests: XCTestCase {
         byDevice: [ByDevice] = [],
         byAgent: [ByAgent] = [],
         byModel: [ByModel] = [],
-        deviceQuotas: [DeviceQuota]? = nil,
         quotas: [DeviceQuota]? = nil,
         totals: Totals? = nil,
         generatedAt: String = "2026-06-15T14:30:00Z",
@@ -58,7 +57,6 @@ final class TelemetryDeckTests: XCTestCase {
             byDevice: byDevice,
             byModel: byModel,
             daily: daily,
-            deviceQuotas: deviceQuotas,
             generatedAt: generatedAt,
             hourlyProfile30D: hourlyProfile30D,
             hourlyToday: hourlyToday,
@@ -724,32 +722,32 @@ final class TelemetryDeckTests: XCTestCase {
                 ByDevice(daily: nil, deviceId: devA, hourlyProfile30D: nil, hourlyToday: nil, isThisDevice: true, last180D: nil, last30D: makeWindowTotal(), last7D: makeWindowTotal(), lastPushAt: nil, name: "A", today: makeWindowTotal()),
                 ByDevice(daily: nil, deviceId: devB, hourlyProfile30D: nil, hourlyToday: nil, isThisDevice: false, last180D: nil, last30D: makeWindowTotal(), last7D: makeWindowTotal(), lastPushAt: nil, name: "B", today: makeWindowTotal())
             ],
-            deviceQuotas: [codex, zhipuExpired],
             quotas: [codex, deepseekLow, zhipuExpired]
         )
 
         let allDeck = TelemetryDeckBuilder.build(snapshot: snap, deviceScope: .all, now: now, timeZone: utc)
         XCTAssertEqual(allDeck.quotaDials.count, 3)
+        XCTAssertEqual(allDeck.quotaDials.map(\.provider), [.zhipu, .codex, .deepseek])
 
-        let codexDial = allDeck.quotaDials[0]
+        let zpDial = allDeck.quotaDials[0]
+        XCTAssertTrue(zpDial.subtitle.contains("resetting"))
+        XCTAssertFalse(zpDial.isWarning)
+        XCTAssertEqual(zpDial.centerText, "100%")
+        XCTAssertEqual(zpDial.title, "Zhipu · sub2")
+
+        let codexDial = allDeck.quotaDials[1]
         XCTAssertEqual(codexDial.notchText, "7D")
         XCTAssertEqual(codexDial.centerText, "12%")
         XCTAssertEqual(codexDial.innerProgress ?? -1, 0.8, accuracy: 0.001)
         XCTAssertTrue(codexDial.isWarning)
         XCTAssertEqual(codexDial.title, "Codex · Work")
 
-        let dsDial = allDeck.quotaDials[1]
+        let dsDial = allDeck.quotaDials[2]
         XCTAssertEqual(dsDial.notchText, "CNY")
         XCTAssertTrue(dsDial.isWarning)
 
-        let zpDial = allDeck.quotaDials[2]
-        XCTAssertTrue(zpDial.isResetExpired)
-        XCTAssertFalse(zpDial.isWarning)
-        XCTAssertEqual(zpDial.centerText, "100%")
-        XCTAssertEqual(zpDial.title, "Zhipu · sub2")
-
         let devADeck = TelemetryDeckBuilder.build(snapshot: snap, deviceScope: .device(devA), now: now, timeZone: utc)
-        XCTAssertEqual(devADeck.quotaDials.map(\.provider), [.codex, .zhipu])
+        XCTAssertEqual(devADeck.quotaDials.map(\.provider), [.zhipu, .codex])
     }
 
     func testQuotaDialsHandleCountOnlyExhaustedHugeBalancesAndSharedSlotsAcrossDevices() {
@@ -818,9 +816,28 @@ final class TelemetryDeckTests: XCTestCase {
             status: .ok,
             windows: []
         )
+        let sharedNewerError = DeviceQuota(
+            accountKey: "slot:default",
+            balances: [],
+            deviceId: devB,
+            errorCode: .timeout,
+            label: "Error",
+            observedAt: "2026-06-15T14:29:00Z",
+            plan: nil,
+            provider: .zhipu,
+            status: .error,
+            windows: []
+        )
+        let allDials = QuotaDialBuilder.build(
+            quotas: [sharedB, sharedNewerError, sharedA],
+            deviceScope: .all,
+            now: now
+        )
+        XCTAssertEqual(allDials.count, 1)
+        XCTAssertEqual(allDials.first?.title, "Zhipu · Alpha")
+
         let devBDials = QuotaDialBuilder.build(
-            quotas: [sharedA],
-            deviceQuotas: [sharedA, sharedB],
+            quotas: [sharedA, sharedB],
             deviceScope: .device(devB),
             now: now
         )

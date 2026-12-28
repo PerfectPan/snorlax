@@ -22,13 +22,6 @@ guard fileSystem.fileExists(collector) else {
     exit(1)
 }
 
-let augmentedPath = LauncherNode.augmentedPath(
-    existingPath: ProcessInfo.processInfo.environment["PATH"],
-    nodePath: node,
-    home: home
-)
-setenv("PATH", augmentedPath, 1)
-
 var arguments = [node, collector] + CommandLine.arguments.dropFirst()
 var pointers: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) } + [nil]
 let status = pointers.withUnsafeMutableBufferPointer { buffer in

@@ -7,15 +7,15 @@ import {
   definedFields,
   filterActiveDeviceQuotas,
   isExpiredSupersededOAuth,
-  mergeQuotas,
   sanitizeSafeLabel,
   selectPushableQuotas,
   shouldProbeQuotaTarget,
-  slotAccountKey
+  slotAccountKey,
+  sortDeviceQuotas,
+  type QuotaTarget
 } from "../../core/quotas/quotas.ts";
 import type { QuotasConfig } from "../../modules/config/config.ts";
 import type { Ledger, LedgerUnreadable } from "../../modules/ledger/ledger.ts";
-import type { QuotaTarget } from "./map.ts";
 import { probeOneTarget, type SecretStore } from "./probe.ts";
 
 /** Expands `config.quotas` into the concrete probe targets for this device. */
@@ -126,25 +126,24 @@ export interface RefreshQuotasInput {
 
 export interface RefreshQuotasOutput {
   readonly quotas: DeviceQuota[];
-  readonly localQuotas: DeviceQuota[];
-  readonly deviceQuotas: DeviceQuota[];
   readonly syncFailure?: QuotaSyncFailure;
 }
 
 /**
  * Probes due quota targets concurrently, strips raw account IDs via HMAC, prunes unconfigured
- * targets and superseded OAuth rows older than 7 days, persists `local_quotas`, optionally pushes
- * updated local rows back to the Worker in the same run, and returns merged + per-device lists.
+ * targets and superseded OAuth rows older than 7 days, persists local rows in `quotas`, optionally pushes
+ * updated local rows back to the Worker in the same run, and returns all active per-device rows.
  */
 export const refreshQuotas = (input: RefreshQuotasInput): Effect.Effect<RefreshQuotasOutput, LedgerUnreadable> =>
   Effect.gen(function* () {
-    const existingLocal = yield* input.ledger.readLocalQuotas();
-    const remoteRows = yield* input.ledger.readRemoteQuotas();
+    const deviceId = input.ledger.meta.deviceId;
+    const stored = yield* input.ledger.readQuotas();
+    const existingLocal = stored.filter((row) => row.deviceId === deviceId);
+    const remoteRows = stored.filter((row) => row.deviceId !== deviceId);
     const remoteDevices = yield* input.ledger.readRemoteDevices();
-    const activeRemoteRows = filterActiveDeviceQuotas(remoteRows, remoteDevices);
+    const activeRemoteRows = filterActiveDeviceQuotas(remoteRows, remoteDevices, deviceId);
     const targets = configuredQuotaTargets(input.config);
     const quotaSalt = input.ledger.meta.quotaSalt;
-    const deviceId = input.ledger.meta.deviceId;
 
     const nextLocal = new Map<string, DeviceQuota>();
     for (const row of existingLocal) {
@@ -227,9 +226,7 @@ export const refreshQuotas = (input: RefreshQuotasInput): Effect.Effect<RefreshQ
         : yield* input.pushUpdated(selectPushableQuotas(localQuotas), localChanged);
 
     return definedFields({
-      quotas: mergeQuotas(localQuotas, activeRemoteRows),
-      localQuotas,
-      deviceQuotas: [...localQuotas, ...activeRemoteRows],
+      quotas: sortDeviceQuotas([...localQuotas, ...activeRemoteRows]),
       syncFailure
     });
   });

@@ -137,7 +137,6 @@ export const snapshotSchema = z.object({
   hourlyProfile30d: z.optional(z.array(hourlyProfileEntrySchema)),
   breakdown: z.optional(z.array(breakdownEntrySchema)),
   quotas: z.optional(z.array(deviceQuotaSchema)),
-  deviceQuotas: z.optional(z.array(deviceQuotaSchema)),
   status: snapshotStatusSchema
 });
 export type Snapshot = z.output<typeof snapshotSchema>;
