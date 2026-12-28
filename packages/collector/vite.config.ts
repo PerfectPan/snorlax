@@ -1,6 +1,6 @@
 import { chmod } from "node:fs/promises";
 
-import { fmt, lint } from "@perfectpan/lint-config/vite-plus";
+import { defineLint, fmt } from "@perfectpan/lint-config/vite-plus";
 import { defineConfig } from "vite-plus";
 
 /**
@@ -13,7 +13,7 @@ import { defineConfig } from "vite-plus";
 export default defineConfig({
   // The shared fmt skips the CHANGELOG.md that Changesets generates.
   fmt,
-  lint: { ...lint, ignorePatterns: ["node_modules/**", "dist/**"] },
+  lint: defineLint({ ignorePatterns: ["node_modules/**", "dist/**"] }),
   build: {
     target: "node22.13",
     // The bundle stays readable and unminified, but

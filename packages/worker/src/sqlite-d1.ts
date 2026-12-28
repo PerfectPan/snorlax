@@ -57,10 +57,10 @@ export const createSqliteD1 = (database: DatabaseSync): D1Database => {
     const execute = (): StatementExecution => executeStatement(database, sql, values);
     const statement: D1PreparedStatement = {
       bind: (...next: D1Value[]) => buildStatement(sql, next),
-      first: async <T>(): Promise<T | null> => (execute().results[0] ?? null) as T | null,
-      all: async <T>(): Promise<D1Result<T>> => {
+      first: async (): Promise<unknown> => execute().results[0] ?? null,
+      all: async (): Promise<D1Result> => {
         const { results, changes } = execute();
-        return { results: results as T[], success: true, meta: { changes } };
+        return { results, success: true, meta: { changes } };
       },
       run: async (): Promise<D1Result<never>> => {
         const { changes } = execute();
@@ -73,13 +73,13 @@ export const createSqliteD1 = (database: DatabaseSync): D1Database => {
 
   return {
     prepare: (query) => buildStatement(query, []),
-    batch: async <T>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]> => {
+    batch: async (statements: D1PreparedStatement[]): Promise<D1Result[]> => {
       try {
         database.exec("BEGIN IMMEDIATE");
       } catch (cause) {
         throw new SqliteD1Error(`cannot begin a transaction: ${describe(cause)}`, { cause });
       }
-      const results: D1Result<T>[] = [];
+      const results: D1Result[] = [];
       try {
         for (const statement of statements) {
           const execute = executions.get(statement);
@@ -87,7 +87,7 @@ export const createSqliteD1 = (database: DatabaseSync): D1Database => {
             throw new SqliteD1Error("a batch statement was not created by this adapter");
           }
           const { results: rows, changes } = execute();
-          results.push({ results: rows as T[], success: true, meta: { changes } });
+          results.push({ results: rows, success: true, meta: { changes } });
         }
         database.exec("COMMIT");
         return results;

@@ -4,6 +4,8 @@ import type { Platform } from "@rivus/agent-kit/platform";
 import { PlatformService } from "@rivus/agent-kit/platform/effect";
 import { Context, Effect, Layer } from "effect";
 
+import { isEnoent } from "../../core/error-message/error-message.ts";
+
 /**
  * The agent-kit platform the collector runs on. The Node entrypoint derives it from the kit's `PlatformService`
  * (`NodePlatformLive`); tests provide the Node platform over a temporary home, or the kit's memory platform with
@@ -46,7 +48,7 @@ export const nodeFileOps: NodeFileOps = {
     try {
       return (await stat(path)).mode & 0o777;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      if (isEnoent(error)) {
         return undefined;
       }
       throw error;

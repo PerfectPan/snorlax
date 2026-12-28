@@ -29,9 +29,8 @@ export interface LedgerMeta {
 
 /**
  * The persisted scan state (`scan_state`), read back with a schema at the boundary. The shape
- * mirrors the kit's `UsageScanState`; a cursor's `state` and the items of its `queue` are the kit's own
- * opaque JSON — written by this collector from the kit's output and read back leniently by the kit's
- * decoders — so they stay `unknown` here.
+ * mirrors the kit's `UsageScanState`; a cursor's `state` is the kit's own opaque JSON — written by this
+ * collector from the kit's output and read back leniently by the kit's decoders — so it stays `unknown` here.
  */
 export interface PersistedScanState {
   readonly sources: Readonly<Record<string, PersistedScanSource>>;
@@ -55,12 +54,66 @@ interface PersistedScanSource {
 /** The ledger could not be opened, or holds a row or scan state this build cannot read. */
 export class LedgerUnreadable extends Data.TaggedError("LedgerUnreadable")<{ readonly message: string }> {}
 
+const usageCountsSchema = z.looseObject({
+  inputTokens: z.optional(z.number()),
+  outputTokens: z.optional(z.number()),
+  totalTokens: z.optional(z.number()),
+  cacheReadTokens: z.optional(z.number()),
+  cacheWriteTokens: z.optional(z.number()),
+  cacheWrite1hTokens: z.optional(z.number()),
+  reasoningTokens: z.optional(z.number())
+});
+
+const sourcePointerSchema = z.looseObject({
+  file: z.string(),
+  offset: z.number(),
+  length: z.number(),
+  line: z.number(),
+  codec: z.optional(z.literal("zstd")),
+  sqlite: z.optional(
+    z.looseObject({
+      table: z.string(),
+      column: z.string(),
+      rowid: z.number()
+    })
+  )
+});
+
+const costSourceSchema = z.union([z.literal("agent"), z.literal("pricing-table")]);
+
+const modelUsageSchema = z.looseObject({
+  usage: usageCountsSchema,
+  modelCalls: z.optional(z.number()),
+  costUsd: z.optional(z.number()),
+  costSource: z.optional(costSourceSchema)
+});
+
+const usageRecordSchema = z.looseObject({
+  agent: z.string(),
+  sessionId: z.string(),
+  agentLaneId: z.optional(z.string()),
+  granularity: z.union([z.literal("request"), z.literal("turn"), z.literal("session")]),
+  modelCalls: z.optional(z.number()),
+  requestId: z.optional(z.string()),
+  responseId: z.optional(z.string()),
+  timestamp: z.number(),
+  model: z.optional(z.string()),
+  provider: z.optional(z.string()),
+  usage: usageCountsSchema,
+  durationMs: z.optional(z.number()),
+  usageByModel: z.optional(z.record(z.string(), modelUsageSchema)),
+  costUsd: z.optional(z.number()),
+  costSource: z.optional(costSourceSchema),
+  pricingMultiplier: z.optional(z.number()),
+  source: sourcePointerSchema
+});
+
 const scanCursorSchema = z.looseObject({
   agent: z.string(),
   offset: z.number(),
   line: z.number(),
   state: z.optional(z.unknown()),
-  queue: z.optional(z.array(z.unknown()))
+  queue: z.optional(z.array(usageRecordSchema))
 });
 
 // Loose at every level: the state returns to the kit's decoders, so fields a newer kit adds must survive
@@ -259,9 +312,7 @@ const parseScanState = (path: string, raw: string): Effect.Effect<PersistedScanS
         message: `${path} holds a scan state this build cannot read: ${z.prettifyError(parsed.error)}`
       });
     }
-    // The schema checks every field this collector reads; a cursor's `queue` holds the kit's own records,
-    // opaque here and leniently re-parsed by the kit, so the checked shape is widened only at this one cast.
-    return parsed.data as PersistedScanState;
+    return parsed.data;
   });
 
 /** The saved scan state, `undefined` before the first completed scan. */

@@ -49,20 +49,14 @@ export const hmacAccountKey = (saltHex: string, provider: QuotaProviderId, rawAc
 export const slotAccountKey = (slot: string = DEFAULT_QUOTA_SLOT): string => `slot:${slot}`;
 
 /** Removes `undefined`-valued keys from an object literal, preserving `""`, `0`, `false`, and `null`. */
-type DefinedFields<T> = {
-  [K in keyof T as undefined extends T[K] ? K : never]?: Exclude<T[K], undefined>;
-} & {
-  [K in keyof T as undefined extends T[K] ? never : K]: T[K];
-};
-
-export const definedFields = <T extends Record<string, unknown>>(value: T): DefinedFields<T> => {
-  const fields = { ...value } as Record<string | symbol, unknown>;
-  for (const key of Reflect.ownKeys(fields)) {
+export const definedFields = <T extends Record<string, unknown>>(value: T): T => {
+  const fields: T = { ...value };
+  for (const key of Object.keys(fields)) {
     if (fields[key] === undefined) {
-      delete fields[key];
+      Reflect.deleteProperty(fields, key);
     }
   }
-  return fields as DefinedFields<T>;
+  return fields;
 };
 
 const hasUnsafeIdentifierChars = (raw: string): boolean =>
@@ -110,13 +104,21 @@ const sanitizeQuotaItemId = (raw: string | null | undefined, fallback: string): 
 const safeIsoTimestamp = (ms: number | null): string | null =>
   ms !== null && Number.isFinite(ms) && Math.abs(ms) <= MAX_DATE_MS ? new Date(ms).toISOString() : null;
 
-export interface QuotaTarget {
-  readonly provider: QuotaProviderId;
-  readonly kind: "oauth" | "api";
-  readonly slot: string;
-  readonly region: QuotaRegion | undefined;
-  readonly label: string | null;
-}
+export type QuotaTarget =
+  | {
+      readonly provider: "codex" | "agy";
+      readonly kind: "oauth";
+      readonly slot: string;
+      readonly region: QuotaRegion | undefined;
+      readonly label: string | null;
+    }
+  | {
+      readonly provider: "zhipu" | "deepseek";
+      readonly kind: "api";
+      readonly slot: string;
+      readonly region: QuotaRegion | undefined;
+      readonly label: string | null;
+    };
 
 const mapWindow = (raw: QuotaReading["windows"][number], index: number): QuotaWindow | null => {
   const resetsAt = raw.resetsAtMs === null ? null : safeIsoTimestamp(raw.resetsAtMs);

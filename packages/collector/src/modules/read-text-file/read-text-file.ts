@@ -1,5 +1,7 @@
 import type { Platform } from "@rivus/agent-kit/platform";
 
+import { isEnoent } from "../../core/error-message/error-message.ts";
+
 /** Every chunk a platform file or child stream yields, concatenated in order. */
 export const concatChunks = (chunks: readonly Uint8Array[]): Uint8Array => {
   let length = 0;
@@ -42,7 +44,7 @@ export async function readTextFile(platform: Pick<Platform, "fs">, path: string)
       chunks.push(chunk);
     }
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+    if (isEnoent(error)) {
       return undefined;
     }
     throw error;
