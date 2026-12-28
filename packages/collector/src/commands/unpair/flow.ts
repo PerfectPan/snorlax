@@ -27,25 +27,29 @@ export const unpairFlow = Effect.gen(function* () {
   if (status === null) {
     return undefined;
   }
-  const deleted = yield* deleteDeviceToken(status.deviceId);
-  let notice: string | undefined;
-  if (deleted !== undefined) {
-    if (deleted._tag !== "StoreBinaryMissing") {
-      return yield* deleted;
-    }
-    notice = storeProgramMissingNotice(deleted.command);
-    yield* appendingLogger(platform, yield* NodeFiles, dataDir).event("keychain", { message: notice });
-  }
-  const existing = yield* readConfig(platform, dataDir);
-  if (existing.backendUrl !== undefined) {
-    yield* writeConfig(platform, dataDir, existing.deviceName === undefined ? {} : { deviceName: existing.deviceName });
-  }
   const timeZone = yield* TimeZone;
-  yield* withLedger(platform, dataDir, (ledger) =>
+  const nodeFiles = yield* NodeFiles;
+  return yield* withLedger(platform, dataDir, (ledger) =>
     Effect.gen(function* () {
+      const deleted = yield* deleteDeviceToken(ledger.meta.deviceId);
+      let notice: string | undefined;
+      if (deleted !== undefined) {
+        if (deleted._tag !== "StoreBinaryMissing") {
+          return yield* deleted;
+        }
+        notice = storeProgramMissingNotice(deleted.command);
+        yield* appendingLogger(platform, nodeFiles, dataDir).event("keychain", { message: notice });
+      }
       yield* ledger.resetRemote();
-      const config = yield* readConfig(platform, dataDir);
-      const snapshot = buildSnapshot({
+      const existing = yield* readConfig(platform, dataDir);
+      let config = existing;
+      if (existing.backendUrl !== undefined) {
+        const { backendUrl: _removed, ...rest } = existing;
+        yield* writeConfig(platform, dataDir, rest);
+        config = rest;
+      }
+      const localQuotas = yield* ledger.readLocalQuotas();
+      const baseInput = {
         now: platform.clock.now(),
         timeZone,
         thisDevice: { id: ledger.meta.deviceId, name: config.deviceName ?? null },
@@ -54,10 +58,13 @@ export const unpairFlow = Effect.gen(function* () {
         remoteDevices: yield* ledger.readRemoteDevices(),
         lastScanAt: ledger.meta.lastScanCompletedAt,
         failuresByAgent: {},
-        sync: { state: "unpaired", at: null }
-      });
+        sync: { state: "unpaired" as const, at: null }
+      };
+      const snapshot = buildSnapshot(
+        localQuotas.length > 0 ? { ...baseInput, quotas: localQuotas, deviceQuotas: localQuotas } : baseInput
+      );
       yield* writeSnapshot(platform, dataDir, snapshot);
+      return notice;
     })
   );
-  return notice;
 });

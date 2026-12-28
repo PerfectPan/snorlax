@@ -35,7 +35,7 @@ const failed = commandFailureFor("secret-tool");
 /** The Linux implementation over `platform`. The env override of `read` is applied by `Secrets`. */
 export const libsecretSecrets = (
   platform: Pick<Platform, "env" | "home" | "process">
-): Context.Service.Shape<typeof Secrets> => {
+): Omit<Context.Service.Shape<typeof Secrets>, "readStored"> => {
   const binary = commandPath(platform.env, "SNORLAX_SECRET_TOOL", "secret-tool");
   const run = (args: readonly string[], stdin: string) => runStdinCommand(platform, binary, args, stdin);
   return {

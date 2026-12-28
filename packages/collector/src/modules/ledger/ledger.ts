@@ -2,12 +2,13 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 
 import type { Platform } from "@rivus/agent-kit/platform";
-import type { RefreshResult, SyncState } from "@rivus/snorlax-protocol";
+import type { DeviceQuota, RefreshResult, SyncState } from "@rivus/snorlax-protocol";
 import { Data, Effect, type Scope } from "effect";
 
 import { errorMessage } from "../../core/error-message/error-message.ts";
+import { filterActiveDeviceQuotas, mergeQuotas } from "../../core/quotas/quotas.ts";
 import { buildSnapshot } from "../../core/snapshot/snapshot.ts";
-import { readConfig, type ConfigInvalid } from "../config/config.ts";
+import { readConfig, type ConfigInvalid, type QuotasConfig } from "../config/config.ts";
 import type { LogFieldValue, Logger } from "../log/log.ts";
 import { readPricing, type PricesInvalid } from "../prices/prices.ts";
 import { writeSnapshot, type SnapshotWriteFailed } from "../snapshot-file/snapshot-file.ts";
@@ -43,6 +44,7 @@ export interface SyncReport {
   readonly pulled: number;
   readonly at: string | null;
   readonly message?: string;
+  readonly remoteSelfQuotas?: readonly DeviceQuota[];
 }
 
 export const ledgerPath = (dataDir: string): string => join(dataDir, "ledger.db");
@@ -157,6 +159,23 @@ export interface ScanAndCommitDeps<E = never> {
    * does not touch a keychain.
    */
   readonly sync?: (ledger: Ledger) => Effect.Effect<SyncReport, E>;
+  readonly quotas?: (input: {
+    readonly ledger: Ledger;
+    readonly config: QuotasConfig | undefined;
+    readonly backendUrl: string | undefined;
+    readonly syncState: SyncState;
+    readonly remoteSelfQuotas: readonly DeviceQuota[] | undefined;
+    readonly scannedAgents: ReadonlySet<string>;
+    readonly nowMs: number;
+  }) => Effect.Effect<
+    {
+      readonly quotas: DeviceQuota[];
+      readonly localQuotas?: DeviceQuota[];
+      readonly deviceQuotas: DeviceQuota[];
+      readonly syncFailure?: { readonly state: "failed" | "revoked"; readonly message: string };
+    },
+    LedgerUnreadable
+  >;
 }
 
 /** What a command adds to the shared run: where its scan starts and the summary line it logs. */
@@ -258,20 +277,49 @@ export const scanAndCommit = <E>(
       const now = platform.clock.now();
       const ledger = yield* openLedger({ fs: platform.fs, sqlite }, dataDir);
       const scanned = yield* commitScan(platform, ledger, run.window(ledger, now), now, pricing);
-      const report: SyncReport =
+      const initialReport: SyncReport =
         deps.sync === undefined ? { state: "unpaired", pushed: 0, pulled: 0, at: null } : yield* deps.sync(ledger);
       const config = yield* readConfig(platform, dataDir);
-      const snapshot = buildSnapshot({
+      const quotaResult =
+        deps.quotas === undefined
+          ? undefined
+          : yield* deps.quotas({
+              ledger,
+              config: config.quotas,
+              backendUrl: config.backendUrl,
+              syncState: initialReport.state,
+              remoteSelfQuotas: initialReport.remoteSelfQuotas,
+              scannedAgents: scanned.scannedAgents,
+              nowMs: now
+            });
+      const report: SyncReport =
+        quotaResult?.syncFailure === undefined
+          ? initialReport
+          : {
+              ...initialReport,
+              state: quotaResult.syncFailure.state,
+              message: quotaResult.syncFailure.message
+            };
+      const remoteDevices = yield* ledger.readRemoteDevices();
+      const fallbackLocal = quotaResult === undefined ? yield* ledger.readLocalQuotas() : [];
+      const fallbackRemote =
+        quotaResult === undefined ? filterActiveDeviceQuotas(yield* ledger.readRemoteQuotas(), remoteDevices) : [];
+      const mergedQuotas = quotaResult === undefined ? mergeQuotas(fallbackLocal, fallbackRemote) : quotaResult.quotas;
+      const deviceQuotas = quotaResult === undefined ? [...fallbackLocal, ...fallbackRemote] : quotaResult.deviceQuotas;
+      const snapshotInput = {
         now,
         timeZone: deps.timeZone,
         thisDevice: { id: ledger.meta.deviceId, name: config.deviceName ?? null },
         buckets: yield* ledger.readBuckets(),
         remoteBuckets: yield* ledger.readRemoteBuckets(),
-        remoteDevices: yield* ledger.readRemoteDevices(),
+        remoteDevices,
         lastScanAt: now,
         failuresByAgent: scanned.failuresByAgent,
         sync: { state: report.state, at: report.at }
-      });
+      };
+      const snapshot = buildSnapshot(
+        mergedQuotas.length > 0 ? { ...snapshotInput, quotas: mergedQuotas, deviceQuotas } : snapshotInput
+      );
       yield* writeSnapshot(platform, dataDir, snapshot);
       const fields: Record<string, LogFieldValue> = {
         ...run.fields,

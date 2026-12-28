@@ -1,5 +1,6 @@
 import * as z from "zod/mini";
 
+import { deviceQuotaSchema } from "./quota.ts";
 import {
   agentIdSchema,
   deviceIdSchema,
@@ -135,6 +136,8 @@ export const snapshotSchema = z.object({
   hourlyToday: z.array(hourlyEntrySchema),
   hourlyProfile30d: z.optional(z.array(hourlyProfileEntrySchema)),
   breakdown: z.optional(z.array(breakdownEntrySchema)),
+  quotas: z.optional(z.array(deviceQuotaSchema)),
+  deviceQuotas: z.optional(z.array(deviceQuotaSchema)),
   status: snapshotStatusSchema
 });
 export type Snapshot = z.output<typeof snapshotSchema>;

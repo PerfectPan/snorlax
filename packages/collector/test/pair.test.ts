@@ -369,30 +369,30 @@ const holdLockAfterConfig = (harness: Harness): { readonly waiting: Promise<void
   const lockDir = `${dataDir}/`;
   const fs = harness.setup.platform.fs;
   const realpath = fs.realpath.bind(fs);
-  let seen = 0;
+  let armed = false;
+  let holding = false;
   let resolveWaiting: () => void = () => undefined;
   const waiting = new Promise<void>((resolve) => {
     resolveWaiting = resolve;
   });
-  fs.realpath = async (path) => {
-    if (path === lockDir) {
-      seen += 1;
-      if (seen === 4) {
-        resolveWaiting();
-      }
-    }
-    return realpath(path);
-  };
-  const writeAtomic = fs.writeAtomic.bind(fs);
   let release = (): Promise<void> => Promise.resolve();
-  fs.writeAtomic = async (path, data, options) => {
-    await writeAtomic(path, data, options);
-    if (typeof data === "string" && path.endsWith("config.json") && data.includes("backendUrl")) {
+  fs.realpath = async (path) => {
+    if (path === lockDir && armed && !holding) {
+      holding = true;
       const acquired = await acquireProcessLock(harness.setup.platform, join(dataDir, "ledger.lock"));
       if (!acquired.ok) {
         throw new Error("the test could not hold the ledger lock");
       }
       release = () => acquired.value.release();
+      resolveWaiting();
+    }
+    return realpath(path);
+  };
+  const writeAtomic = fs.writeAtomic.bind(fs);
+  fs.writeAtomic = async (path, data, options) => {
+    await writeAtomic(path, data, options);
+    if (typeof data === "string" && path.endsWith("config.json") && data.includes("backendUrl")) {
+      armed = true;
     }
   };
   return {
@@ -889,7 +889,7 @@ describe("pair", () => {
       harness.setup.platform.fs.read = (path, range) => {
         if (path.endsWith("config.json")) {
           configReads += 1;
-          if (configReads >= 2) {
+          if (configReads >= 3) {
             throw new Error("refresh defect marker");
           }
         }

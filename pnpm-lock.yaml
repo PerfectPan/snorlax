@@ -196,11 +196,11 @@ catalogs:
       specifier: github:PerfectPan/lint-config#v0.12.0
       version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/cd066abd210f95d9b69378ebfcff49fa0464cc52
     '@rivus/agent-kit':
-      specifier: 0.32.0
-      version: 0.32.0
+      specifier: 0.33.0
+      version: 0.33.0
     '@rivus/agent-kit-collab':
-      specifier: 0.32.0
-      version: 0.32.0
+      specifier: 0.33.0
+      version: 0.33.0
     '@types/node':
       specifier: 24.19.5
       version: 24.19.5
@@ -271,10 +271,10 @@ importers:
         version: https://codeload.github.com/PerfectPan/lint-config/tar.gz/cd066abd210f95d9b69378ebfcff49fa0464cc52(jscpd@5.4.3)(knip@6.55.0(@clack/prompts@1.9.0))(oxfmt@0.81.0(vite-plus@1.9.0(@types/node@24.19.5)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)))(oxlint@1.96.0(vite-plus@1.9.0(@types/node@24.19.5)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)))(typescript@7.0.2)(vite-plus@1.9.0(@types/node@24.19.5)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))
       '@rivus/agent-kit':
         specifier: 'catalog:'
-        version: 0.32.0(effect@4.2.1)
+        version: 0.33.0(effect@4.2.1)
       '@rivus/agent-kit-collab':
         specifier: 'catalog:'
-        version: 0.32.0(@rivus/agent-kit@0.32.0(effect@4.2.1))(effect@4.2.1)
+        version: 0.33.0(@rivus/agent-kit@0.33.0(effect@4.2.1))(effect@4.2.1)
       '@rivus/snorlax-protocol':
         specifier: workspace:*
         version: link:../protocol
@@ -362,7 +362,7 @@ importers:
     dependencies:
       '@rivus/agent-kit':
         specifier: 'catalog:'
-        version: 0.32.0(effect@4.2.1)
+        version: 0.33.0(effect@4.2.1)
     devDependencies:
       '@perfectpan/lint-config':
         specifier: 'catalog:'
@@ -1497,18 +1497,18 @@ packages:
   '@poppinss/exception@1.2.3':
     resolution: {integrity: sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw==}
 
-  '@rivus/agent-kit-collab@0.32.0':
-    resolution: {integrity: sha512-XFwWMhztFEQo0fKw0Fp7gnaugr23ZS34W+UuegBa2gnVCpBPcw7m+Fozxm1WEV+HA8p3IOueg8AzUc/bwszrtg==}
+  '@rivus/agent-kit-collab@0.33.0':
+    resolution: {integrity: sha512-BAEuNPmYb72BnlQp3baGrNlZgC+pUG3sQY2iTS279w41rTi2ZeUhdrDHpl956B9ICZsF50RMNsJrOGgoeyldWQ==}
     engines: {node: '>=22.13'}
     peerDependencies:
-      '@rivus/agent-kit': ^0.32.0
+      '@rivus/agent-kit': ^0.33.0
       effect: ^4.0.0
     peerDependenciesMeta:
       effect:
         optional: true
 
-  '@rivus/agent-kit@0.32.0':
-    resolution: {integrity: sha512-9ebqlDEXpmRykaWRjSB67ZzUegv+G3AiGPLg+4QvKICNLATvvIP1cDFH60gCEIq1bBjznUU3l0PoRuUVrWkhaQ==}
+  '@rivus/agent-kit@0.33.0':
+    resolution: {integrity: sha512-S11Z+Sqd5MLncxKSCl2Hq7svRBSaFuCEZiA98waVRDWkWbiv671rEJJOEhZU4JA3aebRMG91t3ZGcA0T8BqABQ==}
     engines: {node: '>=22.13'}
     peerDependencies:
       effect: ^4.0.0
@@ -3792,14 +3792,14 @@ snapshots:
 
   '@poppinss/exception@1.2.3': {}
 
-  '@rivus/agent-kit-collab@0.32.0(@rivus/agent-kit@0.32.0(effect@4.2.1))(effect@4.2.1)':
+  '@rivus/agent-kit-collab@0.33.0(@rivus/agent-kit@0.33.0(effect@4.2.1))(effect@4.2.1)':
     dependencies:
-      '@rivus/agent-kit': 0.32.0(effect@4.2.1)
+      '@rivus/agent-kit': 0.33.0(effect@4.2.1)
       zod: 4.6.7
     optionalDependencies:
       effect: 4.2.1
 
-  '@rivus/agent-kit@0.32.0(effect@4.2.1)':
+  '@rivus/agent-kit@0.33.0(effect@4.2.1)':
     dependencies:
       '@agentclientprotocol/sdk': 2.12.1(zod@4.6.7)
       '@decimalturn/toml-patch': 3.3.6

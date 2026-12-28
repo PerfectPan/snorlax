@@ -107,6 +107,37 @@ const MIGRATIONS: readonly Migration[] = [
       { table: "remote_buckets", column: "duration_ms", definition: "REAL NOT NULL DEFAULT 0" },
       { table: "remote_buckets", column: "timed_requests", definition: "INTEGER NOT NULL DEFAULT 0" }
     ]
+  },
+  {
+    version: 3,
+    sql: [
+      `CREATE TABLE IF NOT EXISTS local_quotas (
+         provider      TEXT NOT NULL,
+         account_key   TEXT NOT NULL,
+         label         TEXT,
+         plan          TEXT,
+         status        TEXT NOT NULL,
+         error_code    TEXT,
+         observed_at   TEXT NOT NULL,
+         windows_json  TEXT NOT NULL,
+         balances_json TEXT NOT NULL,
+         PRIMARY KEY (provider, account_key)
+       )`,
+      `CREATE TABLE IF NOT EXISTS remote_quotas (
+         device_id     TEXT NOT NULL,
+         provider      TEXT NOT NULL,
+         account_key   TEXT NOT NULL,
+         label         TEXT,
+         plan          TEXT,
+         status        TEXT NOT NULL,
+         error_code    TEXT,
+         observed_at   TEXT NOT NULL,
+         windows_json  TEXT NOT NULL,
+         balances_json TEXT NOT NULL,
+         PRIMARY KEY (device_id, provider, account_key)
+       )`
+    ],
+    addColumns: [{ table: "meta", column: "quota_salt", definition: "TEXT" }]
   }
 ];
 

@@ -298,9 +298,18 @@ export const pairFlow = (input: { readonly url: string; readonly name: string })
       Effect.gen(function* () {
         yield* ledger.markAllDirty();
         yield* ledger.resetRemote();
+        const latestConfig = yield* readConfig(platform, dataDir);
+        yield* saveConfig(platform, dataDir, url.data, input.name, deviceId, latestConfig);
       })
-    ).pipe(Effect.mapError((error) => prepareFailed(deviceId, existing, error)));
-    yield* saveConfig(platform, dataDir, url.data, input.name, deviceId, existing);
+    ).pipe(
+      Effect.catchTags({
+        LedgerPlatformUnsupported: (error) => Effect.fail(prepareFailed(deviceId, existing, error)),
+        LedgerLockHeld: (error) => Effect.fail(prepareFailed(deviceId, existing, error)),
+        LedgerUnreadable: (error) => Effect.fail(prepareFailed(deviceId, existing, error)),
+        LedgerSchemaTooNew: (error) => Effect.fail(prepareFailed(deviceId, existing, error)),
+        LedgerBackupFailed: (error) => Effect.fail(prepareFailed(deviceId, existing, error))
+      })
+    );
     return yield* refreshPaired({
       platform,
       nodeFiles,

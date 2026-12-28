@@ -1,9 +1,10 @@
 import type { Platform } from "@rivus/agent-kit/platform";
-import type { Bucket } from "@rivus/snorlax-protocol";
+import type { Bucket, DeviceQuota } from "@rivus/snorlax-protocol";
 import type { Context } from "effect";
 import { Effect } from "effect";
 
 import type { BucketRow, RemoteBucketRow, RemoteDeviceRow } from "../../core/buckets/buckets.ts";
+import { sameQuotaRows, selectPushableQuotas } from "../../core/quotas/quotas.ts";
 import { readConfig, type ConfigInvalid } from "../../modules/config/config.ts";
 import { type Ledger, type LedgerUnreadable, type SyncReport } from "../../modules/ledger/ledger.ts";
 import { storeProgramMissingNotice, type Secrets } from "../secrets/secrets.ts";
@@ -25,6 +26,8 @@ export interface SyncInput {
   readonly dataDir: string;
   /** Page size for the pull. Defaults to `DEFAULT_PULL_LIMIT`. */
   readonly pullLimit?: number;
+  /** Defers the quota push to the caller (used by `refresh` so pull -> probe -> push sends at most one PUT). */
+  readonly skipQuotaPush?: boolean;
 }
 
 type SecretStore = Context.Service.Shape<typeof Secrets>;
@@ -63,7 +66,7 @@ const toBucket = (deviceId: string, row: BucketRow): Bucket => ({
  * sync is reported failed and the loop stops, so a repeated cursor cannot hold the lock. A crash before
  * the cursor write retries the page; the upsert is idempotent. Rows for this device are skipped.
  */
-/** A checked call as a plain outcome, so the sync loops inspect `{ kind }` pairs instead of Effect channels. */
+/** A checked call as a plain outcome, so sync loops inspect `{ kind }` pairs instead of Effect channels. */
 const outcomeOf = <A, E>(
   effect: Effect.Effect<A, E>
 ): Effect.Effect<{ kind: "error"; error: E } | { kind: "value"; value: A }> =>
@@ -73,6 +76,142 @@ const outcomeOf = <A, E>(
       onSuccess: (value) => ({ kind: "value" as const, value })
     })
   );
+
+const pushQuotasWithToken = (
+  backend: BackendClient,
+  ledger: Ledger,
+  baseUrl: string,
+  token: string,
+  pushable: readonly DeviceQuota[],
+  remoteSelfQuotas: readonly DeviceQuota[]
+): Effect.Effect<BackendCallFailure | undefined> => {
+  if (pushable.length === 0 && remoteSelfQuotas.length === 0) {
+    return Effect.succeed(undefined);
+  }
+  return Effect.gen(function* () {
+    const pushed = yield* outcomeOf(backend.pushQuotas(baseUrl, token, ledger.meta.deviceId, pushable));
+    if (pushed.kind === "error") {
+      return pushed.error;
+    }
+    if (pushed.value !== undefined) {
+      yield* ledger.setQuotaSalt(pushed.value.quotaSalt);
+    }
+    return undefined;
+  });
+};
+
+const toQuotaSyncFailure = (
+  error: BackendCallFailure
+): { readonly state: "failed" | "revoked"; readonly message: string } => ({
+  state: error._tag === "BackendUnauthorized" ? "revoked" : "failed",
+  message: error.message
+});
+
+/** Pushes updated local quota snapshots back to the Worker using the device token from `secrets`. */
+export const pushSyncedQuotas = (input: {
+  readonly secrets: SecretStore;
+  readonly backend: BackendClient;
+  readonly ledger: Ledger;
+  readonly baseUrl: string;
+  readonly remoteSelfQuotas: readonly DeviceQuota[];
+  readonly pushable: readonly DeviceQuota[];
+  readonly forcePush: boolean;
+}): Effect.Effect<{ readonly state: "failed" | "revoked"; readonly message: string } | undefined> => {
+  if (!input.forcePush && sameQuotaRows(input.pushable, input.remoteSelfQuotas)) {
+    return Effect.succeed(undefined);
+  }
+  if (input.pushable.length === 0 && input.remoteSelfQuotas.length === 0) {
+    return Effect.succeed(undefined);
+  }
+  return Effect.gen(function* () {
+    const tokenOutcome = yield* outcomeOf(input.secrets.read(input.ledger.meta.deviceId));
+    if (tokenOutcome.kind === "error") {
+      return tokenOutcome.error._tag === "StoreBinaryMissing"
+        ? undefined
+        : { state: "failed" as const, message: tokenOutcome.error.message };
+    }
+    const token = tokenOutcome.value;
+    if (token === undefined || token === "") {
+      return undefined;
+    }
+    const error = yield* pushQuotasWithToken(
+      input.backend,
+      input.ledger,
+      input.baseUrl,
+      token,
+      input.pushable,
+      input.remoteSelfQuotas
+    );
+    return error === undefined ? undefined : toQuotaSyncFailure(error);
+  });
+};
+
+/** Syncs quota snapshots best-effort; older Workers without `/v1/quotas` answer 404 and are skipped cleanly. */
+const syncQuotasBestEffort = (
+  backend: BackendClient,
+  ledger: Ledger,
+  baseUrl: string,
+  token: string,
+  revokedIds: ReadonlySet<string>,
+  skipPush: boolean
+): Effect.Effect<
+  { remoteSelfQuotas?: DeviceQuota[]; quotaError?: BackendCallFailure; pushError?: BackendCallFailure },
+  LedgerUnreadable
+> =>
+  Effect.gen(function* () {
+    const deviceId = ledger.meta.deviceId;
+    if (revokedIds.size > 0) {
+      const storedRemote = yield* ledger.readRemoteQuotas();
+      const activeStored = storedRemote.filter((row) => !revokedIds.has(row.deviceId));
+      if (activeStored.length !== storedRemote.length) {
+        yield* ledger.replaceRemoteQuotas(activeStored);
+      }
+    }
+    const pulled = yield* outcomeOf(backend.pullQuotas(baseUrl, token));
+    if (pulled.kind === "error") {
+      return { quotaError: pulled.error };
+    }
+    if (pulled.value === undefined) {
+      return {};
+    }
+    yield* ledger.setQuotaSalt(pulled.value.quotaSalt);
+    const activePulled = pulled.value.quotas.filter((row) => !revokedIds.has(row.deviceId));
+    const remoteSelfQuotas = activePulled.filter((row) => row.deviceId === deviceId);
+    yield* ledger.replaceRemoteQuotas(activePulled.filter((row) => row.deviceId !== deviceId));
+    if (skipPush) {
+      return { remoteSelfQuotas };
+    }
+    const refreshedLocal = yield* ledger.readLocalQuotas();
+    const pushError = yield* pushQuotasWithToken(
+      backend,
+      ledger,
+      baseUrl,
+      token,
+      selectPushableQuotas(refreshedLocal),
+      remoteSelfQuotas
+    );
+    return pushError === undefined ? { remoteSelfQuotas } : { remoteSelfQuotas, pushError };
+  });
+
+const toSyncReport = (
+  base: { readonly pushed: number; readonly pulled: number; readonly at: string },
+  quotaSync: {
+    readonly remoteSelfQuotas?: DeviceQuota[];
+    readonly quotaError?: BackendCallFailure;
+    readonly pushError?: BackendCallFailure;
+  },
+  reportFor: (error: BackendCallFailure) => SyncReport
+): SyncReport => {
+  if (quotaSync.quotaError !== undefined) {
+    return reportFor(quotaSync.quotaError);
+  }
+  if (quotaSync.pushError !== undefined) {
+    return reportFor(quotaSync.pushError);
+  }
+  return quotaSync.remoteSelfQuotas === undefined
+    ? { state: "ok", ...base }
+    : { state: "ok", ...base, remoteSelfQuotas: quotaSync.remoteSelfQuotas };
+};
 
 export const synchronize = (
   input: SyncInput & {
@@ -193,5 +332,14 @@ export const synchronize = (
       revoked: device.revoked
     }));
     yield* input.ledger.replaceRemoteDevices(devices);
-    return { state: "ok", pushed, pulled, at };
+    const revokedIds = new Set(devices.filter((device) => device.revoked).map((device) => device.id));
+    const quotaSync = yield* syncQuotasBestEffort(
+      input.backend,
+      input.ledger,
+      baseUrl,
+      token,
+      revokedIds,
+      input.skipQuotaPush === true
+    );
+    return toSyncReport({ pushed, pulled, at }, quotaSync, reportFor);
   });

@@ -412,7 +412,7 @@ struct ConsoleDailyChart: View {
                         }
                     }
                 }
-                .frame(height: 116)
+                .frame(minHeight: 116, idealHeight: 116, maxHeight: .infinity)
 
                 // Right-hand axis labels
                 VStack(alignment: .trailing, spacing: 0) {
@@ -425,7 +425,8 @@ struct ConsoleDailyChart: View {
                 .font(FieldMeterFont.stamp)
                 .foregroundStyle(FieldMeterColor.inkMuted)
                 .monospacedDigit()
-                .frame(width: 44, height: 116, alignment: .trailing)
+                .frame(width: 44, alignment: .trailing)
+                .frame(minHeight: 116, idealHeight: 116, maxHeight: .infinity)
             }
 
             HStack(spacing: 0) {

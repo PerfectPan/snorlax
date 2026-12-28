@@ -31,9 +31,9 @@ describe("readPricing", () => {
     expect(resolved.canonicalModel("claude-sonnet-4-5")).toBe("claude-sonnet-4-5");
   });
 
-  it("includes bundled prices for models added in the 0.32.0 LiteLLM snapshot", () => {
+  it("includes bundled prices for models in the 0.33.0 LiteLLM snapshot", () => {
     const { pricing } = defaultPricing();
-    for (const model of ["gemini-helium-high", "gemini-4-helium-eap", "gpt-6.3-astra", "glm-5.4"]) {
+    for (const model of ["claude-opus-5-6", "claude-sonnet-5-6", "gemini-helium-high", "gpt-6.3-astra", "glm-5.4"]) {
       expect(pricing.priceOf(model)).toBeDefined();
     }
   });

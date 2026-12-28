@@ -56,6 +56,7 @@ describe("uninstall keychain item", () => {
       Secrets,
       Secrets.of({
         read: (deviceId) => Effect.succeed(items.get(deviceId)),
+        readStored: (deviceId) => Effect.succeed(items.get(deviceId)),
         store: (deviceId, token) =>
           Effect.sync(() => {
             items.set(deviceId, token);

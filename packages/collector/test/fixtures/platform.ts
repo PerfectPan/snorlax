@@ -40,7 +40,8 @@ export async function createRefreshSetup(options: SetupOptions): Promise<Refresh
       XDG_DATA_HOME: join(home, ".local", "share"),
       // A test that forgets its own stub still must not start the real store tools.
       SNORLAX_SECURITY: join(home, "no-security"),
-      SNORLAX_SECRET_TOOL: join(home, "no-secret-tool")
+      SNORLAX_SECRET_TOOL: join(home, "no-secret-tool"),
+      SNORLAX_STRICT_PATH: "1"
     }
   });
   const readBytes = new Map<string, number>();

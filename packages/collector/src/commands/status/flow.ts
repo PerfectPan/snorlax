@@ -55,7 +55,8 @@ export const statusFlow = Effect.gen(function* () {
   const installations = yield* Effect.promise(() => detectAgentsStatOnly(platform));
 
   const status = snapshot.kind === "ok" ? snapshot.snapshot.status : undefined;
-  return {
+  const quotas = snapshot.kind === "ok" ? snapshot.snapshot.quotas : undefined;
+  const result: Status = {
     schemaVersion: 1,
     ok: true,
     version: info.version,
@@ -69,7 +70,8 @@ export const statusFlow = Effect.gen(function* () {
     failuresByAgent: status?.failuresByAgent ?? {},
     pricingChanged: ledger?.pricingChanged ?? false,
     agents: installations.map(toDetected)
-  } satisfies Status;
+  };
+  return quotas === undefined ? result : { ...result, quotas };
 }).pipe(
   // Config and ledger report a corrupt file as their own failures; a read that throws for any other reason
   // (file I/O, agent detection) still fails the command with the data-dir code, not as a defect.

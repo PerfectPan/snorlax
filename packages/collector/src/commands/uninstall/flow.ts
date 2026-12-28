@@ -2,7 +2,8 @@ import type { Platform } from "@rivus/agent-kit/platform";
 import { Data, Effect } from "effect";
 
 import { Scheduler } from "../../capabilities/scheduler/scheduler.ts";
-import { deleteDeviceToken, storeProgramMissingNotice } from "../../capabilities/secrets/secrets.ts";
+import { deleteDeviceToken, quotaSecretId, storeProgramMissingNotice } from "../../capabilities/secrets/secrets.ts";
+import { readConfig } from "../../modules/config/config.ts";
 import { resolveDataDir } from "../../modules/data-dir/data-dir.ts";
 import { readLedgerStatus } from "../../modules/ledger/ledger.ts";
 import { appendingLogger } from "../../modules/log/log.ts";
@@ -38,18 +39,38 @@ const removeKeychainItem = (platform: Platform, dataDir: string) =>
     if (status === null) {
       return undefined;
     }
-    const deleted = yield* deleteDeviceToken(status.deviceId);
-    if (deleted === undefined) {
-      return undefined;
+    const config = yield* readConfig(platform, dataDir).pipe(
+      Effect.mapError(
+        (error) =>
+          new UninstallKeychainFailed({
+            message:
+              "the scheduled job is already removed, and the data directory was kept because config.json " +
+              `could not be read to clean up quota secrets (${error.message})`
+          })
+      )
+    );
+    const ids = [
+      status.deviceId,
+      ...(config.quotas?.zhipu ?? []).map((account) => quotaSecretId(status.deviceId, "zhipu", account.slot)),
+      ...(config.quotas?.deepseek ?? []).map((account) => quotaSecretId(status.deviceId, "deepseek", account.slot))
+    ];
+    let notice: string | undefined;
+    for (const id of ids) {
+      const deleted = yield* deleteDeviceToken(id);
+      if (deleted === undefined) {
+        continue;
+      }
+      if (deleted._tag === "StoreBinaryMissing") {
+        notice ??= storeProgramMissingNotice(deleted.command);
+        continue;
+      }
+      return yield* new UninstallKeychainFailed({
+        message:
+          "the scheduled job is already removed, and the data directory was kept because the keychain item " +
+          `could not be deleted (${deleted.message})`
+      });
     }
-    if (deleted._tag === "StoreBinaryMissing") {
-      return storeProgramMissingNotice(deleted.command);
-    }
-    return yield* new UninstallKeychainFailed({
-      message:
-        "the scheduled job is already removed, and the data directory was kept because the keychain item " +
-        `could not be deleted (${deleted.message})`
-    });
+    return notice;
   });
 
 /**

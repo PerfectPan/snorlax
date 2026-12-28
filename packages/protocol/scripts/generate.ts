@@ -91,6 +91,67 @@ const sampleHourlyToday: protocol.HourlyEntry[] = [
   { hour: "2026-10-23T10:00:00+08:00", tokens: 2_533_333, costUsd: 7.6, requests: 100 }
 ];
 
+const sampleQuota: protocol.DeviceQuota = {
+  deviceId: "6f1c8d2e-4a3b-4c5d-9e6f-7a8b9c0d1e2f",
+  provider: "codex",
+  accountKey: "acct:0123456789abcdef",
+  label: null,
+  plan: "pro",
+  status: "ok",
+  errorCode: null,
+  observedAt: "2026-10-23T02:34:00.000Z",
+  windows: [
+    {
+      id: "5h",
+      label: "5h",
+      windowSeconds: 18_000,
+      remainingPercent: 73,
+      usedPercent: 27,
+      resetsAt: "2026-10-23T05:00:00.000Z"
+    },
+    {
+      id: "7d",
+      label: "7d",
+      windowSeconds: 604_800,
+      remainingPercent: 50,
+      usedPercent: 50,
+      resetsAt: "2026-10-27T02:00:00.000Z"
+    }
+  ],
+  balances: [
+    {
+      id: "credits",
+      unit: "credits",
+      available: true,
+      unlimited: false,
+      remaining: 42.5
+    }
+  ]
+};
+
+const sampleApiQuota: protocol.DeviceQuota = {
+  deviceId: "0b2a4d6c-8e9f-4a1b-b3c5-d7e9f0a1b2c3",
+  provider: "deepseek",
+  accountKey: "slot:default",
+  label: null,
+  plan: null,
+  status: "ok",
+  errorCode: null,
+  observedAt: "2026-10-23T02:33:00.000Z",
+  windows: [],
+  balances: [
+    {
+      id: "CNY",
+      unit: "CNY",
+      available: true,
+      unlimited: false,
+      remaining: 110,
+      granted: 10,
+      toppedUp: 100
+    }
+  ]
+};
+
 const sampleSnapshot: protocol.Snapshot = {
   schemaVersion: 1,
   generatedAt: "2026-10-23T02:35:12.482Z",
@@ -149,6 +210,8 @@ const sampleSnapshot: protocol.Snapshot = {
       ...miniDeviceTier
     }
   ],
+  quotas: [sampleQuota, sampleApiQuota],
+  deviceQuotas: [sampleQuota, sampleApiQuota],
   status: {
     lastScanAt: "2026-10-23T02:35:10.205Z",
     sync: { state: "ok", at: "2026-10-23T02:35:11.901Z" },
@@ -171,7 +234,34 @@ const sampleStatus: protocol.Status = {
     { agent: "claude-code", displayName: "Claude Code", status: "found" },
     { agent: "codex", displayName: "Codex CLI", status: "found" },
     { agent: "cursor", displayName: "Cursor", status: "missing" }
-  ]
+  ],
+  quotas: [sampleQuota, sampleApiQuota]
+};
+
+const sampleQuotaResult: protocol.QuotaCommandResult = {
+  schemaVersion: 1,
+  ok: true,
+  targets: [
+    {
+      provider: "codex",
+      kind: "cli",
+      slot: null,
+      region: null,
+      label: null,
+      enabled: true,
+      hasKey: false
+    },
+    {
+      provider: "deepseek",
+      kind: "api",
+      slot: "default",
+      region: null,
+      label: null,
+      enabled: true,
+      hasKey: true
+    }
+  ],
+  quotas: [sampleQuota, sampleApiQuota]
 };
 
 const sampleDoctor: protocol.Doctor = {
@@ -194,6 +284,7 @@ const schemas: Readonly<Record<string, z.core.$ZodType>> = {
   "refresh-result": protocol.refreshResultSchema,
   "pair-result": protocol.pairResultSchema,
   status: protocol.statusSchema,
+  "quota-result": protocol.quotaCommandResultSchema,
   doctor: protocol.doctorSchema,
   "uninstall-result": protocol.uninstallResultSchema
 };
@@ -223,6 +314,7 @@ const fixtures: Readonly<Record<string, unknown>> = {
     name: "MacBook Pro"
   },
   status: sampleStatus,
+  "quota-result": sampleQuotaResult,
   doctor: sampleDoctor,
   "uninstall-result": { schemaVersion: 1, ok: true, keptEntries: ["logs/notes.txt", "photos"] }
 };

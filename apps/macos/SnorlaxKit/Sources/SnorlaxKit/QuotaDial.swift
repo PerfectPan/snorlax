@@ -1,0 +1,315 @@
+import Foundation
+
+public struct QuotaDial: Equatable, Identifiable, Sendable {
+    public let id: String
+    public let provider: QuotaProvider
+    public let title: String
+    public let subtitle: String
+    public let outerProgress: Double?
+    public let innerProgress: Double?
+    public let centerText: String
+    public let notchText: String
+    public let isWarning: Bool
+    public let isResetExpired: Bool
+
+    public init(
+        id: String,
+        provider: QuotaProvider,
+        title: String,
+        subtitle: String,
+        outerProgress: Double?,
+        innerProgress: Double?,
+        centerText: String,
+        notchText: String,
+        isWarning: Bool,
+        isResetExpired: Bool
+    ) {
+        self.id = id
+        self.provider = provider
+        self.title = title
+        self.subtitle = subtitle
+        self.outerProgress = outerProgress
+        self.innerProgress = innerProgress
+        self.centerText = centerText
+        self.notchText = notchText
+        self.isWarning = isWarning
+        self.isResetExpired = isResetExpired
+    }
+}
+
+public enum QuotaDialBuilder {
+    public static func providerDisplayName(_ provider: QuotaProvider) -> String {
+        switch provider {
+        case .zhipu: return "Zhipu"
+        case .codex: return "Codex"
+        case .deepseek: return "DeepSeek"
+        case .agy: return "AGY"
+        }
+    }
+
+    public static func build(
+        quotas: [DeviceQuota],
+        deviceQuotas: [DeviceQuota]?,
+        deviceScope: DeviceScope,
+        now: Date
+    ) -> [QuotaDial] {
+        let source: [DeviceQuota]
+        switch deviceScope {
+        case .all:
+            source = quotas
+        case let .device(id):
+            let localMatches = (deviceQuotas ?? []).filter { $0.deviceId == id }
+            source = localMatches.isEmpty ? quotas.filter { $0.deviceId == id } : localMatches
+        }
+        return source.map { dial(for: $0, now: now) }
+    }
+
+    public static func dial(for quota: DeviceQuota, now: Date) -> QuotaDial {
+        let baseTitle = providerDisplayName(quota.provider)
+        let titleSuffix: String? = {
+            if let label = quota.label, !label.isEmpty {
+                return label
+            }
+            if quota.accountKey.hasPrefix("slot:") {
+                let slot = String(quota.accountKey.dropFirst("slot:".count))
+                return slot == "default" ? nil : slot
+            }
+            return nil
+        }()
+        let title = titleSuffix.map { "\(baseTitle) · \($0)" } ?? baseTitle
+        let id = "\(quota.provider.rawValue):\(quota.accountKey)"
+
+        if quota.status != .ok {
+            let isUnsupported = quota.status == .unsupported
+            let notch = isUnsupported ? "OFF" : (quota.errorCode == .unauthenticated ? "AUTH" : "ERR")
+            let sub = isUnsupported ? "unsupported" : errorLabel(quota.errorCode)
+            return QuotaDial(
+                id: id,
+                provider: quota.provider,
+                title: title,
+                subtitle: sub,
+                outerProgress: isUnsupported ? nil : 0.08,
+                innerProgress: nil,
+                centerText: isUnsupported ? "N/A" : "ERR",
+                notchText: notch,
+                isWarning: !isUnsupported,
+                isResetExpired: false
+            )
+        }
+
+        let actionableWindows = quota.windows.filter { $0.remainingPercent != nil || $0.remaining != nil }
+        if !actionableWindows.isEmpty {
+            return buildWindowDial(id: id, title: title, quota: quota, windows: actionableWindows, now: now)
+        }
+        if !quota.balances.isEmpty {
+            return buildBalanceDial(id: id, title: title, quota: quota, balances: quota.balances)
+        }
+        return QuotaDial(
+            id: id,
+            provider: quota.provider,
+            title: title,
+            subtitle: quota.plan ?? "ok",
+            outerProgress: 1.0,
+            innerProgress: nil,
+            centerText: "OK",
+            notchText: quota.provider.rawValue.uppercased(),
+            isWarning: false,
+            isResetExpired: false
+        )
+    }
+
+    private static func evaluateWindow(
+        _ window: QuotaWindow,
+        observed: Date?,
+        now: Date
+    ) -> (window: QuotaWindow, effectiveRemaining: Double, outerProgress: Double, centerText: String, isWarning: Bool, expired: Bool) {
+        let resets = window.resetsAt.flatMap(UsageFormat.instant)
+        let isExpired: Bool = {
+            guard let resets else { return false }
+            if let observed {
+                return observed < resets && resets <= now
+            }
+            return resets <= now
+        }()
+        if let pctRaw = window.remainingPercent {
+            let effective = isExpired ? 100.0 : min(100, max(0, pctRaw))
+            return (window, effective, effective / 100.0, "\(Int(effective.rounded()))%", !isExpired && effective <= 15.0, isExpired)
+        }
+        if let limit = window.limit, limit > 0, let rem = window.remaining {
+            let derived = min(100, max(0, (rem / limit) * 100))
+            let effective = isExpired ? 100.0 : derived
+            return (window, effective, effective / 100.0, "\(Int(effective.rounded()))%", !isExpired && effective <= 15.0, isExpired)
+        }
+        let rem = window.remaining ?? 0
+        let exhausted = rem <= 0
+        let effective = isExpired ? 100.0 : (exhausted ? 0.0 : 100.0)
+        let outer = isExpired ? 1.0 : (exhausted ? 0.08 : 1.0)
+        let center = isExpired ? "100%" : formatAmount(rem)
+        return (window, effective, outer, center, !isExpired && exhausted, isExpired)
+    }
+
+    private static func buildWindowDial(
+        id: String,
+        title: String,
+        quota: DeviceQuota,
+        windows: [QuotaWindow],
+        now: Date
+    ) -> QuotaDial {
+        let observed = UsageFormat.instant(quota.observedAt)
+        let evaluated = windows.map { evaluateWindow($0, observed: observed, now: now) }
+        // Promote the bottleneck (lowest effective remaining %) to the outer arc and center readout.
+        let sorted = evaluated.sorted { lhs, rhs in
+            if lhs.effectiveRemaining != rhs.effectiveRemaining {
+                return lhs.effectiveRemaining < rhs.effectiveRemaining
+            }
+            return (lhs.window.windowSeconds ?? .infinity) < (rhs.window.windowSeconds ?? .infinity)
+        }
+        let primary = sorted[0]
+        let secondary = sorted.count > 1 ? sorted[1] : nil
+        let notch = shortNotchLabel(primary.window)
+
+        var subtitleParts: [String] = []
+        if let plan = quota.plan, !plan.isEmpty {
+            subtitleParts.append(plan)
+        }
+        if primary.expired {
+            subtitleParts.append("resetting")
+        } else if let resets = primary.window.resetsAt.flatMap(UsageFormat.instant), resets > now {
+            subtitleParts.append(formatCountdown(resets.timeIntervalSince(now)))
+        }
+        let subtitle = subtitleParts.isEmpty ? primary.window.label : subtitleParts.joined(separator: " · ")
+
+        return QuotaDial(
+            id: id,
+            provider: quota.provider,
+            title: title,
+            subtitle: subtitle,
+            outerProgress: primary.outerProgress,
+            innerProgress: secondary.map { $0.effectiveRemaining / 100.0 },
+            centerText: primary.centerText,
+            notchText: notch,
+            isWarning: primary.isWarning,
+            isResetExpired: primary.expired
+        )
+    }
+
+    private static func balanceSymbol(_ unit: QuotaBalanceUnit) -> String {
+        switch unit {
+        case .cny: return "¥"
+        case .usd: return "$"
+        case .credits: return ""
+        }
+    }
+
+    private static func isLowBalance(_ balance: QuotaBalance) -> Bool {
+        if balance.unlimited { return false }
+        if !balance.available { return true }
+        let remaining = balance.remaining ?? 0
+        switch balance.unit {
+        case .cny: return remaining < 10.0
+        case .usd: return remaining < 2.0
+        case .credits: return remaining <= 0
+        }
+    }
+
+    private static func balancePriority(_ balance: QuotaBalance) -> Int {
+        if balance.unlimited { return 4 }
+        if balance.available && !isLowBalance(balance) { return 3 }
+        if balance.available && (balance.remaining ?? 0) > 0 { return 2 }
+        if balance.available { return 1 }
+        return 0
+    }
+
+    private static func formatBalanceShort(_ balance: QuotaBalance) -> String? {
+        if balance.unlimited { return "∞" }
+        guard let rem = balance.remaining else { return nil }
+        return formatAmount(rem, symbol: balanceSymbol(balance.unit))
+    }
+
+    private static func buildBalanceDial(
+        id: String,
+        title: String,
+        quota: DeviceQuota,
+        balances: [QuotaBalance]
+    ) -> QuotaDial {
+        let ranked = balances.enumerated().sorted { lhs, rhs in
+            let pLeft = balancePriority(lhs.element)
+            let pRight = balancePriority(rhs.element)
+            return pLeft != pRight ? pLeft > pRight : lhs.offset < rhs.offset
+        }
+        let balance = ranked[0].element
+        let secondaries = ranked.dropFirst().compactMap { formatBalanceShort($0.element) }
+        let symbol = balanceSymbol(balance.unit)
+        let notch = balance.unit == .credits ? "CR" : balance.unit.rawValue
+        let isLow = isLowBalance(balance)
+        let centerText = formatBalanceShort(balance) ?? "—"
+        let progress: Double? = {
+            if balance.unlimited { return 1.0 }
+            if let limit = balance.limit, limit > 0, let rem = balance.remaining {
+                return min(1.0, max(0.0, rem / limit))
+            }
+            return isLow ? 0.12 : 1.0
+        }()
+        var parts: [String] = []
+        if let granted = balance.granted, granted > 0 {
+            parts.append("gift \(formatAmount(granted, symbol: symbol))")
+        } else if !balance.available {
+            parts.append("exhausted")
+        } else if let plan = quota.plan, !plan.isEmpty {
+            parts.append(plan)
+        }
+        parts.append(contentsOf: secondaries)
+        return QuotaDial(
+            id: id,
+            provider: quota.provider,
+            title: title,
+            subtitle: parts.isEmpty ? "balance" : parts.joined(separator: " · "),
+            outerProgress: progress,
+            innerProgress: nil,
+            centerText: centerText,
+            notchText: notch,
+            isWarning: isLow,
+            isResetExpired: false
+        )
+    }
+
+    private static func shortNotchLabel(_ window: QuotaWindow) -> String {
+        if window.windowSeconds == 18_000 { return "5H" }
+        if window.windowSeconds == 604_800 { return "7D" }
+        if window.windowSeconds == 86_400 { return "1D" }
+        let cleaned = window.label.trimmingCharacters(in: .whitespaces).uppercased()
+        return String(cleaned.prefix(4))
+    }
+
+    private static func errorLabel(_ code: ErrorCode?) -> String {
+        switch code {
+        case .unauthenticated: return "sign in"
+        case .unauthorized: return "bad key"
+        case .rateLimited: return "rate limit"
+        case .timeout: return "timeout"
+        case .invalidResponse: return "bad resp"
+        case .unavailable, nil: return "unavailable"
+        }
+    }
+
+    private static func formatAmount(_ value: Double, symbol: String = "") -> String {
+        guard value.isFinite else { return "—" }
+        let magnitude = abs(value)
+        if magnitude >= 1e12 { return "\(symbol)\(String(format: "%.0e", value))" }
+        for (threshold, divisor, suffix) in [(1e9, 1e9, "B"), (1e6, 1e6, "M"), (10_000.0, 1e3, "k")] where magnitude >= threshold {
+            return "\(symbol)\(String(format: "%.1f", value / divisor))\(suffix)"
+        }
+        let format = magnitude >= 100 || value == value.rounded() ? "%.0f" : "%.1f"
+        return "\(symbol)\(String(format: format, magnitude >= 100 ? value.rounded() : value))"
+    }
+
+    private static func formatCountdown(_ seconds: TimeInterval) -> String {
+        let totalMinutes = max(1, Int((seconds / 60).rounded(.up)))
+        let days = totalMinutes / 1_440
+        let hours = (totalMinutes % 1_440) / 60
+        let minutes = totalMinutes % 60
+        if days > 0 { return "\(days)d \(hours)h" }
+        if hours > 0 { return "\(hours)h \(minutes)m" }
+        return "\(minutes)m"
+    }
+}

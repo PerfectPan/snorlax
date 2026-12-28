@@ -181,6 +181,221 @@ public struct PairResult: Codable, Equatable, Sendable {
     }
 }
 
+// MARK: - QuotaResult
+public struct QuotaResult: Codable, Equatable, Sendable {
+    public let ok: Bool
+    public let quotas: [DeviceQuota]
+    public let schemaVersion: Double
+    public let targets: [QuotaTarget]
+
+    public enum CodingKeys: String, CodingKey {
+        case ok = "ok"
+        case quotas = "quotas"
+        case schemaVersion = "schemaVersion"
+        case targets = "targets"
+    }
+
+    public init(ok: Bool, quotas: [DeviceQuota], schemaVersion: Double, targets: [QuotaTarget]) {
+        self.ok = ok
+        self.quotas = quotas
+        self.schemaVersion = schemaVersion
+        self.targets = targets
+    }
+}
+
+// MARK: - DeviceQuota
+public struct DeviceQuota: Codable, Equatable, Sendable {
+    public let accountKey: String
+    public let balances: [QuotaBalance]
+    public let deviceId: String
+    public let errorCode: ErrorCode?
+    public let label: String?
+    public let observedAt: String
+    public let plan: String?
+    public let provider: QuotaProvider
+    public let status: QuotaStatus
+    public let windows: [QuotaWindow]
+
+    public enum CodingKeys: String, CodingKey {
+        case accountKey = "accountKey"
+        case balances = "balances"
+        case deviceId = "deviceId"
+        case errorCode = "errorCode"
+        case label = "label"
+        case observedAt = "observedAt"
+        case plan = "plan"
+        case provider = "provider"
+        case status = "status"
+        case windows = "windows"
+    }
+
+    public init(accountKey: String, balances: [QuotaBalance], deviceId: String, errorCode: ErrorCode?, label: String?, observedAt: String, plan: String?, provider: QuotaProvider, status: QuotaStatus, windows: [QuotaWindow]) {
+        self.accountKey = accountKey
+        self.balances = balances
+        self.deviceId = deviceId
+        self.errorCode = errorCode
+        self.label = label
+        self.observedAt = observedAt
+        self.plan = plan
+        self.provider = provider
+        self.status = status
+        self.windows = windows
+    }
+}
+
+// MARK: - QuotaBalance
+public struct QuotaBalance: Codable, Equatable, Sendable {
+    public let available: Bool
+    public let granted: Double?
+    public let id: String
+    public let limit: Double?
+    public let remaining: Double?
+    public let toppedUp: Double?
+    public let unit: QuotaBalanceUnit
+    public let unlimited: Bool
+
+    public enum CodingKeys: String, CodingKey {
+        case available = "available"
+        case granted = "granted"
+        case id = "id"
+        case limit = "limit"
+        case remaining = "remaining"
+        case toppedUp = "toppedUp"
+        case unit = "unit"
+        case unlimited = "unlimited"
+    }
+
+    public init(available: Bool, granted: Double?, id: String, limit: Double?, remaining: Double?, toppedUp: Double?, unit: QuotaBalanceUnit, unlimited: Bool) {
+        self.available = available
+        self.granted = granted
+        self.id = id
+        self.limit = limit
+        self.remaining = remaining
+        self.toppedUp = toppedUp
+        self.unit = unit
+        self.unlimited = unlimited
+    }
+}
+
+public enum QuotaBalanceUnit: String, Codable, Equatable, Sendable {
+    case cny = "CNY"
+    case credits = "credits"
+    case usd = "USD"
+}
+
+public enum ErrorCode: String, Codable, Equatable, Sendable {
+    case invalidResponse = "invalid_response"
+    case rateLimited = "rate_limited"
+    case timeout = "timeout"
+    case unauthenticated = "unauthenticated"
+    case unauthorized = "unauthorized"
+    case unavailable = "unavailable"
+}
+
+public enum QuotaProvider: String, Codable, Equatable, Sendable {
+    case agy = "agy"
+    case codex = "codex"
+    case deepseek = "deepseek"
+    case zhipu = "zhipu"
+}
+
+public enum QuotaStatus: String, Codable, Equatable, Sendable {
+    case error = "error"
+    case ok = "ok"
+    case unsupported = "unsupported"
+}
+
+// MARK: - QuotaWindow
+public struct QuotaWindow: Codable, Equatable, Sendable {
+    public let group: String?
+    public let id: String
+    public let label: String
+    public let limit: Double?
+    public let remaining: Double?
+    public let remainingPercent: Double?
+    public let resetsAt: String?
+    public let unit: QuotaUnit?
+    public let used: Double?
+    public let usedPercent: Double?
+    public let windowSeconds: Double?
+
+    public enum CodingKeys: String, CodingKey {
+        case group = "group"
+        case id = "id"
+        case label = "label"
+        case limit = "limit"
+        case remaining = "remaining"
+        case remainingPercent = "remainingPercent"
+        case resetsAt = "resetsAt"
+        case unit = "unit"
+        case used = "used"
+        case usedPercent = "usedPercent"
+        case windowSeconds = "windowSeconds"
+    }
+
+    public init(group: String?, id: String, label: String, limit: Double?, remaining: Double?, remainingPercent: Double?, resetsAt: String?, unit: QuotaUnit?, used: Double?, usedPercent: Double?, windowSeconds: Double?) {
+        self.group = group
+        self.id = id
+        self.label = label
+        self.limit = limit
+        self.remaining = remaining
+        self.remainingPercent = remainingPercent
+        self.resetsAt = resetsAt
+        self.unit = unit
+        self.used = used
+        self.usedPercent = usedPercent
+        self.windowSeconds = windowSeconds
+    }
+}
+
+public enum QuotaUnit: String, Codable, Equatable, Sendable {
+    case credits = "credits"
+    case requests = "requests"
+    case tokens = "tokens"
+    case usd = "USD"
+}
+
+// MARK: - QuotaTarget
+public struct QuotaTarget: Codable, Equatable, Sendable {
+    public let enabled: Bool
+    public let hasKey: Bool
+    public let kind: QuotaTargetKind
+    public let label: String?
+    public let provider: QuotaProvider
+    public let region: Region?
+    public let slot: String?
+
+    public enum CodingKeys: String, CodingKey {
+        case enabled = "enabled"
+        case hasKey = "hasKey"
+        case kind = "kind"
+        case label = "label"
+        case provider = "provider"
+        case region = "region"
+        case slot = "slot"
+    }
+
+    public init(enabled: Bool, hasKey: Bool, kind: QuotaTargetKind, label: String?, provider: QuotaProvider, region: Region?, slot: String?) {
+        self.enabled = enabled
+        self.hasKey = hasKey
+        self.kind = kind
+        self.label = label
+        self.provider = provider
+        self.region = region
+        self.slot = slot
+    }
+}
+
+public enum QuotaTargetKind: String, Codable, Equatable, Sendable {
+    case api = "api"
+    case cli = "cli"
+}
+
+public enum Region: String, Codable, Equatable, Sendable {
+    case cn = "cn"
+    case global = "global"
+}
+
 // MARK: - RefreshResult
 public struct RefreshResult: Codable, Equatable, Sendable {
     public let failures: Int
@@ -267,9 +482,11 @@ public struct Snapshot: Codable, Equatable, Sendable {
     public let byDevice: [ByDevice]
     public let byModel: [ByModel]
     public let daily: [Daily]
+    public let deviceQuotas: [DeviceQuota]?
     public let generatedAt: String
     public let hourlyProfile30D: [HourlyProfileEntry]?
     public let hourlyToday: [HourlyToday]
+    public let quotas: [DeviceQuota]?
     public let schemaVersion: Double
     public let status: SnapshotStatus
     public let timeZone: String
@@ -281,24 +498,28 @@ public struct Snapshot: Codable, Equatable, Sendable {
         case byDevice = "byDevice"
         case byModel = "byModel"
         case daily = "daily"
+        case deviceQuotas = "deviceQuotas"
         case generatedAt = "generatedAt"
         case hourlyProfile30D = "hourlyProfile30d"
         case hourlyToday = "hourlyToday"
+        case quotas = "quotas"
         case schemaVersion = "schemaVersion"
         case status = "status"
         case timeZone = "timeZone"
         case totals = "totals"
     }
 
-    public init(breakdown: [BreakdownEntry]?, byAgent: [ByAgent], byDevice: [ByDevice], byModel: [ByModel], daily: [Daily], generatedAt: String, hourlyProfile30D: [HourlyProfileEntry]?, hourlyToday: [HourlyToday], schemaVersion: Double, status: SnapshotStatus, timeZone: String, totals: Totals) {
+    public init(breakdown: [BreakdownEntry]?, byAgent: [ByAgent], byDevice: [ByDevice], byModel: [ByModel], daily: [Daily], deviceQuotas: [DeviceQuota]?, generatedAt: String, hourlyProfile30D: [HourlyProfileEntry]?, hourlyToday: [HourlyToday], quotas: [DeviceQuota]?, schemaVersion: Double, status: SnapshotStatus, timeZone: String, totals: Totals) {
         self.breakdown = breakdown
         self.byAgent = byAgent
         self.byDevice = byDevice
         self.byModel = byModel
         self.daily = daily
+        self.deviceQuotas = deviceQuotas
         self.generatedAt = generatedAt
         self.hourlyProfile30D = hourlyProfile30D
         self.hourlyToday = hourlyToday
+        self.quotas = quotas
         self.schemaVersion = schemaVersion
         self.status = status
         self.timeZone = timeZone
@@ -617,6 +838,7 @@ public struct Status: Codable, Equatable, Sendable {
     public let lastScanAt: String?
     public let ok: Bool
     public let pricingChanged: Bool
+    public let quotas: [DeviceQuota]?
     public let schemaVersion: Double
     public let sync: StatusSync
     public let version: String
@@ -629,12 +851,13 @@ public struct Status: Codable, Equatable, Sendable {
         case lastScanAt = "lastScanAt"
         case ok = "ok"
         case pricingChanged = "pricingChanged"
+        case quotas = "quotas"
         case schemaVersion = "schemaVersion"
         case sync = "sync"
         case version = "version"
     }
 
-    public init(agents: [Agent], dataDir: String, device: Device, failuresByAgent: [String: Int], lastScanAt: String?, ok: Bool, pricingChanged: Bool, schemaVersion: Double, sync: StatusSync, version: String) {
+    public init(agents: [Agent], dataDir: String, device: Device, failuresByAgent: [String: Int], lastScanAt: String?, ok: Bool, pricingChanged: Bool, quotas: [DeviceQuota]?, schemaVersion: Double, sync: StatusSync, version: String) {
         self.agents = agents
         self.dataDir = dataDir
         self.device = device
@@ -642,6 +865,7 @@ public struct Status: Codable, Equatable, Sendable {
         self.lastScanAt = lastScanAt
         self.ok = ok
         self.pricingChanged = pricingChanged
+        self.quotas = quotas
         self.schemaVersion = schemaVersion
         self.sync = sync
         self.version = version

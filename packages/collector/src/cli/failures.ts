@@ -33,6 +33,7 @@ export const FAILURES = {
   UsageError: { code: "invalid-arguments", exit: 2 },
   RebuildDaysOutOfRange: { code: "invalid-arguments", exit: 2 },
   PairUsage: { code: "invalid-arguments", exit: 2 },
+  QuotaUsage: { code: "invalid-arguments", exit: 2 },
   PairConflict: { code: "conflict", exit: 1 },
   PairTokenNotStored: { code: "keychain", exit: 1 },
   ConfigWriteFailed: { code: "data-dir", exit: 1 },

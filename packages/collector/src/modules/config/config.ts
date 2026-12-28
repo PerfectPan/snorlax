@@ -1,6 +1,7 @@
 import { join } from "node:path";
 
 import type { Platform } from "@rivus/agent-kit/platform";
+import { quotaRegionSchema, quotaSafeLabelSchema, quotaSlotNameSchema } from "@rivus/snorlax-protocol";
 import { Data, Effect } from "effect";
 import * as z from "zod/mini";
 
@@ -35,8 +36,37 @@ export const backendUrlSchema = z.string().check(
   })
 );
 
+const apiQuotaAccountSchema = z.object({
+  slot: quotaSlotNameSchema,
+  region: z.optional(quotaRegionSchema),
+  label: z.optional(quotaSafeLabelSchema)
+});
+export type ApiQuotaAccountConfig = z.output<typeof apiQuotaAccountSchema>;
+
+const oauthQuotaConfigSchema = z.object({
+  enabled: z.optional(z.boolean()),
+  label: z.optional(quotaSafeLabelSchema)
+});
+
+export const MAX_API_QUOTA_SLOTS = 24;
+
+const quotasConfigSchema = z
+  .object({
+    codex: z.optional(oauthQuotaConfigSchema),
+    agy: z.optional(oauthQuotaConfigSchema),
+    zhipu: z.optional(z.array(apiQuotaAccountSchema)),
+    deepseek: z.optional(z.array(apiQuotaAccountSchema))
+  })
+  .check(
+    z.refine((q) => (q.zhipu?.length ?? 0) + (q.deepseek?.length ?? 0) <= MAX_API_QUOTA_SLOTS, {
+      error: `at most ${MAX_API_QUOTA_SLOTS} API quota slots may be configured across zhipu and deepseek`
+    })
+  );
+export type QuotasConfig = z.output<typeof quotasConfigSchema>;
+
 /**
- * `<data>/config.json` holds the user's choices that are not secrets: the device name and the backend URL.
+ * `<data>/config.json` holds the user's choices that are not secrets: the device name, the backend URL,
+ * and optional quota target settings (never API keys).
  * It is parsed with a schema at the boundary; a file that is present but invalid fails
  * with `ConfigInvalid` rather than a silent fallback, so corruption surfaces in `status` and `doctor`.
  *
@@ -44,7 +74,8 @@ export const backendUrlSchema = z.string().check(
  */
 export const configSchema = z.object({
   deviceName: z.optional(z.string().check(z.minLength(1))),
-  backendUrl: z.optional(backendUrlSchema)
+  backendUrl: z.optional(backendUrlSchema),
+  quotas: z.optional(quotasConfigSchema)
 });
 export type ConfigValue = z.output<typeof configSchema>;
 

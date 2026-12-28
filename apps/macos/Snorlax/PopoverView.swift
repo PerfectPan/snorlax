@@ -299,6 +299,10 @@ struct PopoverView: View {
     private func deckContent(_ deck: TelemetryDeck) -> some View {
         primaryReadoutPlate(deck)
 
+        if !deck.quotaDials.isEmpty {
+            PopoverQuotasPlate(dials: deck.quotaDials)
+        }
+
         if let telemetryHeatmap = deck.telemetryHeatmap {
             UsageHeatmapView(telemetry: telemetryHeatmap, compact: true)
         } else {

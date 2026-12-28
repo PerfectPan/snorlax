@@ -6,6 +6,7 @@ import {
   httpDeviceRegisterRequestSchema,
   httpDeviceRegisterResponseSchema,
   httpPushRequestSchema,
+  httpQuotasPushRequestSchema,
   refreshResultSchema
 } from "@rivus/snorlax-protocol";
 import { createApp } from "@rivus/snorlax-worker";
@@ -96,7 +97,7 @@ const createLab = () => {
         });
       }
     }
-    if (request.method === "PUT") {
+    if (request.method === "PUT" && new URL(request.url).pathname.endsWith("/buckets")) {
       const deviceId = decodeURIComponent(new URL(request.url).pathname.split("/")[3] ?? "");
       const dataDir = dirs.get(deviceId);
       if (dataDir !== undefined) {
@@ -440,7 +441,11 @@ describe("collector sync", () => {
         }
         const json: unknown = JSON.parse(request.body);
         if (request.method === "PUT") {
-          z.parse(httpPushRequestSchema, json);
+          if (new URL(request.url).pathname.endsWith("/quotas")) {
+            z.parse(httpQuotasPushRequestSchema, json);
+          } else {
+            z.parse(httpPushRequestSchema, json);
+          }
         } else if (request.method === "POST") {
           z.parse(httpDeviceRegisterRequestSchema, json);
         }
@@ -556,7 +561,9 @@ describe("collector sync", () => {
       const pushed = await harness.run(setup);
       expect(pushed.result.sync.state).toBe("ok");
       expect(pushed.result.sync.pushed).toBe(PUSH_BATCH + 1);
-      const puts = harness.lab.requests.filter((request) => request.method === "PUT");
+      const puts = harness.lab.requests.filter(
+        (request) => request.method === "PUT" && new URL(request.url).pathname.endsWith("/buckets")
+      );
       expect(puts).toHaveLength(2);
       const firstBody: unknown = JSON.parse(puts[0]?.body ?? "");
       const secondBody: unknown = JSON.parse(puts[1]?.body ?? "");

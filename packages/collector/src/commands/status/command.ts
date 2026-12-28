@@ -3,6 +3,24 @@ import { Effect } from "effect";
 
 import { statusFlow } from "./flow.ts";
 
+const quotaSummaryValue = (quota: NonNullable<Status["quotas"]>[number]): string => {
+  if (quota.status !== "ok") {
+    return quota.status;
+  }
+  const firstWin = quota.windows[0];
+  if (firstWin?.remainingPercent != null) {
+    return `${Math.round(firstWin.remainingPercent)}%`;
+  }
+  const balances = quota.balances
+    .filter((b) => b.remaining != null)
+    .map((b) => `${b.remaining}${b.unit}`)
+    .join("/");
+  if (balances !== "") {
+    return balances;
+  }
+  return "ok";
+};
+
 const humanStatus = (payload: Status): string =>
   [
     `snorlax ${payload.version}`,
@@ -18,6 +36,13 @@ const humanStatus = (payload: Status): string =>
             .join(" ")
     }`,
     `agents: ${payload.agents.map((agent) => `${agent.agent}=${agent.status}`).join(" ")}`,
+    ...(payload.quotas !== undefined && payload.quotas.length > 0
+      ? [
+          `quotas: ${payload.quotas
+            .map((quota) => `${quota.provider}(${quota.accountKey})=${quotaSummaryValue(quota)}`)
+            .join(" ")}`
+        ]
+      : []),
     ...(payload.pricingChanged
       ? [
           "pricing: the pricing table changed; run snorlax rebuild --days 180 to reprice surviving logs from the last 180 days",

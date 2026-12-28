@@ -189,6 +189,6 @@ describe("migration", () => {
       .array(z.object({ name: z.string() }))
       .parse(tables)
       .map((table) => table.name);
-    expect(names).toEqual(["buckets", "devices"]);
+    expect(names).toEqual(["buckets", "devices", "quota_meta", "quotas"]);
   });
 });

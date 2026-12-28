@@ -78,4 +78,24 @@ public enum LauncherNode {
         guard let home = environment["HOME"], !home.isEmpty else { return nil }
         return URL(fileURLWithPath: home, isDirectory: true)
     }
+
+    /// Augments `PATH` for the launched collector so CLI-backed OAuth probes can
+    /// locate Node-adjacent tools, `~/.local/bin`, and Homebrew binaries even under
+    /// launchd's minimal environment. Preserves existing non-empty entries first.
+    public static func augmentedPath(existingPath: String?, nodePath: String, home: URL) -> String {
+        let existing = (existingPath ?? "").split(separator: ":").map(String.init).filter { !$0.isEmpty }
+        let extras = [
+            URL(fileURLWithPath: nodePath).deletingLastPathComponent().path,
+            home.appendingPathComponent(".local/bin").path,
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+            "/usr/bin",
+            "/bin"
+        ]
+        var merged = existing
+        for entry in extras where !entry.isEmpty && !merged.contains(entry) {
+            merged.append(entry)
+        }
+        return merged.joined(separator: ":")
+    }
 }

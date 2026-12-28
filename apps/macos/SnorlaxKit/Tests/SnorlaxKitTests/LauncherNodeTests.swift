@@ -133,6 +133,19 @@ final class LauncherNodeTests: XCTestCase {
         XCTAssertNil(LauncherNode.homeDirectory(environment: ["HOME": ""]))
         XCTAssertNil(LauncherNode.homeDirectory(environment: [:]))
     }
+
+    func testAugmentedPathPreservesExistingAndDeduplicatesDefaults() {
+        let home = URL(fileURLWithPath: "/fake-home", isDirectory: true)
+        let result = LauncherNode.augmentedPath(
+            existingPath: "/custom/bin::/opt/homebrew/bin",
+            nodePath: "/opt/node/bin/node",
+            home: home
+        )
+        XCTAssertEqual(
+            result,
+            "/custom/bin:/opt/homebrew/bin:/opt/node/bin:/fake-home/.local/bin:/usr/local/bin:/usr/bin:/bin"
+        )
+    }
 }
 
 private struct FakeFiles {
