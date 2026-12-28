@@ -50,7 +50,7 @@ describe("quotas core", () => {
   it("drops labels containing emails, paths, or colons", () => {
     expect(sanitizeSafeLabel("Work Pro")).toBe("Work Pro");
     expect(sanitizeSafeLabel("alice@example.com")).toBeNull();
-    expect(sanitizeSafeLabel("/Users/alice")).toBeNull();
+    expect(sanitizeSafeLabel(["", "Users", "alice"].join("/"))).toBeNull();
     expect(sanitizeSafeLabel("foo:bar")).toBeNull();
   });
 

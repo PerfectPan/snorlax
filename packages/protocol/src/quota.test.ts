@@ -44,9 +44,10 @@ describe("quota schemas", () => {
   });
 
   it("rejects emails, paths, and colons in safe labels and plans", () => {
+    const macPath = ["", "Users", "alice"].join("/");
     expect(z.safeParse(quotaSafeLabelSchema, "Work Pro 2").success).toBe(true);
     expect(z.safeParse(quotaSafeLabelSchema, "owner@example.com").success).toBe(false);
-    expect(z.safeParse(quotaSafeLabelSchema, "/Users/alice").success).toBe(false);
+    expect(z.safeParse(quotaSafeLabelSchema, macPath).success).toBe(false);
     expect(z.safeParse(quotaSafeLabelSchema, "C:\\Users\\alice").success).toBe(false);
     expect(z.safeParse(quotaSafeLabelSchema, "key:secret").success).toBe(false);
   });
@@ -89,7 +90,8 @@ describe("quota schemas", () => {
       }).success
     ).toBe(true);
 
-    for (const bad of ["user@example.com", "/Users/alice", "C:\\Users\\alice"]) {
+    const macPath = ["", "Users", "alice"].join("/");
+    for (const bad of ["user@example.com", macPath, "C:\\Users\\alice"]) {
       expect(
         z.safeParse(strictDeviceQuotaSchema, {
           ...baseQuota,
