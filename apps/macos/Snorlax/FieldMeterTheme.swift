@@ -1,3 +1,4 @@
+import SnorlaxKit
 import SwiftUI
 
 enum FieldMeterColor {
@@ -17,6 +18,7 @@ enum FieldMeterColor {
 
     static let wellBg = Color(hex: 0xEEEDE6)
     static let wellBorder = Color(hex: 0xC9C8BF)
+    static let inputWellBorder = Color(hex: 0xBDBCB3)
     static let chartGrid = Color(hex: 0x1A1B18, opacity: 0.10)
 
     static let inkPrimary = Color(hex: 0x1A1B18)
@@ -32,21 +34,25 @@ enum FieldMeterColor {
     static let signalGood = Color(hex: 0x116329)
     static let barLit = Color(hex: 0x2DA44E)
     static let barWrite = Color(hex: 0x94A3B8)
+    static let switchOnBorder = Color(hex: 0x0B4B1E)
+    static let dialDiscTop = Color(hex: 0xECEBE3)
+    static let dialDiscBottom = Color(hex: 0xF8F7F2)
 
     static let keyGroupBg = Color(hex: 0xCFCEC5)
-    static let keyGroupBorder = Color(hex: 0xA9A89F)
+    static let keyGroupBorder = Color(hex: 0xA5A49B)
     static let keyActiveBg = Color(hex: 0x1B1D1B)
     static let keyActiveInk = Color(hex: 0xF4F3EE)
     static let keyInactiveInk = Color(hex: 0x41423B)
 
     static let capBg = Color(hex: 0xF4F3EE)
-    static let capLip = Color(hex: 0x9E9D94)
+    static let capLip = Color(hex: 0x9A998F)
+    static let primaryLip = Color(hex: 0xA83200)
 
-    static let vuUnlit = Color(hex: 0xD5D4CC)
+    static let vuUnlit = Color(hex: 0xCECDC5)
     static let vuLow = Color(hex: 0x1E201C)
 
     static let soloBg = Color(hex: 0xE2E1D9)
-    static let soloActiveLip = Color(hex: 0xC93E00)
+    static let soloActiveLip = Color(hex: 0xB83800)
 
     static let heatmapPlate = Color(hex: 0xFAF9F6)
     static let heatmapStroke = Color(hex: 0x1B1F23, opacity: 0.06)
@@ -61,6 +67,9 @@ enum FieldMeterColor {
     static let footerWash = Color(hex: 0x1A1B18, opacity: 0.03)
     static let peakBandWash = Color(hex: 0xFF4F00, opacity: 0.12)
 
+    static let badgeDarkOuter = Color(hex: 0x0F100F)
+    static let pillDarkOuter = Color(hex: 0x111311)
+
     static func heatmapLevel(_ level: Int) -> Color {
         switch level {
         case ...0: return githubL0
@@ -70,6 +79,96 @@ enum FieldMeterColor {
         default: return githubL4
         }
     }
+}
+
+/// Top-lit physical surface gradients delivering Rex-inspired 3D machined depth
+/// while keeping Snorlax's warm daylight palette and >= 4.5:1 text contrast.
+enum FieldMeterGradient {
+    static let topbar = LinearGradient(
+        colors: [Color(hex: 0xE5E4DD), Color(hex: 0xD4D3CA)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let plate = LinearGradient(
+        colors: [Color(hex: 0xFFFFFF), Color(hex: 0xF6F5EF)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let plateActive = LinearGradient(
+        colors: [Color(hex: 0xECEAE1), Color(hex: 0xF5F3EC)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let module = LinearGradient(
+        colors: [Color(hex: 0xF9F8F4), Color(hex: 0xECEBE3)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let heatmapPlate = LinearGradient(
+        colors: [Color(hex: 0xFDFCF9), Color(hex: 0xF4F3EC)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let well = LinearGradient(
+        colors: [Color(hex: 0xE5E4DC), Color(hex: 0xF0EFE9)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let inputWell = LinearGradient(
+        colors: [Color(hex: 0xF3F2EC), Color(hex: 0xFAF9F5)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let recessedTrack = LinearGradient(
+        colors: [Color(hex: 0xC4C3BA), Color(hex: 0xD3D2C9)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let activeKeyPill = LinearGradient(
+        colors: [Color(hex: 0x353835), Color(hex: 0x171917)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let badgeDarkKeycap = LinearGradient(
+        colors: [Color(hex: 0x383B38), Color(hex: 0x171917)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let neutralCap = LinearGradient(
+        colors: [Color(hex: 0xFDFCF9), Color(hex: 0xE9E7DE)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let primaryCap = LinearGradient(
+        colors: [Color(hex: 0xFF641E), Color(hex: 0xE94500)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let switchOnTrack = LinearGradient(
+        colors: [Color(hex: 0x1A7F37), Color(hex: 0x116329)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let lightBevel = LinearGradient(
+        colors: [.white.opacity(0.92), .white.opacity(0.18), .black.opacity(0.03)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let moduleBevel = LinearGradient(
+        colors: [.white.opacity(0.88), .white.opacity(0.12), .clear],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let darkBevel = LinearGradient(
+        colors: [.white.opacity(0.36), .white.opacity(0.04)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let primaryBevel = LinearGradient(
+        colors: [.white.opacity(0.40), .white.opacity(0.04)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
 }
 
 extension Color {
@@ -118,10 +217,115 @@ struct FieldMeterLED: View {
     var glowing: Bool = true
 
     var body: some View {
-        Circle()
-            .fill(color)
-            .frame(width: size, height: size)
-            .shadow(color: glowing ? color.opacity(0.55) : .clear, radius: glowing ? 2.5 : 0)
+        ZStack(alignment: .topLeading) {
+            Circle()
+                .fill(color)
+                .overlay(
+                    Circle()
+                        .strokeBorder(Color.black.opacity(0.24), lineWidth: 0.75)
+                )
+            Circle()
+                .fill(Color.white.opacity(0.65))
+                .frame(width: max(1.5, size * 0.34), height: max(1.5, size * 0.34))
+                .offset(x: size * 0.22, y: size * 0.18)
+        }
+        .frame(width: size, height: size)
+        .shadow(color: glowing ? color.opacity(0.55) : .clear, radius: glowing ? 2.5 : 0)
+    }
+}
+
+/// Rex-inspired 3D dark anodized mini keycap badge with vector/SF Symbol phosphor glyphs.
+struct FieldMeterKeycapBadge: View {
+    enum Glyph {
+        case meterBars
+        case symbol(String)
+    }
+
+    let glyph: Glyph
+    let tint: Color
+    var size: CGFloat = 18
+
+    private var cornerRadius: CGFloat {
+        max(3.5, size * 0.24)
+    }
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: cornerRadius)
+                .fill(FieldMeterGradient.badgeDarkKeycap)
+                .shadow(color: Color.black.opacity(0.22), radius: 1.0, x: 0, y: 1.0)
+            RoundedRectangle(cornerRadius: max(2.5, cornerRadius - 1))
+                .strokeBorder(FieldMeterGradient.darkBevel, lineWidth: 1)
+                .padding(1)
+            RoundedRectangle(cornerRadius: cornerRadius)
+                .strokeBorder(FieldMeterColor.badgeDarkOuter, lineWidth: 1)
+
+            switch glyph {
+            case .meterBars:
+                Canvas { context, canvasSize in
+                    let w = canvasSize.width
+                    let h = canvasSize.height
+                    let barW = w * 0.16
+                    let specs: [(x: CGFloat, frac: CGFloat)] = [
+                        (0.20, 0.40),
+                        (0.42, 0.72),
+                        (0.64, 0.54),
+                    ]
+                    for spec in specs {
+                        let bh = h * spec.frac
+                        let rect = CGRect(x: w * spec.x, y: h * 0.84 - bh, width: barW, height: bh)
+                        context.fill(Path(roundedRect: rect, cornerRadius: barW * 0.35), with: .color(tint))
+                    }
+                }
+                .padding(size * 0.14)
+            case let .symbol(name):
+                Image(systemName: name)
+                    .font(.system(size: max(9, size * 0.52), weight: .bold))
+                    .foregroundStyle(tint)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+
+    static func brand(size: CGFloat = 20) -> FieldMeterKeycapBadge {
+        FieldMeterKeycapBadge(glyph: .meterBars, tint: Color(hex: 0xFF6B2B), size: size)
+    }
+
+    static func forAgent(_ agentId: String, size: CGFloat = 17) -> FieldMeterKeycapBadge {
+        switch agentId {
+        case "claude-code":
+            return FieldMeterKeycapBadge(glyph: .symbol("asterisk"), tint: Color(hex: 0xFF7B3D), size: size)
+        case "codex":
+            return FieldMeterKeycapBadge(glyph: .symbol("curlybraces"), tint: Color(hex: 0xF4F3EE), size: size)
+        case "gemini":
+            return FieldMeterKeycapBadge(glyph: .symbol("sparkle"), tint: Color(hex: 0x7DD3FC), size: size)
+        case "agy":
+            return FieldMeterKeycapBadge(glyph: .symbol("chevron.up.chevron.down"), tint: Color(hex: 0x4ADE80), size: size)
+        case "grok":
+            return FieldMeterKeycapBadge(glyph: .symbol("bolt.fill"), tint: Color(hex: 0xFBBF24), size: size)
+        case "dsh":
+            return FieldMeterKeycapBadge(glyph: .symbol("waveform"), tint: Color(hex: 0x67E8F9), size: size)
+        case "zcode":
+            return FieldMeterKeycapBadge(glyph: .symbol("terminal"), tint: Color(hex: 0x93C5FD), size: size)
+        case "opencode":
+            return FieldMeterKeycapBadge(glyph: .symbol("chevron.right"), tint: Color(hex: 0x4ADE80), size: size)
+        default:
+            return FieldMeterKeycapBadge(glyph: .symbol("chevron.right"), tint: Color(hex: 0xD4D4CC), size: size)
+        }
+    }
+
+    static func forProvider(_ provider: QuotaProvider, size: CGFloat = 20) -> FieldMeterKeycapBadge {
+        switch provider {
+        case .zhipu:
+            return FieldMeterKeycapBadge(glyph: .symbol("dial.medium"), tint: Color(hex: 0x93C5FD), size: size)
+        case .codex:
+            return FieldMeterKeycapBadge(glyph: .symbol("curlybraces"), tint: Color(hex: 0xF4F3EE), size: size)
+        case .deepseek:
+            return FieldMeterKeycapBadge(glyph: .symbol("waveform"), tint: Color(hex: 0x67E8F9), size: size)
+        case .agy:
+            return FieldMeterKeycapBadge(glyph: .symbol("chevron.up.chevron.down"), tint: Color(hex: 0x4ADE80), size: size)
+        }
     }
 }
 
@@ -153,10 +357,22 @@ struct FieldMeterKeyGroup<Value: Hashable>: View {
                         .padding(.horizontal, horizontalPadding)
                         .padding(.vertical, fixedHeight == nil ? verticalPadding : 0)
                         .frame(height: fixedHeight.map { max(1, $0 - 4) })
-                        .background(
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(isActive ? FieldMeterColor.keyActiveBg : Color.clear)
-                        )
+                        .background {
+                            if isActive {
+                                RoundedRectangle(cornerRadius: 4.5)
+                                    .fill(FieldMeterGradient.activeKeyPill)
+                                    .shadow(color: Color.black.opacity(0.25), radius: 1.5, x: 0, y: 1)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 3.5)
+                                            .strokeBorder(FieldMeterGradient.darkBevel, lineWidth: 1)
+                                            .padding(1)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 4.5)
+                                            .strokeBorder(FieldMeterColor.pillDarkOuter, lineWidth: 1)
+                                    )
+                            }
+                        }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -165,18 +381,36 @@ struct FieldMeterKeyGroup<Value: Hashable>: View {
         .padding(2)
         .frame(height: fixedHeight)
         .background(
-            RoundedRectangle(cornerRadius: 4)
-                .fill(FieldMeterColor.keyGroupBg)
+            RoundedRectangle(cornerRadius: 6)
+                .fill(FieldMeterGradient.recessedTrack)
+                .overlay(alignment: .top) {
+                    LinearGradient(
+                        colors: [Color.black.opacity(0.11), .clear],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: 4)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
                 .overlay(
-                    RoundedRectangle(cornerRadius: 4)
+                    RoundedRectangle(cornerRadius: 6)
                         .strokeBorder(FieldMeterColor.keyGroupBorder, lineWidth: 1)
                 )
         )
+        .overlay(alignment: .bottom) {
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Color.white.opacity(0.70))
+                .frame(height: 1)
+                .offset(y: 1)
+                .padding(.horizontal, 2)
+                .allowsHitTesting(false)
+        }
     }
 }
 
 struct FieldMeterCapButtonStyle: ButtonStyle {
     var primary: Bool = false
+    var destructive: Bool = false
     var horizontalPadding: CGFloat = 8
     var verticalPadding: CGFloat = 6
     var expands: Bool = true
@@ -184,9 +418,13 @@ struct FieldMeterCapButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let fill = primary ? FieldMeterColor.accentSignal : FieldMeterColor.capBg
+        let fill = primary ? FieldMeterGradient.primaryCap : FieldMeterGradient.neutralCap
         let border = primary ? FieldMeterColor.accentSignalLip : FieldMeterColor.capLip
-        let ink = primary ? FieldMeterColor.inkOnAccent : FieldMeterColor.inkPrimary
+        let lipFill = primary ? FieldMeterColor.primaryLip : FieldMeterColor.capLip
+        let bevel = primary ? FieldMeterGradient.primaryBevel : FieldMeterGradient.lightBevel
+        let ink = primary
+            ? FieldMeterColor.inkOnAccent
+            : (destructive ? FieldMeterColor.accentCost : FieldMeterColor.inkPrimary)
         let lipHeight: CGFloat = configuration.isPressed ? 1 : 3
 
         return configuration.label
@@ -200,17 +438,29 @@ struct FieldMeterCapButtonStyle: ButtonStyle {
             .padding(.bottom, verticalPadding + (3 - lipHeight))
             .background(
                 ZStack(alignment: .bottom) {
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(border)
-                    RoundedRectangle(cornerRadius: 4)
+                    RoundedRectangle(cornerRadius: 4.5)
+                        .fill(lipFill)
+                    RoundedRectangle(cornerRadius: 4.5)
                         .fill(fill)
                         .padding(.bottom, lipHeight)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 4)
+                            RoundedRectangle(cornerRadius: 3.5)
+                                .strokeBorder(bevel, lineWidth: 1)
+                                .padding(1)
+                                .padding(.bottom, lipHeight)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4.5)
                                 .strokeBorder(border, lineWidth: 1)
                                 .padding(.bottom, lipHeight > 0 ? lipHeight - 1 : 0)
                         )
                 }
+                .shadow(
+                    color: Color.black.opacity(primary ? 0.16 : 0.09),
+                    radius: configuration.isPressed ? 0.5 : 1.5,
+                    x: 0,
+                    y: configuration.isPressed ? 0.5 : 1.5
+                )
             )
             .offset(y: configuration.isPressed ? 1 : 0)
             .opacity(isEnabled ? 1.0 : 0.45)
@@ -220,31 +470,171 @@ struct FieldMeterCapButtonStyle: ButtonStyle {
 struct FieldMeterToggleCap: View {
     let label: String
     let isActive: Bool
+    var fixedWidth: CGFloat? = nil
+    var fixedHeight: CGFloat? = nil
+    var horizontalPadding: CGFloat = 9
+    var verticalPadding: CGFloat = 4
     var action: () -> Void
 
     var body: some View {
+        let lipHeight: CGFloat = isActive ? 0.5 : 1.5
         Button(action: action) {
             Text(label)
                 .font(FieldMeterFont.stampBold)
                 .foregroundStyle(isActive ? FieldMeterColor.inkOnAccent : FieldMeterColor.inkPrimary)
                 .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
+                .fixedSize(horizontal: fixedWidth == nil, vertical: false)
+                .frame(width: fixedWidth, height: fixedHeight)
+                .padding(.horizontal, fixedWidth == nil ? horizontalPadding : 0)
+                .padding(.vertical, fixedHeight == nil ? verticalPadding : 0)
                 .background(
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(isActive ? FieldMeterColor.accentSignal : FieldMeterColor.moduleBg)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 3)
-                                .strokeBorder(
-                                    isActive ? FieldMeterColor.soloActiveLip : FieldMeterColor.keyGroupBorder,
-                                    lineWidth: 1
-                                )
-                        )
+                    ZStack(alignment: .bottom) {
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(isActive ? FieldMeterColor.soloActiveLip : FieldMeterColor.capLip)
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(isActive ? FieldMeterGradient.primaryCap : FieldMeterGradient.neutralCap)
+                            .padding(.bottom, lipHeight)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 3)
+                                    .strokeBorder(isActive ? FieldMeterGradient.primaryBevel : FieldMeterGradient.lightBevel, lineWidth: 1)
+                                    .padding(1)
+                                    .padding(.bottom, lipHeight)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 4)
+                                    .strokeBorder(
+                                        isActive ? FieldMeterColor.soloActiveLip : FieldMeterColor.keyGroupBorder,
+                                        lineWidth: 1
+                                    )
+                            )
+                    }
+                    .shadow(color: Color.black.opacity(isActive ? 0.14 : 0.07), radius: 1, x: 0, y: 1)
                 )
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// 3D hardware toggle switch for Setup forms matching the recessed track + raised keycap vocabulary.
+struct FieldMeterSwitch: View {
+    @Binding var isOn: Bool
+    let accessibilityLabel: String
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button {
+            isOn.toggle()
+        } label: {
+            ZStack(alignment: isOn ? .trailing : .leading) {
+                Capsule()
+                    .fill(isOn ? FieldMeterGradient.switchOnTrack : FieldMeterGradient.recessedTrack)
+                    .overlay(alignment: .top) {
+                        LinearGradient(
+                            colors: [Color.black.opacity(0.16), .clear],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: 5)
+                        .clipShape(Capsule())
+                    }
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(isOn ? FieldMeterColor.switchOnBorder : FieldMeterColor.keyGroupBorder, lineWidth: 1)
+                    )
+                    .frame(width: 36, height: 20)
+
+                Circle()
+                    .fill(FieldMeterGradient.neutralCap)
+                    .overlay(
+                        Circle()
+                            .strokeBorder(FieldMeterGradient.lightBevel, lineWidth: 1)
+                            .padding(0.75)
+                    )
+                    .overlay(
+                        Circle()
+                            .strokeBorder(FieldMeterColor.capLip, lineWidth: 1)
+                    )
+                    .shadow(color: Color.black.opacity(0.22), radius: 1.2, x: 0, y: 1)
+                    .frame(width: 16, height: 16)
+                    .padding(2)
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .animation(.easeOut(duration: 0.15), value: isOn)
+        .opacity(isEnabled ? 1.0 : 0.45)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityValue(isOn ? "On" : "Off")
+    }
+}
+
+/// Concave 3D recessed container for text and secure inputs.
+struct FieldMeterInputWell<Content: View>: View {
+    let isFocused: Bool
+    var height: CGFloat = 28
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        content()
+            .padding(.horizontal, 8)
+            .frame(height: height)
+            .background(
+                RoundedRectangle(cornerRadius: 4.5)
+                    .fill(FieldMeterGradient.inputWell)
+                    .overlay(alignment: .top) {
+                        LinearGradient(
+                            colors: [Color.black.opacity(0.065), .clear],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: 4)
+                        .clipShape(RoundedRectangle(cornerRadius: 4.5))
+                    }
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 4.5)
+                            .strokeBorder(
+                                isFocused ? FieldMeterColor.accentSignal : FieldMeterColor.inputWellBorder,
+                                lineWidth: isFocused ? 1.25 : 1
+                            )
+                    )
+            )
+            .overlay(alignment: .bottom) {
+                RoundedRectangle(cornerRadius: 4.5)
+                    .fill(Color.white.opacity(0.68))
+                    .frame(height: 1)
+                    .offset(y: 1)
+                    .padding(.horizontal, 2)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+struct FieldMeterCapSurfaceModifier: ViewModifier {
+    var isActive: Bool = false
+    var cornerRadius: CGFloat = 4
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .fill(isActive ? FieldMeterGradient.plateActive : FieldMeterGradient.neutralCap)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: max(2, cornerRadius - 1))
+                            .strokeBorder(FieldMeterGradient.lightBevel, lineWidth: 1)
+                            .padding(1)
+                            .allowsHitTesting(false)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: cornerRadius)
+                            .strokeBorder(
+                                isActive ? FieldMeterColor.accentSignal : FieldMeterColor.keyGroupBorder,
+                                lineWidth: 1
+                            )
+                            .allowsHitTesting(false)
+                    )
+                    .shadow(color: Color.black.opacity(0.08), radius: 1.0, x: 0, y: 1.0)
+            )
     }
 }
 
@@ -267,7 +657,18 @@ struct VUMeterBar: View {
             for index in 0..<segments {
                 let x = CGFloat(index) * (segWidth + spacing)
                 let rect = CGRect(x: x, y: 0, width: segWidth, height: size.height)
-                context.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(segmentColor(index: index)))
+                let shape = Path(roundedRect: rect, cornerRadius: 1.2)
+                if index < litCount {
+                    context.fill(shape, with: .color(segmentColor(index: index)))
+                    let highlightRect = CGRect(x: x + 0.5, y: 0, width: max(0.5, segWidth - 1), height: min(1.4, size.height * 0.22))
+                    context.fill(Path(roundedRect: highlightRect, cornerRadius: 0.6), with: .color(.white.opacity(0.32)))
+                    let shadeRect = CGRect(x: x + 0.5, y: max(0, size.height - 1), width: max(0.5, segWidth - 1), height: 1)
+                    context.fill(Path(roundedRect: shadeRect, cornerRadius: 0.5), with: .color(.black.opacity(0.16)))
+                } else {
+                    context.fill(shape, with: .color(FieldMeterColor.vuUnlit))
+                    let innerShadow = CGRect(x: x + 0.5, y: 0, width: max(0.5, segWidth - 1), height: 1)
+                    context.fill(Path(roundedRect: innerShadow, cornerRadius: 0.5), with: .color(.black.opacity(0.09)))
+                }
             }
         }
         .frame(height: height)
@@ -291,16 +692,29 @@ struct FieldMeterPlateModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background(
-                RoundedRectangle(cornerRadius: 5)
-                    .fill(background)
-                    .shadow(color: Color.black.opacity(0.04), radius: 1.5, x: 0, y: 1)
+            .clipShape(RoundedRectangle(cornerRadius: 5))
+            .background {
+                let shape = RoundedRectangle(cornerRadius: 5)
+                Group {
+                    if background == FieldMeterColor.plateBg {
+                        shape.fill(FieldMeterGradient.plate)
+                    } else {
+                        shape.fill(background)
+                    }
+                }
+                .shadow(color: Color.black.opacity(0.07), radius: 2.5, x: 0, y: 1.5)
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: 4)
+                    .strokeBorder(FieldMeterGradient.lightBevel, lineWidth: 1)
+                    .padding(1)
+                    .allowsHitTesting(false)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 5)
                     .strokeBorder(FieldMeterColor.plateBorder, lineWidth: 1)
+                    .allowsHitTesting(false)
             )
-            .clipShape(RoundedRectangle(cornerRadius: 5))
     }
 }
 
@@ -310,19 +724,22 @@ struct FieldMeterModuleModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(padding)
+            .clipShape(RoundedRectangle(cornerRadius: 5))
             .background(
                 RoundedRectangle(cornerRadius: 5)
-                    .fill(FieldMeterColor.moduleBg)
-                    .overlay(alignment: .top) {
-                        RoundedRectangle(cornerRadius: 5)
-                            .fill(Color.white.opacity(0.75))
-                            .frame(height: 1)
-                            .padding(.horizontal, 1)
-                    }
+                    .fill(FieldMeterGradient.module)
+                    .shadow(color: Color.black.opacity(0.055), radius: 2, x: 0, y: 1)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 4)
+                    .strokeBorder(FieldMeterGradient.moduleBevel, lineWidth: 1)
+                    .padding(1)
+                    .allowsHitTesting(false)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 5)
                     .strokeBorder(FieldMeterColor.moduleBorder, lineWidth: 1)
+                    .allowsHitTesting(false)
             )
     }
 }
@@ -335,12 +752,30 @@ struct FieldMeterWellModifier: ViewModifier {
             .padding(padding)
             .background(
                 RoundedRectangle(cornerRadius: 4)
-                    .fill(FieldMeterColor.wellBg)
+                    .fill(FieldMeterGradient.well)
+                    .overlay(alignment: .top) {
+                        LinearGradient(
+                            colors: [Color.black.opacity(0.07), .clear],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: 3.5)
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                    }
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 4)
                     .strokeBorder(FieldMeterColor.wellBorder, lineWidth: 1)
+                    .allowsHitTesting(false)
             )
+            .overlay(alignment: .bottom) {
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(Color.white.opacity(0.72))
+                    .frame(height: 1)
+                    .offset(y: 1)
+                    .padding(.horizontal, 2)
+                    .allowsHitTesting(false)
+            }
     }
 }
 
@@ -355,6 +790,10 @@ extension View {
 
     func fieldMeterWell(padding: EdgeInsets = EdgeInsets(top: 7, leading: 8, bottom: 4, trailing: 8)) -> some View {
         modifier(FieldMeterWellModifier(padding: padding))
+    }
+
+    func fieldMeterCapSurface(isActive: Bool = false, cornerRadius: CGFloat = 4) -> some View {
+        modifier(FieldMeterCapSurfaceModifier(isActive: isActive, cornerRadius: cornerRadius))
     }
 }
 

@@ -57,6 +57,29 @@ struct QuotaDialView: View {
                     context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 }
 
+                // Subtle recessed circular gauge face inside the bezel.
+                let discRadius = outerRadius + 1.5
+                let discRect = CGRect(
+                    x: center.x - discRadius,
+                    y: center.y - discRadius,
+                    width: discRadius * 2,
+                    height: discRadius * 2
+                )
+                context.fill(
+                    Path(ellipseIn: discRect),
+                    with: .linearGradient(
+                        Gradient(colors: [FieldMeterColor.dialDiscTop, FieldMeterColor.dialDiscBottom]),
+                        startPoint: CGPoint(x: center.x, y: discRect.minY),
+                        endPoint: CGPoint(x: center.x, y: discRect.maxY)
+                    )
+                )
+                var topArc = Path()
+                topArc.addArc(center: center, radius: discRadius - 0.5, startAngle: Angle.degrees(200), endAngle: Angle.degrees(340), clockwise: false)
+                context.stroke(topArc, with: .color(.black.opacity(0.06)), lineWidth: 1)
+                var bottomArc = Path()
+                bottomArc.addArc(center: center, radius: discRadius - 0.5, startAngle: Angle.degrees(20), endAngle: Angle.degrees(160), clockwise: false)
+                context.stroke(bottomArc, with: .color(.white.opacity(0.75)), lineWidth: 1)
+
                 // Five outer bezel ticks at 0 / 25 / 50 / 75 / 100%.
                 for step in 0...4 {
                     let angle = Angle.degrees(135 + sweep * Double(step) / 4.0)

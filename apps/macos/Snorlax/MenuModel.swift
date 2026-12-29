@@ -2,6 +2,11 @@ import SnorlaxKit
 import SwiftUI
 import WidgetKit
 
+enum ConsoleSection: String, CaseIterable, Hashable {
+    case telemetry
+    case setup
+}
+
 /// Menu bar state. Launch discovers Node, watches the data directory, and reloads an
 /// already-enabled `SMAppService` agent if the bundle path, plist content, or build
 /// version changed (never enabling a disabled login item on launch).
@@ -13,6 +18,7 @@ final class MenuModel: ObservableObject {
     @Published var deviceScope: DeviceScope = .all
     @Published var popoverWindow: TelemetryWindowKey = .today
     @Published var consoleWindow: TelemetryWindowKey = .last30d
+    @Published var consoleSection: ConsoleSection = .telemetry
     @Published var soloAgent: String?
     @Published var unpricedOnly = false
     @Published var sortColumn: ModelSortColumn = .cost

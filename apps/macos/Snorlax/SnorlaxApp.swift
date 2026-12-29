@@ -25,10 +25,24 @@ struct SnorlaxApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1200, height: 820)
+        .commands {
+            SnorlaxCommands(model: model)
+        }
+    }
+}
 
-        Window("Settings", id: "settings") {
-            SettingsView(model: model)
-                .frame(minWidth: 440, minHeight: 560)
+private struct SnorlaxCommands: Commands {
+    let model: MenuModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(replacing: .appSettings) {
+            Button("Setup…") {
+                model.consoleSection = .setup
+                NSApplication.shared.activate()
+                openWindow(id: "console")
+            }
+            .keyboardShortcut(",", modifiers: .command)
         }
     }
 }

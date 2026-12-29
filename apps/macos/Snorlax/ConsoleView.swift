@@ -12,7 +12,6 @@ struct ConsoleView: View {
     @State private var legacyScrollerWidth: CGFloat = Self.currentLegacyScrollerWidth()
     @State private var patchbayOverflows = false
     @FocusState private var patchbaySearchFocused: Bool
-    @Environment(\.openWindow) private var openWindow
 
     init(model: MenuModel, referenceNow: Date? = nil) {
         self.model = model
@@ -36,7 +35,10 @@ struct ConsoleView: View {
                 topbar(deck, topbarWidth: rootGeo.size.width)
 
                 Group {
-                    if usesOuterScroll && deck != nil {
+                    if model.consoleSection == .setup {
+                        SettingsView(model: model)
+                            .frame(width: rootGeo.size.width, height: bodyHeight, alignment: .top)
+                    } else if usesOuterScroll && deck != nil {
                         ScrollView(.vertical, showsIndicators: true) {
                             consoleBody(
                                 deckEntry,
@@ -65,9 +67,15 @@ struct ConsoleView: View {
             }
         }
         .ignoresSafeArea(.container, edges: .top)
-        .background(ConsoleWindowConfigurator())
+        .background(ConsoleWindowConfigurator(layoutBox: layoutBox))
         .background(FieldMeterColor.chassisBg)
         .environment(\.colorScheme, .light)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
+            guard let closed = note.object as? NSWindow, closed === layoutBox.window else { return }
+            model.pairing.settingsDisappeared()
+            model.quotaSettings.settingsDisappeared()
+            model.consoleSection = .telemetry
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)) { _ in
             let next = Self.currentLegacyScrollerWidth()
             if abs(next - legacyScrollerWidth) > 0.5 {
@@ -167,8 +175,8 @@ struct ConsoleView: View {
     private func topbar(_ deck: TelemetryDeck?, topbarWidth: CGFloat) -> some View {
         HStack(spacing: 10) {
             HStack(spacing: 7) {
-                FieldMeterLED(color: FieldMeterColor.accentSignal, size: 7, glowing: true)
-                Text("SNORLAX METER")
+                FieldMeterKeycapBadge.brand(size: 20)
+                Text("SNORLAX")
                     .font(FieldMeterFont.brand)
                     .tracking(0.8)
                     .foregroundStyle(FieldMeterColor.inkPrimary)
@@ -176,86 +184,94 @@ struct ConsoleView: View {
                     .fixedSize(horizontal: true, vertical: false)
             }
 
-            // Range keys: Today | 7D | 30D | 180D
+            // Section switch: Telemetry | Setup (⌘,)
             FieldMeterKeyGroup(
-                items: TelemetryWindowKey.allCases.map {
-                    FieldMeterKeyGroupItem(
-                        value: $0,
-                        label: $0 == .today ? "Today" : $0.shortLabel
-                    )
-                },
-                selection: $model.consoleWindow,
+                items: [
+                    FieldMeterKeyGroupItem(value: ConsoleSection.telemetry, label: "Telemetry"),
+                    FieldMeterKeyGroupItem(value: ConsoleSection.setup, label: "Setup"),
+                ],
+                selection: $model.consoleSection,
                 horizontalPadding: 9,
                 verticalPadding: 3,
                 fixedHeight: 24
             )
 
-            // Device keys: inline when space allows, overflow Menu on narrow widths / many devices
-            if let deck, deck.allDeviceOptions.count > 1 {
-                deviceFilterControl(deck, topbarWidth: topbarWidth)
+            if model.consoleSection == .telemetry {
+                // Range keys: Today | 7D | 30D | 180D
+                FieldMeterKeyGroup(
+                    items: TelemetryWindowKey.allCases.map {
+                        FieldMeterKeyGroupItem(
+                            value: $0,
+                            label: $0 == .today ? "Today" : $0.shortLabel
+                        )
+                    },
+                    selection: $model.consoleWindow,
+                    horizontalPadding: 8,
+                    verticalPadding: 3,
+                    fixedHeight: 24
+                )
+
+                // Device keys: inline when space allows, overflow Menu on narrow widths / many devices
+                if let deck, deck.allDeviceOptions.count > 1 {
+                    deviceFilterControl(deck, topbarWidth: topbarWidth)
+                }
             }
 
             Spacer(minLength: 8)
 
-            // Unpriced filter toggle
-            if let deck {
-                let unpCount = deck.metrics.unpricedRequests
-                let label = unpCount > 0
-                    ? "Unpriced (\(UsageFormat.shortTokens(unpCount)))"
-                    : "Unpriced"
-                FieldMeterToggleCap(
-                    label: label,
-                    isActive: model.unpricedOnly
-                ) {
-                    model.unpricedOnly.toggle()
-                }
-            }
-
-            Button {
-                model.refreshNow()
-            } label: {
-                HStack(spacing: 4) {
-                    if model.refreshing {
-                        ProgressView().controlSize(.mini)
+            // Telemetry-only filters and sync controls so Setup never hides sync/rebuild errors.
+            if model.consoleSection == .telemetry {
+                if let deck {
+                    let unpCount = deck.metrics.unpricedRequests
+                    let label = unpCount > 0
+                        ? "Unpriced (\(UsageFormat.shortTokens(unpCount)))"
+                        : "Unpriced"
+                    FieldMeterToggleCap(
+                        label: label,
+                        isActive: model.unpricedOnly
+                    ) {
+                        model.unpricedOnly.toggle()
                     }
-                    Text(model.refreshing ? "Syncing…" : "Sync")
                 }
-            }
-            .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 10, verticalPadding: 4, expands: false))
-            .keyboardShortcut("r", modifiers: .command)
-            .disabled(model.refreshing || pricingRebuild.running)
 
-            if model.pricingNotice != nil || pricingRebuild.running {
                 Button {
-                    confirmingRebuild = true
+                    model.refreshNow()
                 } label: {
-                    Text(pricingRebuild.running ? "Rebuilding…" : "Rebuild")
+                    HStack(spacing: 4) {
+                        if model.refreshing {
+                            ProgressView().controlSize(.mini)
+                        }
+                        Text(model.refreshing ? "Syncing…" : "Sync")
+                    }
                 }
                 .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 10, verticalPadding: 4, expands: false))
-                .disabled(pricingRebuild.running || model.refreshing)
-            }
+                .keyboardShortcut("r", modifiers: .command)
+                .disabled(model.refreshing || pricingRebuild.running)
 
-            Button("Setup") {
-                NSApplication.shared.activate()
-                openWindow(id: "settings")
-            }
-            .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 10, verticalPadding: 4, expands: false))
-            .keyboardShortcut(",", modifiers: .command)
-            .help("Open settings (⌘,)")
-
-            if let deck {
-                HStack(spacing: 5) {
-                    FieldMeterLED(
-                        color: deck.isSyncHealthy ? FieldMeterColor.signalGood : FieldMeterColor.accentSignal,
-                        size: 6,
-                        glowing: false
-                    )
-                    Text(versionStamp(deck))
-                        .font(FieldMeterFont.stampBold)
-                        .foregroundStyle(deck.isSyncHealthy ? FieldMeterColor.signalGood : FieldMeterColor.accentCost)
-                        .lineLimit(1)
+                if model.pricingNotice != nil || pricingRebuild.running {
+                    Button {
+                        confirmingRebuild = true
+                    } label: {
+                        Text(pricingRebuild.running ? "Rebuilding…" : "Rebuild")
+                    }
+                    .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 10, verticalPadding: 4, expands: false))
+                    .disabled(pricingRebuild.running || model.refreshing)
                 }
-                .help(deck.statusLine)
+
+                if let deck {
+                    HStack(spacing: 5) {
+                        FieldMeterLED(
+                            color: deck.isSyncHealthy ? FieldMeterColor.signalGood : FieldMeterColor.accentSignal,
+                            size: 6,
+                            glowing: false
+                        )
+                        Text(versionStamp(deck))
+                            .font(FieldMeterFont.stampBold)
+                            .foregroundStyle(deck.isSyncHealthy ? FieldMeterColor.signalGood : FieldMeterColor.accentCost)
+                            .lineLimit(1)
+                    }
+                    .help(deck.statusLine)
+                }
             }
         }
         .padding(.leading, 78)
@@ -263,13 +279,13 @@ struct ConsoleView: View {
         .frame(height: 44)
         .background {
             ZStack {
-                FieldMeterColor.topbarBg
+                FieldMeterGradient.topbar
                 WindowDragHandle()
             }
         }
         .overlay(alignment: .top) {
             Rectangle()
-                .fill(Color.white.opacity(0.65))
+                .fill(Color.white.opacity(0.82))
                 .frame(height: 1)
                 .allowsHitTesting(false)
         }
@@ -279,6 +295,7 @@ struct ConsoleView: View {
                 .frame(height: 1)
                 .allowsHitTesting(false)
         }
+        .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
     }
 
     private func estimatedMonoWidth(_ text: String, fontSize: CGFloat = 11) -> CGFloat {
@@ -291,26 +308,24 @@ struct ConsoleView: View {
 
     private func deviceChipBudget(_ deck: TelemetryDeck, topbarWidth: CGFloat) -> CGFloat {
         let chrome: CGFloat = 78 + FieldMeterGrid.consoleOuterPadding
-        let brand: CGFloat = 124
-        let rangeKeys: CGFloat = 176
+        let brand: CGFloat = 94
+        let sectionKeys: CGFloat = 148
+        let rangeKeys: CGFloat = 172
         let unpCount = deck.metrics.unpricedRequests
         let unpLabel = unpCount > 0 ? "Unpriced (\(UsageFormat.shortTokens(unpCount)))" : "Unpriced"
         let syncLabel = model.refreshing ? "Syncing…" : "Sync"
         let rebuildWidth: CGFloat = (model.pricingNotice != nil || pricingRebuild.running)
             ? (estimatedMonoWidth(pricingRebuild.running ? "Rebuilding…" : "Rebuild") + 22 + 10)
             : 0
-        let setupWidth: CGFloat = estimatedMonoWidth("Setup") + 22
         let versionWidth: CGFloat = estimatedMonoWidth(versionStamp(deck)) + 16
         let rightControls = (estimatedMonoWidth(unpLabel) + 20)
             + 10
             + (estimatedMonoWidth(syncLabel) + 22)
             + rebuildWidth
             + 10
-            + setupWidth
-            + 10
             + versionWidth
-        let spacingSafety: CGFloat = 10 + 10 + 12 + 16
-        return max(0, topbarWidth - chrome - brand - rangeKeys - rightControls - spacingSafety)
+        let spacingSafety: CGFloat = 10 + 10 + 10 + 12 + 16
+        return max(0, topbarWidth - chrome - brand - sectionKeys - rangeKeys - rightControls - spacingSafety)
     }
 
     private func inlineDeviceCount(_ devices: [DeviceRow], budget: CGFloat) -> Int {
@@ -386,11 +401,7 @@ struct ConsoleView: View {
             .fixedSize()
             .padding(.horizontal, 8)
             .frame(height: 24)
-            .background(
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(FieldMeterColor.capBg)
-                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(FieldMeterColor.keyGroupBorder, lineWidth: 1))
-            )
+            .fieldMeterCapSurface()
         } else {
             let inline = Array(devices.prefix(maxInline))
             let overflow = Array(devices.dropFirst(maxInline))
@@ -436,17 +447,7 @@ struct ConsoleView: View {
                     .fixedSize()
                     .padding(.horizontal, 7)
                     .frame(height: 24)
-                    .background(
-                        RoundedRectangle(cornerRadius: 4)
-                            .fill(isOverflowActive ? FieldMeterColor.plateActive : FieldMeterColor.capBg)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 4)
-                                    .strokeBorder(
-                                        isOverflowActive ? FieldMeterColor.accentSignal : FieldMeterColor.keyGroupBorder,
-                                        lineWidth: 1
-                                    )
-                            )
-                    )
+                    .fieldMeterCapSurface(isActive: isOverflowActive)
                 }
             }
         }
@@ -621,55 +622,45 @@ struct ConsoleView: View {
                     fixedHeight: 22
                 )
 
-                HStack(spacing: 4) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(FieldMeterColor.inkMuted)
-                    TextField("Filter… ⌘F", text: $model.patchbayFilter.query)
-                        .font(FieldMeterFont.mono(11.5))
-                        .foregroundStyle(FieldMeterColor.inkPrimary)
-                        .textFieldStyle(.plain)
-                        .focused($patchbaySearchFocused)
-                        .onKeyPress(.escape) {
-                            if !model.patchbayFilter.query.isEmpty {
-                                model.patchbayFilter.query = ""
+                FieldMeterInputWell(isFocused: patchbaySearchFocused, height: 22) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(FieldMeterColor.inkMuted)
+                        TextField("Filter… ⌘F", text: $model.patchbayFilter.query)
+                            .font(FieldMeterFont.mono(11.5))
+                            .foregroundStyle(FieldMeterColor.inkPrimary)
+                            .textFieldStyle(.plain)
+                            .focused($patchbaySearchFocused)
+                            .onKeyPress(.escape) {
+                                if !model.patchbayFilter.query.isEmpty {
+                                    model.patchbayFilter.query = ""
+                                    return .handled
+                                }
+                                patchbaySearchFocused = false
                                 return .handled
                             }
-                            patchbaySearchFocused = false
-                            return .handled
-                        }
-                        .onExitCommand {
-                            if !model.patchbayFilter.query.isEmpty {
-                                model.patchbayFilter.query = ""
-                            } else {
-                                patchbaySearchFocused = false
+                            .onExitCommand {
+                                if !model.patchbayFilter.query.isEmpty {
+                                    model.patchbayFilter.query = ""
+                                } else {
+                                    patchbaySearchFocused = false
+                                }
                             }
+                        if !model.patchbayFilter.query.isEmpty {
+                            Button {
+                                model.patchbayFilter.query = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(FieldMeterColor.inkMuted)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Clear filter")
                         }
-                    if !model.patchbayFilter.query.isEmpty {
-                        Button {
-                            model.patchbayFilter.query = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 11))
-                                .foregroundStyle(FieldMeterColor.inkMuted)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Clear filter")
                     }
                 }
-                .padding(.horizontal, 6)
-                .frame(minWidth: 132, idealWidth: 164, maxWidth: 196, minHeight: 22, maxHeight: 22)
-                .background(
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(FieldMeterColor.plateBg)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 4)
-                                .strokeBorder(
-                                    patchbaySearchFocused ? FieldMeterColor.accentSignal : FieldMeterColor.plateBorder,
-                                    lineWidth: 1
-                                )
-                        )
-                )
+                .frame(minWidth: 132, idealWidth: 164, maxWidth: 196)
             }
             .frame(height: 22)
             .background {
@@ -815,17 +806,7 @@ struct ConsoleView: View {
         .fixedSize()
         .padding(.horizontal, 7)
         .frame(height: 22)
-        .background(
-            RoundedRectangle(cornerRadius: 4)
-                .fill(isActive ? FieldMeterColor.plateActive : FieldMeterColor.capBg)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 4)
-                        .strokeBorder(
-                            isActive ? FieldMeterColor.accentSignal : FieldMeterColor.keyGroupBorder,
-                            lineWidth: 1
-                        )
-                )
-        )
+        .fieldMeterCapSurface(isActive: isActive)
     }
 
     @ViewBuilder
@@ -863,6 +844,7 @@ struct ConsoleView: View {
 
 private final class ConsoleLayoutBox {
     var upperContentHeight: CGFloat = 390
+    weak var window: NSWindow?
 }
 
 private enum ConsoleFormat {
@@ -1305,11 +1287,14 @@ private struct ConsoleLeftRackView: View, Equatable {
                             let isSolo = soloAgent == row.agentId
                             VStack(spacing: 3) {
                                 HStack(spacing: 6) {
-                                    Text(row.displayName)
-                                        .font(FieldMeterFont.tableRowBold)
-                                        .foregroundStyle(FieldMeterColor.inkPrimary)
-                                        .lineLimit(1)
-                                        .frame(width: 84, alignment: .leading)
+                                    HStack(spacing: 6) {
+                                        FieldMeterKeycapBadge.forAgent(row.agentId, size: 17)
+                                        Text(row.displayName)
+                                            .font(FieldMeterFont.tableRowBold)
+                                            .foregroundStyle(FieldMeterColor.inkPrimary)
+                                            .lineLimit(1)
+                                    }
+                                    .frame(width: 106, alignment: .leading)
                                     VUMeterBar(ratio: row.peakRatio, segments: 10, height: 9, spacing: 1.5)
                                     Text(String(format: "%.0f%%", row.sharePercent))
                                         .font(FieldMeterFont.tableRow)
@@ -1330,27 +1315,14 @@ private struct ConsoleLeftRackView: View, Equatable {
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.85)
                                         .frame(width: 58, alignment: .trailing)
-                                    Button {
+                                    FieldMeterToggleCap(
+                                        label: "Solo",
+                                        isActive: isSolo,
+                                        fixedWidth: 40,
+                                        verticalPadding: 1.5
+                                    ) {
                                         onToggleSolo(row.agentId)
-                                    } label: {
-                                        Text("Solo")
-                                            .font(FieldMeterFont.stampBold)
-                                            .foregroundStyle(isSolo ? FieldMeterColor.inkOnAccent : FieldMeterColor.inkPrimary)
-                                            .frame(width: 40)
-                                            .padding(.vertical, 1.5)
-                                            .background(
-                                                RoundedRectangle(cornerRadius: 3)
-                                                    .fill(isSolo ? FieldMeterColor.accentSignal : FieldMeterColor.soloBg)
-                                                    .overlay(
-                                                        RoundedRectangle(cornerRadius: 3)
-                                                            .strokeBorder(
-                                                                isSolo ? FieldMeterColor.soloActiveLip : FieldMeterColor.keyGroupBorder,
-                                                                lineWidth: 1
-                                                            )
-                                                    )
-                                            )
                                     }
-                                    .buttonStyle(.plain)
                                 }
                                 if index < deck.channels.count - 1 {
                                     DashedRule()
@@ -1756,6 +1728,7 @@ private struct LegacyOverflowScrollView<Content: View>: View {
 /// so native traffic lights sit inside `#DCDBD3` even in macOS Dark Mode.
 private struct ConsoleWindowConfigurator: NSViewRepresentable {
     static let toolbarIdentifier = NSToolbar.Identifier("snorlax-console")
+    let layoutBox: ConsoleLayoutBox
 
     static func configure(_ window: NSWindow) {
         if window.appearance?.name != .aqua {
@@ -1791,20 +1764,31 @@ private struct ConsoleWindowConfigurator: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> ConfiguratorView {
-        ConfiguratorView()
+        let view = ConfiguratorView()
+        view.layoutBox = layoutBox
+        return view
     }
 
     func updateNSView(_ nsView: ConfiguratorView, context: Context) {
+        nsView.layoutBox = layoutBox
         if let window = nsView.window {
             Self.configure(window)
+            if layoutBox.window !== window {
+                layoutBox.window = window
+            }
         }
     }
 
     final class ConfiguratorView: NSView {
+        weak var layoutBox: ConsoleLayoutBox?
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if let window {
                 ConsoleWindowConfigurator.configure(window)
+                if layoutBox?.window !== window {
+                    layoutBox?.window = window
+                }
             }
         }
     }

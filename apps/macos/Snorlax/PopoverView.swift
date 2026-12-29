@@ -79,7 +79,7 @@ struct PopoverView: View {
     private func topbar(_ deck: TelemetryDeck?) -> some View {
         HStack(spacing: 8) {
             HStack(spacing: 7) {
-                FieldMeterLED(color: FieldMeterColor.accentSignal, size: 7, glowing: true)
+                FieldMeterKeycapBadge.brand(size: 20)
                 Text("SNORLAX")
                     .font(FieldMeterFont.brand)
                     .tracking(0.8)
@@ -110,11 +110,11 @@ struct PopoverView: View {
             }
         }
         .padding(.horizontal, FieldMeterGrid.popoverOuterPadding)
-        .padding(.vertical, 9)
-        .background(FieldMeterColor.topbarBg)
+        .padding(.vertical, 8)
+        .background(FieldMeterGradient.topbar)
         .overlay(alignment: .top) {
             Rectangle()
-                .fill(Color.white.opacity(0.65))
+                .fill(Color.white.opacity(0.82))
                 .frame(height: 1)
         }
         .overlay(alignment: .bottom) {
@@ -181,11 +181,7 @@ struct PopoverView: View {
             .fixedSize()
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(FieldMeterColor.capBg)
-                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(FieldMeterColor.keyGroupBorder, lineWidth: 1))
-            )
+            .fieldMeterCapSurface()
         }
     }
 
@@ -420,7 +416,13 @@ struct PopoverView: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(EdgeInsets(top: 8, leading: FieldMeterGrid.cardInset, bottom: 8, trailing: FieldMeterGrid.cardInset))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(isSelected ? FieldMeterColor.plateActive : Color.clear)
+            .background {
+                if isSelected {
+                    FieldMeterGradient.plateActive
+                } else {
+                    Color.clear
+                }
+            }
             .overlay(alignment: .top) {
                 Rectangle()
                     .fill(isSelected ? FieldMeterColor.accentSignal : Color.clear)
@@ -509,11 +511,14 @@ struct PopoverView: View {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     VStack(spacing: 4) {
                         HStack(spacing: 8) {
-                            Text(row.displayName)
-                                .font(FieldMeterFont.mono(11.5, weight: .medium))
-                                .foregroundStyle(FieldMeterColor.inkPrimary)
-                                .lineLimit(1)
-                                .frame(width: 110, alignment: .leading)
+                            HStack(spacing: 6) {
+                                FieldMeterKeycapBadge.forAgent(row.agentId, size: 17)
+                                Text(row.displayName)
+                                    .font(FieldMeterFont.mono(11.5, weight: .medium))
+                                    .foregroundStyle(FieldMeterColor.inkPrimary)
+                                    .lineLimit(1)
+                            }
+                            .frame(width: 124, alignment: .leading)
                             VUMeterBar(ratio: row.peakRatio, segments: 10, height: 8, spacing: 2.5)
                             Text(UsageFormat.shortTokens(row.metrics.tokens))
                                 .font(FieldMeterFont.mono(11, weight: .medium))
@@ -549,6 +554,7 @@ struct PopoverView: View {
         return ProportionalHStack(ratios: ratios, spacing: 6) {
             Button {
                 // Close menu bar panel and activate app before opening Console.
+                model.consoleSection = .telemetry
                 dismiss()
                 NSApplication.shared.activate()
                 openWindow(id: "console")
@@ -587,9 +593,10 @@ struct PopoverView: View {
             }
 
             Button {
+                model.consoleSection = .setup
                 dismiss()
                 NSApplication.shared.activate()
-                openWindow(id: "settings")
+                openWindow(id: "console")
             } label: {
                 Text("Setup")
                     .lineLimit(1)
