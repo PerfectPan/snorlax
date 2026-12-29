@@ -11,6 +11,7 @@ struct UsageHeatmapView: View {
 
     @State private var hoveredDay: UsageHeatmapDay?
     @State private var widthBox = HeatmapWidthBox()
+    @Environment(\.colorScheme) private var colorScheme
 
     private var heatmap: UsageHeatmap { telemetry.heatmap }
     private let labelWidth: CGFloat = 29
@@ -82,7 +83,7 @@ struct UsageHeatmapView: View {
                 HStack(spacing: 3) {
                     ForEach(0..<5, id: \.self) { level in
                         RoundedRectangle(cornerRadius: 2)
-                            .fill(FieldMeterColor.heatmapLevel(level))
+                            .fill(FieldMeterColor.heatmapLevel(level, colorScheme: colorScheme))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 2)
                                     .strokeBorder(FieldMeterColor.heatmapStroke, lineWidth: 1)
@@ -95,7 +96,7 @@ struct UsageHeatmapView: View {
                     .foregroundStyle(FieldMeterColor.inkGithubMuted)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(heatmap.startDate) through \(heatmap.endDate). Darker green means more tokens.")
+            .accessibilityLabel("\(heatmap.startDate) through \(heatmap.endDate). Stronger green intensity means more tokens.")
 
             if heatmap.hasMissingDays {
                 Text("Dashed cells have no data in this snapshot.")
@@ -109,18 +110,23 @@ struct UsageHeatmapView: View {
         }
         .padding(EdgeInsets(top: 9, leading: FieldMeterGrid.cardInset, bottom: 8, trailing: FieldMeterGrid.cardInset))
         .background(
-            RoundedRectangle(cornerRadius: 5)
-                .fill(FieldMeterGradient.heatmapPlate)
-                .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .fill(FieldMeterGradient.module(for: colorScheme))
+                .shadow(
+                    color: colorScheme == .dark ? .black.opacity(0.26) : Color(hex: 0x0F172A, opacity: 0.04),
+                    radius: 4,
+                    x: 0,
+                    y: 1.5
+                )
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 4)
-                .strokeBorder(FieldMeterGradient.moduleBevel, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(FieldMeterGradient.specularRim(for: colorScheme), lineWidth: 1)
                 .padding(1)
                 .allowsHitTesting(false)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 5)
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
                 .strokeBorder(FieldMeterColor.wellBorder, lineWidth: 1)
                 .allowsHitTesting(false)
         )
@@ -134,7 +140,7 @@ struct UsageHeatmapView: View {
                         .font(FieldMeterFont.stampBold)
                         .foregroundStyle(FieldMeterColor.inkGithubMuted)
                     Text(item.costLabel)
-                        .font(FieldMeterFont.mono(12.5, weight: .bold))
+                        .font(FieldMeterFont.popoverMicroValue)
                         .foregroundStyle(item.hasData ? FieldMeterColor.inkPrimary : FieldMeterColor.inkMuted)
                         .monospacedDigit()
                         .lineLimit(1)
@@ -149,7 +155,7 @@ struct UsageHeatmapView: View {
                 .overlay(alignment: .trailing) {
                     if index < telemetry.monthlyRollup.count - 1 {
                         Rectangle()
-                            .fill(Color(hex: 0xE8E6DE))
+                            .fill(FieldMeterColor.plateHairline)
                             .frame(width: 1)
                     }
                 }
@@ -180,6 +186,10 @@ struct UsageHeatmapView: View {
         let originX = labelWidth + labelGap
         let gridOriginY = monthHeaderHeight
 
+        let labelColor = FieldMeterColor.inkMutedResolved(for: colorScheme)
+        let missingStroke = labelColor.opacity(0.45)
+        let cellStroke = FieldMeterColor.heatmapStrokeResolved(for: colorScheme)
+
         // Month headers
         for (col, week) in heatmap.weeks.enumerated() {
             guard let label = week.monthLabel, !label.isEmpty else { continue }
@@ -187,7 +197,7 @@ struct UsageHeatmapView: View {
             let resolved = context.resolve(
                 Text(label)
                     .font(FieldMeterFont.stamp)
-                    .foregroundStyle(FieldMeterColor.inkGithubMuted)
+                    .foregroundStyle(labelColor)
             )
             let maxX = max(originX, size.width - resolved.measure(in: size).width)
             context.draw(resolved, at: CGPoint(x: min(rawX, maxX), y: 0), anchor: .topLeading)
@@ -199,7 +209,7 @@ struct UsageHeatmapView: View {
             let resolved = context.resolve(
                 Text(label)
                     .font(FieldMeterFont.stamp)
-                    .foregroundStyle(FieldMeterColor.inkGithubMuted)
+                    .foregroundStyle(labelColor)
             )
             context.draw(resolved, at: CGPoint(x: 0, y: centerY), anchor: .leading)
         }
@@ -215,14 +225,14 @@ struct UsageHeatmapView: View {
                     let path = Path(roundedRect: rect.insetBy(dx: 0.45, dy: 0.45), cornerRadius: cellRadius)
                     context.stroke(
                         path,
-                        with: .color(FieldMeterColor.inkMuted.opacity(0.45)),
+                        with: .color(missingStroke),
                         style: StrokeStyle(lineWidth: 0.9, dash: [2, 1])
                     )
                 } else {
                     let fillPath = Path(roundedRect: rect, cornerRadius: cellRadius)
-                    context.fill(fillPath, with: .color(FieldMeterColor.heatmapLevel(day.level)))
+                    context.fill(fillPath, with: .color(FieldMeterColor.heatmapLevel(day.level, colorScheme: colorScheme)))
                     let strokePath = Path(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: cellRadius)
-                    context.stroke(strokePath, with: .color(FieldMeterColor.heatmapStroke), lineWidth: 1)
+                    context.stroke(strokePath, with: .color(cellStroke), lineWidth: 1)
                 }
             }
         }
