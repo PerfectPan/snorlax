@@ -51,12 +51,11 @@ struct PopoverView: View {
                         .foregroundStyle(FieldMeterColor.accentCost)
                         .lineLimit(2)
                         .textSelection(.enabled)
-                        .padding(.horizontal, 2)
                 }
 
                 bottomBar
             }
-            .padding(11)
+            .padding(FieldMeterGrid.popoverOuterPadding)
         }
         .frame(width: 448)
         .background(FieldMeterColor.chassisBg)
@@ -121,7 +120,7 @@ struct PopoverView: View {
                 deviceFilterKeys(deck.allDeviceOptions)
             }
         }
-        .padding(.horizontal, 13)
+        .padding(.horizontal, FieldMeterGrid.popoverOuterPadding)
         .padding(.vertical, 9)
         .background(FieldMeterColor.topbarBg)
         .overlay(alignment: .top) {
@@ -275,7 +274,7 @@ struct PopoverView: View {
             content()
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, FieldMeterGrid.cardInset)
         .padding(.vertical, 8)
         .fieldMeterPlate(background: FieldMeterColor.plateBg)
     }
@@ -290,7 +289,7 @@ struct PopoverView: View {
                 .foregroundStyle(FieldMeterColor.inkMuted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
+        .padding(FieldMeterGrid.cardInset)
         .fieldMeterPlate()
     }
 
@@ -331,7 +330,7 @@ struct PopoverView: View {
 
             // Linked 100pt chart
             PopoverTrendChart(deck: deck, window: model.popoverWindow)
-                .padding(EdgeInsets(top: 9, leading: 11, bottom: 8, trailing: 11))
+                .padding(EdgeInsets(top: 9, leading: FieldMeterGrid.cardInset, bottom: 8, trailing: FieldMeterGrid.cardInset))
                 .overlay(alignment: .bottom) {
                     Rectangle()
                         .fill(FieldMeterColor.plateHairline)
@@ -429,7 +428,8 @@ struct PopoverView: View {
                     .monospacedDigit()
                     .lineLimit(1)
             }
-            .padding(EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(EdgeInsets(top: 8, leading: FieldMeterGrid.cardInset, bottom: 8, trailing: FieldMeterGrid.cardInset))
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(isSelected ? FieldMeterColor.plateActive : Color.clear)
             .overlay(alignment: .top) {
@@ -467,20 +467,19 @@ struct PopoverView: View {
                 .foregroundStyle(FieldMeterColor.inkMuted)
                 .lineLimit(1)
             Text(value)
-                .font(FieldMeterFont.microValue)
+                .font(FieldMeterFont.popoverMicroValue)
                 .foregroundStyle(valueColor)
                 .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
             Text(sub)
                 .font(FieldMeterFont.stamp)
                 .foregroundStyle(FieldMeterColor.inkMuted)
                 .monospacedDigit()
                 .lineLimit(1)
         }
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 7)
-        .padding(.vertical, 7)
+        .padding(EdgeInsets(top: 8, leading: FieldMeterGrid.cardInset, bottom: 8, trailing: showDivider ? 8 : FieldMeterGrid.cardInset))
         .overlay(alignment: .trailing) {
             if showDivider {
                 Rectangle()
@@ -492,15 +491,20 @@ struct PopoverView: View {
 
     private func agentsModule(_ deck: TelemetryDeck) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            HStack(spacing: 8) {
                 Text("Agents · \(model.popoverWindow.title)")
                     .font(FieldMeterFont.stampBold)
                     .tracking(0.35)
                     .foregroundStyle(FieldMeterColor.inkSecondary)
-                Spacer()
-                Text("Tok · USD")
+                Spacer(minLength: 4)
+                Text("Tok")
                     .font(FieldMeterFont.stampBold)
                     .foregroundStyle(FieldMeterColor.inkMuted)
+                    .frame(width: 52, alignment: .trailing)
+                Text("USD")
+                    .font(FieldMeterFont.stampBold)
+                    .foregroundStyle(FieldMeterColor.inkMuted)
+                    .frame(width: 56, alignment: .trailing)
             }
 
             let rows = Array(deck.channels.prefix(4))
@@ -543,7 +547,7 @@ struct PopoverView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .fieldMeterModule(padding: EdgeInsets(top: 9, leading: 11, bottom: 9, trailing: 11))
+        .fieldMeterModule(padding: EdgeInsets(top: 9, leading: FieldMeterGrid.cardInset, bottom: 9, trailing: FieldMeterGrid.cardInset))
     }
 
     // MARK: - Bottom Keycap Bar

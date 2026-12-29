@@ -1,17 +1,12 @@
 import SnorlaxKit
 import SwiftUI
 
-private func verticalHairline() -> some View {
-    Rectangle()
-        .fill(FieldMeterColor.plateHairline)
-        .frame(width: 1)
-}
-
 /// `270°` open-bottom concentric dual-arc horizontal instrument dial matching DESIGN.md.
 struct QuotaDialView: View {
     let dial: QuotaDial
     var diameter: CGFloat = 58
     var showsSecondarySummary: Bool = false
+    var showsTrailingDivider: Bool = false
 
     private var strokeColor: Color {
         dial.isWarning ? FieldMeterColor.accentSignal : FieldMeterColor.barLit
@@ -156,8 +151,14 @@ struct QuotaDialView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, diameter < 62 ? 5 : 6)
-        .padding(.horizontal, diameter < 62 ? 10 : 12)
+        .padding(EdgeInsets(top: diameter < 62 ? 5 : 6, leading: 9, bottom: diameter < 62 ? 5 : 6, trailing: FieldMeterGrid.cardInset))
+        .overlay(alignment: .trailing) {
+            if showsTrailingDivider {
+                Rectangle()
+                    .fill(FieldMeterColor.plateHairline)
+                    .frame(width: 1)
+            }
+        }
         .contentShape(Rectangle())
         .help(dial.detailText)
         .accessibilityElement(children: .ignore)
@@ -197,10 +198,11 @@ struct PopoverQuotasPlate: View {
                         QuotaDialView(dial: row[0], diameter: 58, showsSecondarySummary: true)
                     } else {
                         ForEach(Array(row.enumerated()), id: \.element.id) { colIndex, dial in
-                            QuotaDialView(dial: dial, diameter: 58)
-                            if colIndex < row.count - 1 {
-                                verticalHairline()
-                            }
+                            QuotaDialView(
+                                dial: dial,
+                                diameter: 58,
+                                showsTrailingDivider: colIndex < row.count - 1
+                            )
                         }
                     }
                 }
@@ -223,7 +225,7 @@ struct ConsoleQuotasBank: View {
 
     private var needsScroll: Bool {
         guard !dials.isEmpty else { return false }
-        let required = CGFloat(dials.count) * minDialCellWidth + CGFloat(dials.count - 1)
+        let required = CGFloat(dials.count) * minDialCellWidth
         return required > availableWidth
     }
 
@@ -243,18 +245,20 @@ struct ConsoleQuotasBank: View {
     private func dialStrip(scrollable: Bool) -> some View {
         let cellWidth: CGFloat = scrollable
             ? 200
-            : (availableWidth - CGFloat(max(0, dials.count - 1))) / CGFloat(max(1, dials.count))
+            : availableWidth / CGFloat(max(1, dials.count))
         let showSecondary = !scrollable && cellWidth >= 310
         return HStack(spacing: 0) {
             ForEach(Array(dials.enumerated()), id: \.element.id) { index, dial in
-                QuotaDialView(dial: dial, diameter: 62, showsSecondarySummary: showSecondary)
+                QuotaDialView(
+                    dial: dial,
+                    diameter: 62,
+                    showsSecondarySummary: showSecondary,
+                    showsTrailingDivider: index < dials.count - 1
+                )
                     .frame(
                         minWidth: scrollable ? 200 : minDialCellWidth,
                         maxWidth: scrollable ? 200 : .infinity
                     )
-                if index < dials.count - 1 {
-                    verticalHairline()
-                }
             }
         }
     }

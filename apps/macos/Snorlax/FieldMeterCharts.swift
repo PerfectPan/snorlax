@@ -266,28 +266,39 @@ struct PopoverTrendChart: View {
         let nowHour = deck.nowHour
         return GeometryReader { geo in
             let w = geo.size.width
+            let count = 24
+            let gap: CGFloat = 2
+            let barWidth = max(2, (w - CGFloat(count - 1) * gap) / CGFloat(count))
+            let barCenter = { (hour: Int) -> CGFloat in
+                CGFloat(hour) * (barWidth + gap) + barWidth / 2
+            }
             let baseTicks = [0, 6, 12, 18, 23]
             let showNowTick = nowHour.map { (0..<24).contains($0) && abs($0 - 0) >= 2 && abs($0 - 23) >= 2 } ?? false
             ZStack(alignment: .topLeading) {
                 ForEach(baseTicks, id: \.self) { hour in
                     let isSuppressed = nowHour.map { showNowTick && abs($0 - hour) <= 1 } ?? false
                     if !isSuppressed {
-                        let x = CGFloat(hour) / 23.0 * w
-                        let anchor: UnitPoint = hour == 0 ? .leading : (hour == 23 ? .trailing : .center)
-                        Text(String(format: "%02d", hour))
+                        let text = Text(String(format: "%02d", hour))
                             .font(FieldMeterFont.stamp)
                             .foregroundStyle(FieldMeterColor.inkMuted)
                             .monospacedDigit()
-                            .position(x: anchor == .leading ? 8 : (anchor == .trailing ? w - 8 : x), y: 9)
+                            .fixedSize()
+                        if hour == 0 {
+                            text.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        } else if hour == 23 {
+                            text.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                        } else {
+                            text.position(x: min(w - 10, max(10, barCenter(hour))), y: 9)
+                        }
                     }
                 }
                 if showNowTick, let nowHour {
-                    let x = (CGFloat(nowHour) + 0.5) / 24.0 * w
                     Text(String(format: "%02d", nowHour))
                         .font(FieldMeterFont.stampBold)
                         .foregroundStyle(FieldMeterColor.accentCost)
                         .monospacedDigit()
-                        .position(x: min(w - 10, max(10, x)), y: 9)
+                        .fixedSize()
+                        .position(x: min(w - 10, max(10, barCenter(nowHour))), y: 9)
                 }
             }
         }

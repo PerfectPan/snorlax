@@ -181,7 +181,7 @@ The palette stays neutral and paper-bright so only spend anomalies, active contr
 - **Console Headline** (`SF Pro`, `32px`, `700`, line-height `1.05`, tracking `-0.035em`): Selected-window total tokens in the Console primary readout plate.
 - **Efficiency Value** (`SF Pro`, `25px`, `700`, line-height `1.1`, tracking `-0.025em`): Cache hit %, output speed (`tok/s`), and peak/off-peak figures.
 - **Window Total / Console Cost** (`SF Pro` / `SF Mono`, `22px`, `700`, line-height `1.1`, tracking `-0.03em`): Popover `Today / 7 Days / 30 Days` token totals and Console headline cost.
-- **Micro Value** (`SF Mono`, `15px`, `700`, line-height `1.15`): Popover 4-cell micro-grid and Console 4-bucket token anatomy values.
+- **Micro Value** (`SF Mono`, `15px` in Console 4-bucket anatomy / `12.5px` in Popover 4-cell micro-grid, `700`, line-height `1.15`): Keeps 10-character values like `≥ $0.388/M` unscaled and baseline-aligned inside the `448pt` Popover without shrinking individual cells.
 - **Table & Channel Rows** (`SF Mono`, `12px`, `400–700`): Model tables, agent channels, and device rows.
 - **Stamp & Axis Floor** (`SF Mono`, `11px`, `500–700`): Module headers, chart axis ticks, legend labels, filter keys, and button caps.
 
