@@ -97,6 +97,24 @@ rm -rf "$H"
 exit $s
 ```
 
+To verify SwiftUI layout alignment without an Apple ID, run the worst-case synthetic `@2x` render and pixel-rail assertion script (keeps PNGs in `$OUT` for inspection, using a temporary `SNORLAX_HOME` so it never touches your data directory):
+
+```bash
+OUT=$(mktemp -d)
+./apps/macos/verify-ui.sh --out "$OUT"
+# After inspecting the PNGs:
+rm -rf "$OUT"
+```
+
+When macOS Screen Recording permission is enabled for the terminal, capture live running `Snorlax` windows silently by `CGWindowID` (open the menu bar popover or Console once after launch if no content window exists yet) and delete `$OUT` after inspection because live captures contain local usage data:
+
+```bash
+OUT=$(mktemp -d)
+./apps/macos/verify-ui.sh --live --out "$OUT"
+# After inspecting the PNGs:
+rm -rf "$OUT"
+```
+
 ## Owner run (free Personal Team)
 
 Turn signing on before answering whether the App Group works, whether `SMAppService` registration stays enabled, and whether the widget appears in the gallery. A nil container from the unsigned build is not evidence.

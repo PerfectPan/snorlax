@@ -1,0 +1,795 @@
+import AppKit
+import CoreGraphics
+import Foundation
+import SnorlaxKit
+import SwiftUI
+
+private enum VerifyError: Error, CustomStringConvertible {
+    case message(String)
+    case usage(String)
+    case noWindow(String)
+    case permissionDenied(String)
+
+    var description: String {
+        switch self {
+        case .message(let text), .usage(let text), .noWindow(let text), .permissionDenied(let text):
+            return text
+        }
+    }
+
+    var exitCode: Int32 {
+        switch self {
+        case .message: return 1
+        case .usage: return 2
+        case .noWindow: return 3
+        case .permissionDenied: return 4
+        }
+    }
+}
+
+private struct RGB {
+    let r: Int
+    let g: Int
+    let b: Int
+
+    init(hex: UInt32) {
+        self.r = Int((hex >> 16) & 0xFF)
+        self.g = Int((hex >> 8) & 0xFF)
+        self.b = Int(hex & 0xFF)
+    }
+
+    init(r: Int, g: Int, b: Int) {
+        self.r = r
+        self.g = g
+        self.b = b
+    }
+
+    func matches(_ other: RGB, tolerance: Int) -> Bool {
+        abs(r - other.r) <= tolerance
+            && abs(g - other.g) <= tolerance
+            && abs(b - other.b) <= tolerance
+    }
+
+    var luminance: Double {
+        0.2126 * Double(r) + 0.7152 * Double(g) + 0.0722 * Double(b)
+    }
+}
+
+private enum Palette {
+    static let plateBorder = RGB(hex: 0xB5B4AC)
+    static let moduleBorder = RGB(hex: 0xB8B7AF)
+    static let wellBorder = RGB(hex: 0xC9C8BF)
+    static let plateHairline = RGB(hex: 0xDCDAD1)
+}
+
+private struct Bitmap {
+    let rep: NSBitmapImageRep
+    let width: Int
+    let height: Int
+    let bytesPerRow: Int
+    let samplesPerPixel: Int
+    let data: UnsafePointer<UInt8>
+
+    init?(rep: NSBitmapImageRep) {
+        let srgb = rep.converting(to: .sRGB, renderingIntent: .default) ?? rep
+        guard let ptr = srgb.bitmapData else { return nil }
+        self.rep = srgb
+        self.width = srgb.pixelsWide
+        self.height = srgb.pixelsHigh
+        self.bytesPerRow = srgb.bytesPerRow
+        self.samplesPerPixel = max(3, srgb.samplesPerPixel)
+        self.data = UnsafePointer(ptr)
+    }
+
+    func pixel(x: Int, y: Int) -> RGB {
+        let offset = y * bytesPerRow + x * samplesPerPixel
+        return RGB(
+            r: Int(data[offset]),
+            g: Int(data[offset + 1]),
+            b: Int(data[offset + 2])
+        )
+    }
+
+    func isCardBorder(x: Int, y: Int, includeWell: Bool = false) -> Bool {
+        let c = pixel(x: x, y: y)
+        if c.matches(Palette.plateBorder, tolerance: 8) || c.matches(Palette.moduleBorder, tolerance: 8) {
+            return true
+        }
+        return includeWell && c.matches(Palette.wellBorder, tolerance: 8)
+    }
+
+    func isHairline(x: Int, y: Int) -> Bool {
+        pixel(x: x, y: y).matches(Palette.plateHairline, tolerance: 10)
+    }
+}
+
+private func groupContiguous(_ indices: [Int], maxGap: Int = 1) -> [(start: Int, end: Int)] {
+    guard let first = indices.first else { return [] }
+    var groups: [(start: Int, end: Int)] = []
+    var start = first
+    var prev = first
+    for idx in indices.dropFirst() {
+        if idx - prev <= maxGap {
+            prev = idx
+        } else {
+            groups.append((start, prev))
+            start = idx
+            prev = idx
+        }
+    }
+    groups.append((start, prev))
+    return groups
+}
+
+private func verticalBorderColumn(
+    in bmp: Bitmap,
+    xRange: ClosedRange<Int>,
+    yRange: ClosedRange<Int>,
+    includeWell: Bool = false,
+    minFraction: Double = 0.70
+) -> Int? {
+    let totalRows = yRange.upperBound - yRange.lowerBound + 1
+    guard totalRows > 0 else { return nil }
+    var bestX: Int?
+    var bestCount = 0
+    for x in xRange {
+        var count = 0
+        for y in yRange where bmp.isCardBorder(x: x, y: y, includeWell: includeWell) {
+            count += 1
+        }
+        if count > bestCount {
+            bestCount = count
+            bestX = x
+        }
+    }
+    guard Double(bestCount) >= Double(totalRows) * minFraction else { return nil }
+    return bestX
+}
+
+private func findHairlineColumns(
+    in bmp: Bitmap,
+    xRange: ClosedRange<Int>,
+    yRange: ClosedRange<Int>,
+    minFraction: Double = 0.75
+) -> [(start: Int, end: Int, center: Double)] {
+    let totalRows = yRange.upperBound - yRange.lowerBound + 1
+    guard totalRows > 0 else { return [] }
+    var matched: [Int] = []
+    for x in xRange {
+        var count = 0
+        for y in yRange where bmp.isHairline(x: x, y: y) {
+            count += 1
+        }
+        if Double(count) >= Double(totalRows) * minFraction {
+            matched.append(x)
+        }
+    }
+    return groupContiguous(matched).map { ($0.start, $0.end, Double($0.start + $0.end) / 2.0) }
+}
+
+private func makeSnapshot(base: Data, quotas: [[String: Any]]) throws -> Data {
+    guard var obj = try JSONSerialization.jsonObject(with: base) as? [String: Any] else {
+        throw VerifyError.message("fixture snapshot is not a JSON object")
+    }
+    obj["quotas"] = quotas
+
+    if var breakdown = obj["breakdown"] as? [[String: Any]], !breakdown.isEmpty {
+        var b0 = breakdown[0]
+        if var t = b0["today"] as? [String: Any] {
+            t["tokens"] = 1_070_000_000
+            t["inputTokens"] = 1_060_000_000
+            t["cacheReadTokens"] = 1_010_000_000
+            t["cacheWriteTokens"] = 4_580_000
+            t["outputTokens"] = 5_030_000
+            t["costUsd"] = 412.0
+            t["requests"] = 5_669
+            t["unpricedRequests"] = 332
+            t["timedRequests"] = 0
+            t["durationMs"] = 0
+            t["timedOutputTokens"] = 0
+            b0["today"] = t
+            breakdown[0] = b0
+            obj["breakdown"] = breakdown
+        }
+    }
+
+    if var agents = obj["byAgent"] as? [[String: Any]], let template = agents.first {
+        let extraIds = ["claude-code", "codex", "opencode", "gemini"]
+        var existingIds = Set(agents.compactMap { $0["agent"] as? String })
+        for id in extraIds where agents.count < 4 && !existingIds.contains(id) {
+            var copy = template
+            copy["agent"] = id
+            agents.append(copy)
+            existingIds.insert(id)
+        }
+        obj["byAgent"] = agents
+    }
+    if var devices = obj["byDevice"] as? [[String: Any]], let template = devices.first {
+        let names = ["macbook-pro", "mac-mini", "studio-node"]
+        while devices.count < 3 {
+            var copy = template
+            let idx = devices.count
+            copy["deviceId"] = "00000000-0000-4000-8000-00000000000\(idx + 1)"
+            copy["name"] = names[idx]
+            copy["isThisDevice"] = false
+            devices.append(copy)
+        }
+        obj["byDevice"] = devices
+    }
+    if var breakdown = obj["breakdown"] as? [[String: Any]], let template = breakdown.first {
+        var existingAgents = Set(breakdown.compactMap { $0["agent"] as? String })
+        let extraAgents = ["claude-code", "codex", "opencode", "gemini"]
+        for id in extraAgents where existingAgents.count < 4 && !existingAgents.contains(id) {
+            var copy = template
+            copy["agent"] = id
+            breakdown.append(copy)
+            existingAgents.insert(id)
+        }
+        obj["breakdown"] = breakdown
+    }
+
+    return try JSONSerialization.data(withJSONObject: obj)
+}
+
+@MainActor
+private func captureBitmap<V: View>(
+    view: V,
+    width: CGFloat,
+    height: CGFloat?,
+    outputURL: URL,
+    settleSeconds: TimeInterval = 0.35
+) throws -> Bitmap {
+    let initialHeight = height ?? 900
+    let window = NSWindow(
+        contentRect: NSRect(x: -4000, y: -4000, width: width, height: initialHeight),
+        styleMask: [.borderless],
+        backing: .buffered,
+        defer: false
+    )
+    window.appearance = NSAppearance(named: .aqua)
+    window.backgroundColor = .clear
+    window.isOpaque = false
+    window.hasShadow = false
+
+    let root = view
+        .environment(\.colorScheme, .light)
+        .frame(width: width, height: height, alignment: .topLeading)
+    let hosting = NSHostingView(rootView: root)
+    hosting.appearance = NSAppearance(named: .aqua)
+    hosting.frame = NSRect(x: 0, y: 0, width: width, height: initialHeight)
+    window.contentView = hosting
+
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: settleSeconds))
+    hosting.layoutSubtreeIfNeeded()
+
+    let finalHeight: CGFloat
+    if let height {
+        finalHeight = height
+    } else {
+        let fitted = hosting.fittingSize.height
+        finalHeight = max(200, ceil(fitted))
+        window.setContentSize(NSSize(width: width, height: finalHeight))
+        hosting.frame = NSRect(x: 0, y: 0, width: width, height: finalHeight)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
+        hosting.layoutSubtreeIfNeeded()
+    }
+
+    let bounds = hosting.bounds
+    let scale = 2
+    let pixelW = Int(bounds.width) * scale
+    let pixelH = Int(bounds.height) * scale
+    guard let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil,
+        pixelsWide: pixelW,
+        pixelsHigh: pixelH,
+        bitsPerSample: 8,
+        samplesPerPixel: 4,
+        hasAlpha: true,
+        isPlanar: false,
+        colorSpaceName: .deviceRGB,
+        bytesPerRow: 0,
+        bitsPerPixel: 0
+    ) else {
+        throw VerifyError.message("failed to allocate bitmap for \(outputURL.lastPathComponent)")
+    }
+    rep.size = bounds.size
+    hosting.cacheDisplay(in: bounds, to: rep)
+
+    guard let png = rep.representation(using: .png, properties: [:]) else {
+        throw VerifyError.message("failed to encode png for \(outputURL.lastPathComponent)")
+    }
+    try png.write(to: outputURL)
+    print("rendered \(outputURL.lastPathComponent) (\(Int(bounds.width))x\(Int(bounds.height))pt @\(scale)x)")
+
+    guard let bitmap = Bitmap(rep: rep) else {
+        throw VerifyError.message("failed to read bitmap buffer for \(outputURL.lastPathComponent)")
+    }
+    return bitmap
+}
+
+private func assertPopoverGeometry(_ bmp: Bitmap, name: String) throws {
+    guard bmp.height <= 1520 else {
+        throw VerifyError.message("\(name): height \(bmp.height)px exceeds 1520px (760pt) single-screen budget")
+    }
+
+    // 1. Card vertical border rails (x = 22 +- 1, x = 873 +- 1 at 448pt @2x)
+    var borderRows: [Int] = []
+    let searchLeft = 6...60
+    let searchRight = (bmp.width - 61)...(bmp.width - 7)
+    for y in 60..<(bmp.height - 90) {
+        let hasLeft = searchLeft.contains { bmp.isCardBorder(x: $0, y: y) }
+        let hasRight = searchRight.contains { bmp.isCardBorder(x: $0, y: y) }
+        if hasLeft && hasRight {
+            borderRows.append(y)
+        }
+    }
+    let cardBands = groupContiguous(borderRows, maxGap: 2).filter { $0.end - $0.start + 1 >= 60 }
+    guard cardBands.count >= 3 else {
+        throw VerifyError.message("\(name): expected >= 3 popover card bands, found \(cardBands.count)")
+    }
+
+    for (idx, band) in cardBands.enumerated() {
+        guard band.start + 12 <= band.end - 12 else {
+            throw VerifyError.message("\(name): card band \(idx) too short for interior border scan (y=\(band.start)...\(band.end))")
+        }
+        let interior = (band.start + 12)...(band.end - 12)
+        guard let leftX = verticalBorderColumn(in: bmp, xRange: searchLeft, yRange: interior),
+              let rightX = verticalBorderColumn(in: bmp, xRange: searchRight, yRange: interior) else {
+            throw VerifyError.message("\(name): could not locate card borders in band \(idx) (y=\(band.start)...\(band.end))")
+        }
+        guard abs(leftX - 22) <= 1, abs(rightX - 873) <= 1 else {
+            throw VerifyError.message(
+                "\(name): card band \(idx) borders misaligned (left=\(leftX) expected 22±1, right=\(rightX) expected 873±1)"
+            )
+        }
+    }
+    print("ok [\(name)] card rails: \(cardBands.count) bands aligned at x=22/873 (±1px)")
+
+    // 2. Micro-grid row band inside card 0 (3 internal vertical hairlines near 234, 446, 659)
+    let readoutBand = cardBands[0]
+    guard readoutBand.start + 80 <= readoutBand.end - 4 else {
+        throw VerifyError.message("\(name): readout band too short (y=\(readoutBand.start)...\(readoutBand.end)); unexpected top notice plate?")
+    }
+    let microCandidateRows = ((readoutBand.start + 80)...(readoutBand.end - 4)).filter { y in
+        bmp.isHairline(x: 446, y: y) || bmp.isHairline(x: 447, y: y)
+    }
+    guard let microBand = groupContiguous(microCandidateRows, maxGap: 2)
+        .filter({ $0.end - $0.start + 1 >= 60 })
+        .max(by: { ($0.end - $0.start) < ($1.end - $1.start) }) else {
+        throw VerifyError.message("\(name): could not locate 4-cell micro-grid band inside readout plate")
+    }
+    let microInteriorY = (microBand.start + 6)...(microBand.end - 6)
+    let microDividers = findHairlineColumns(in: bmp, xRange: 40...(bmp.width - 41), yRange: microInteriorY)
+    guard microDividers.count == 3 else {
+        throw VerifyError.message(
+            "\(name): expected 3 micro-grid vertical dividers, found \(microDividers.count) at \(microDividers.map(\.center))"
+        )
+    }
+    let microCenter = microDividers[1].center
+
+    // 3. Quota center vertical divider inside card 1 (2-column dial row)
+    let quotaBand = cardBands[1]
+    guard quotaBand.start + 6 <= quotaBand.end - 6 else {
+        throw VerifyError.message("\(name): quota band too short (y=\(quotaBand.start)...\(quotaBand.end))")
+    }
+    let quotaRows = ((quotaBand.start + 6)...(quotaBand.end - 6)).filter { y in
+        bmp.isHairline(x: 446, y: y) || bmp.isHairline(x: 447, y: y)
+    }
+    guard let quotaRowBand = groupContiguous(quotaRows, maxGap: 2)
+        .filter({ $0.end - $0.start + 1 >= 60 })
+        .first else {
+        throw VerifyError.message("\(name): could not locate 2-column quota center divider band")
+    }
+    let quotaDividers = findHairlineColumns(
+        in: bmp,
+        xRange: 420...475,
+        yRange: (quotaRowBand.start + 6)...(quotaRowBand.end - 6)
+    )
+    guard let quotaCenter = quotaDividers.first?.center else {
+        throw VerifyError.message("\(name): could not measure quota center divider column")
+    }
+    guard abs(microCenter - quotaCenter) <= 1.0 else {
+        throw VerifyError.message(
+            "\(name): center divider drift (micro-grid=\(microCenter), quota=\(quotaCenter))"
+        )
+    }
+    print("ok [\(name)] center divider plumb-line: micro=\(microCenter) quota=\(quotaCenter)")
+
+    // 4. Micro-grid value height uniformity and right-edge clearance
+    let cellBounds: [(start: Int, end: Int)] = [
+        (23, microDividers[0].start),
+        (microDividers[0].end + 1, microDividers[1].start),
+        (microDividers[1].end + 1, microDividers[2].start),
+        (microDividers[2].end + 1, 872),
+    ]
+    for (idx, cell) in cellBounds.enumerated() where cell.start + 4 > cell.end - 4 {
+        throw VerifyError.message("\(name): micro-grid cell \(idx) too narrow (\(cell.start)...\(cell.end))")
+    }
+    let inkRows = (microInteriorY.lowerBound...microInteriorY.upperBound).filter { y in
+        cellBounds.contains { cell in
+            ((cell.start + 4)...(cell.end - 4)).contains { x in
+                bmp.pixel(x: x, y: y).luminance < 195
+            }
+        }
+    }
+    let textBands = groupContiguous(inkRows, maxGap: 2).filter { $0.end - $0.start + 1 >= 6 }
+    guard textBands.count == 3 else {
+        throw VerifyError.message("\(name): expected 3 text lines (label/value/sub) in micro-grid, found \(textBands.count)")
+    }
+    let valueBand = textBands[1]
+    var heights: [Int] = []
+    var bottoms: [Int] = []
+    var clearances: [Int] = []
+    for (idx, cell) in cellBounds.enumerated() {
+        var minY = Int.max
+        var maxY = Int.min
+        var maxX = Int.min
+        for y in valueBand.start...valueBand.end {
+            for x in (cell.start + 4)...(cell.end - 4) where bmp.pixel(x: x, y: y).luminance < 195 {
+                minY = min(minY, y)
+                maxY = max(maxY, y)
+                maxX = max(maxX, x)
+            }
+        }
+        guard minY <= maxY else {
+            throw VerifyError.message("\(name): micro-grid cell \(idx) value line is empty")
+        }
+        heights.append(maxY - minY + 1)
+        bottoms.append(maxY)
+        clearances.append(cell.end - maxX)
+    }
+    guard let minH = heights.min(), let maxH = heights.max(), maxH - minH <= 6 else {
+        throw VerifyError.message("\(name): micro-grid value heights uneven across cells: \(heights)px (expected spread <= 6px)")
+    }
+    guard let minBottom = bottoms.min(), let maxBottom = bottoms.max(), maxBottom - minBottom <= 3 else {
+        throw VerifyError.message("\(name): micro-grid value baselines drifted across cells: \(bottoms)px (expected spread <= 3px)")
+    }
+    guard let minClear = clearances.min(), minClear >= 10 else {
+        throw VerifyError.message("\(name): micro-grid value too close to right divider: \(clearances)px (expected >= 10px)")
+    }
+    print("ok [\(name)] micro-grid values: heights=\(heights)px baselines=\(bottoms)px clearances=\(clearances)px")
+}
+
+private func assertConsoleOuterRails(_ bmp: Bitmap, name: String) throws {
+    let expectedLeft = 20
+    let expectedRight = bmp.width - 21
+    var borderRows: [Int] = []
+    let searchLeft = 6...60
+    let searchRight = (bmp.width - 61)...(bmp.width - 7)
+    for y in 92..<(bmp.height - 8) {
+        let hasLeft = searchLeft.contains { bmp.isCardBorder(x: $0, y: y, includeWell: true) }
+        let hasRight = searchRight.contains { bmp.isCardBorder(x: $0, y: y, includeWell: true) }
+        if hasLeft && hasRight {
+            borderRows.append(y)
+        }
+    }
+    let rowBands = groupContiguous(borderRows, maxGap: 2).filter { $0.end - $0.start + 1 >= 60 }
+    guard rowBands.count >= 3 else {
+        throw VerifyError.message("\(name): expected >= 3 console row bands, found \(rowBands.count)")
+    }
+    for (idx, band) in rowBands.enumerated() {
+        guard band.start + 12 <= band.end - 12 else {
+            throw VerifyError.message("\(name): row band \(idx) too short for interior border scan (y=\(band.start)...\(band.end))")
+        }
+        let interior = (band.start + 12)...(band.end - 12)
+        guard let leftX = verticalBorderColumn(in: bmp, xRange: searchLeft, yRange: interior, includeWell: true),
+              let rightX = verticalBorderColumn(in: bmp, xRange: searchRight, yRange: interior, includeWell: true) else {
+            throw VerifyError.message("\(name): could not locate outer borders in row band \(idx) (y=\(band.start)...\(band.end))")
+        }
+        guard abs(leftX - expectedLeft) <= 1, abs(rightX - expectedRight) <= 1 else {
+            throw VerifyError.message(
+                "\(name): row band \(idx) outer rails misaligned (left=\(leftX) expected \(expectedLeft)±1, right=\(rightX) expected \(expectedRight)±1)"
+            )
+        }
+    }
+    print("ok [\(name)] console outer rails: \(rowBands.count) row bands aligned at x=\(expectedLeft)/\(expectedRight) (±1px)")
+}
+
+private func iso(_ date: Date) -> String {
+    let f = ISO8601DateFormatter()
+    f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return f.string(from: date)
+}
+
+private func runLiveCapture(outDir: URL) throws {
+    guard CGPreflightScreenCaptureAccess() else {
+        throw VerifyError.permissionDenied(
+            "verify-ui --live: Screen Recording permission is required to capture running Snorlax windows."
+        )
+    }
+    guard let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] else {
+        throw VerifyError.message("CGWindowListCopyWindowInfo returned nil")
+    }
+    var targets: [(wid: Int, width: Int, height: Int)] = []
+    for entry in list {
+        guard (entry[kCGWindowOwnerName as String] as? String) == "Snorlax",
+              let wid = entry[kCGWindowNumber as String] as? Int,
+              let bounds = entry[kCGWindowBounds as String] as? [String: Any],
+              let w = bounds["Width"] as? Double,
+              let h = bounds["Height"] as? Double,
+              w >= 400, h >= 100 else {
+            continue
+        }
+        targets.append((wid, Int(w.rounded()), Int(h.rounded())))
+    }
+    guard !targets.isEmpty else {
+        throw VerifyError.noWindow(
+            "verify-ui --live: no initialized Snorlax content window found; open the menu bar popover or Console window once after launch."
+        )
+    }
+    try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+    for target in targets {
+        let output = outDir.appendingPathComponent("live-window-\(target.wid)-\(target.width)x\(target.height).png")
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        proc.arguments = ["-l", String(target.wid), "-x", "-o", output.path]
+        try proc.run()
+        proc.waitUntilExit()
+        guard proc.terminationStatus == 0 else {
+            throw VerifyError.message("screencapture exited \(proc.terminationStatus) for window \(target.wid)")
+        }
+        print("captured \(output.path)")
+    }
+    print("note: delete \(outDir.path) after inspection; live captures contain local usage data.")
+}
+
+@main
+struct VerifyUI {
+    @MainActor
+    static func main() {
+        do {
+            try run(args: CommandLine.arguments)
+        } catch let error as VerifyError {
+            fputs("\(error)\n", stderr)
+            exit(error.exitCode)
+        } catch {
+            fputs("verify-ui: \(error)\n", stderr)
+            exit(1)
+        }
+    }
+
+    @MainActor
+    private static func run(args: [String]) throws {
+        if args.count == 3 && args[1] == "--live" {
+            try runLiveCapture(outDir: URL(fileURLWithPath: args[2]))
+            return
+        }
+        guard args.count == 3 else {
+            throw VerifyError.usage(
+                "usage: verify-ui <fixture-snapshot.json> <output-dir>\n       verify-ui --live <output-dir>"
+            )
+        }
+
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+
+        let fixtureURL = URL(fileURLWithPath: args[1])
+        let outDir = URL(fileURLWithPath: args[2])
+        try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+        let dataDir = DataDirectory.resolve()
+        let snapshotURL = SnapshotFile.url(in: dataDir)
+        let baseData = try Data(contentsOf: fixtureURL)
+        guard let baseObj = try JSONSerialization.jsonObject(with: baseData) as? [String: Any] else {
+            throw VerifyError.message("fixture snapshot is not a JSON object")
+        }
+        let now = (baseObj["generatedAt"] as? String).flatMap { UsageFormat.instant($0) } ?? Date()
+        let devA = "6f1c8d2e-4a3b-4c5d-9e6f-7a8b9c0d1e2f"
+
+        let zhipu: [String: Any] = [
+            "deviceId": devA,
+            "provider": "zhipu",
+            "accountKey": "slot:default",
+            "label": NSNull(),
+            "plan": "max",
+            "status": "ok",
+            "errorCode": NSNull(),
+            "observedAt": iso(now.addingTimeInterval(-60)),
+            "windows": [
+                [
+                    "id": "5h",
+                    "label": "5h",
+                    "windowSeconds": 18000,
+                    "remainingPercent": 99,
+                    "usedPercent": 1,
+                    "resetsAt": iso(now.addingTimeInterval(4 * 3600 + 20 * 60)),
+                ],
+                [
+                    "id": "7d",
+                    "label": "7d",
+                    "windowSeconds": 604800,
+                    "remainingPercent": 99,
+                    "usedPercent": 1,
+                    "resetsAt": iso(now.addingTimeInterval(5 * 86400 + 4 * 3600)),
+                ],
+                [
+                    "id": "mcp-1mo",
+                    "group": "MCP",
+                    "label": "MCP 1mo",
+                    "windowSeconds": 2592000,
+                    "remainingPercent": 99,
+                    "remaining": 3950,
+                    "limit": 4000,
+                    "resetsAt": iso(now.addingTimeInterval(18 * 86400)),
+                ],
+            ],
+            "balances": [],
+        ]
+        let codexHealthy: [String: Any] = [
+            "deviceId": devA,
+            "provider": "codex",
+            "accountKey": "acct:0123456789abcdef",
+            "label": NSNull(),
+            "plan": "prolite",
+            "status": "ok",
+            "errorCode": NSNull(),
+            "observedAt": iso(now.addingTimeInterval(-120)),
+            "windows": [
+                [
+                    "id": "7d",
+                    "label": "7d",
+                    "windowSeconds": 604800,
+                    "remainingPercent": 97,
+                    "usedPercent": 3,
+                    "resetsAt": iso(now.addingTimeInterval(6 * 86400 + 19 * 3600)),
+                ],
+            ],
+            "balances": [],
+        ]
+        let codexWarning: [String: Any] = [
+            "deviceId": devA,
+            "provider": "codex",
+            "accountKey": "acct:0123456789abcdef",
+            "label": NSNull(),
+            "plan": "prolite",
+            "status": "ok",
+            "errorCode": NSNull(),
+            "observedAt": iso(now.addingTimeInterval(-120)),
+            "windows": [
+                [
+                    "id": "7d",
+                    "label": "7d",
+                    "windowSeconds": 604800,
+                    "remainingPercent": 12,
+                    "usedPercent": 88,
+                    "resetsAt": iso(now.addingTimeInterval(1 * 86400 + 6 * 3600)),
+                ],
+            ],
+            "balances": [],
+        ]
+        let deepseekMultiCurrency: [String: Any] = [
+            "deviceId": devA,
+            "provider": "deepseek",
+            "accountKey": "slot:default",
+            "label": NSNull(),
+            "plan": NSNull(),
+            "status": "ok",
+            "errorCode": NSNull(),
+            "observedAt": iso(now.addingTimeInterval(-90)),
+            "windows": [],
+            "balances": [
+                [
+                    "id": "cny-balance",
+                    "unit": "CNY",
+                    "available": true,
+                    "unlimited": false,
+                    "remaining": 58.2,
+                ],
+                [
+                    "id": "usd-balance",
+                    "unit": "USD",
+                    "available": true,
+                    "unlimited": false,
+                    "remaining": 10.0,
+                ],
+            ],
+        ]
+        let agyHealthy: [String: Any] = [
+            "deviceId": devA,
+            "provider": "agy",
+            "accountKey": "slot:default",
+            "label": NSNull(),
+            "plan": NSNull(),
+            "status": "ok",
+            "errorCode": NSNull(),
+            "observedAt": iso(now.addingTimeInterval(-120)),
+            "windows": [
+                [
+                    "id": "Gemini-Models:gemini-weekly",
+                    "group": "Gemini Models",
+                    "label": "Weekly Limit Remaining",
+                    "windowSeconds": 604800,
+                    "remainingPercent": 95,
+                    "resetsAt": iso(now.addingTimeInterval(2 * 86400 + 10 * 3600)),
+                ],
+                [
+                    "id": "Gemini-Models:gemini-5h",
+                    "group": "Gemini Models",
+                    "label": "Five Hour Limit Remaining",
+                    "windowSeconds": 18000,
+                    "remainingPercent": 79,
+                    "resetsAt": iso(now.addingTimeInterval(1 * 3600 + 50 * 60)),
+                ],
+                [
+                    "id": "Claude-and-GPT-models:3p-weekly",
+                    "group": "Claude and GPT models",
+                    "label": "Weekly Limit Remaining",
+                    "windowSeconds": 604800,
+                    "remainingPercent": 100,
+                    "resetsAt": NSNull(),
+                ],
+                [
+                    "id": "Claude-and-GPT-models:3p-5h",
+                    "group": "Claude and GPT models",
+                    "label": "Five Hour Limit Remaining",
+                    "windowSeconds": 18000,
+                    "remainingPercent": 100,
+                    "resetsAt": NSNull(),
+                ],
+            ],
+            "balances": [],
+        ]
+        let agyError: [String: Any] = [
+            "deviceId": devA,
+            "provider": "agy",
+            "accountKey": "slot:default",
+            "label": NSNull(),
+            "plan": NSNull(),
+            "status": "error",
+            "errorCode": "timeout",
+            "observedAt": iso(now.addingTimeInterval(-120)),
+            "windows": [],
+            "balances": [],
+        ]
+
+        try makeSnapshot(base: baseData, quotas: [zhipu, codexHealthy, agyHealthy]).write(to: snapshotURL)
+        let model = MenuModel(enableHostEffects: false)
+        model.popoverWindow = .today
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.35))
+
+        let popover3 = try captureBitmap(
+            view: PopoverView(model: model, referenceNow: now),
+            width: 448,
+            height: nil,
+            outputURL: outDir.appendingPathComponent("01-popover-3dials-today.png")
+        )
+        let consoleMin = try captureBitmap(
+            view: ConsoleView(model: model, referenceNow: now),
+            width: 1080,
+            height: 740,
+            outputURL: outDir.appendingPathComponent("03-console-min-1080x740.png"),
+            settleSeconds: 0.5
+        )
+        let consoleDefault = try captureBitmap(
+            view: ConsoleView(model: model, referenceNow: now),
+            width: 1200,
+            height: 820,
+            outputURL: outDir.appendingPathComponent("04-console-1200x820.png"),
+            settleSeconds: 0.5
+        )
+        _ = try captureBitmap(
+            view: SettingsView(model: model),
+            width: 520,
+            height: 920,
+            outputURL: outDir.appendingPathComponent("05-settings-520x920.png"),
+            settleSeconds: 0.45
+        )
+
+        try makeSnapshot(base: baseData, quotas: [zhipu, codexWarning, deepseekMultiCurrency, agyError]).write(to: snapshotURL)
+        let edgeModel = MenuModel(enableHostEffects: false)
+        edgeModel.popoverWindow = .last7d
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.35))
+
+        let popover4 = try captureBitmap(
+            view: PopoverView(model: edgeModel, referenceNow: now),
+            width: 448,
+            height: nil,
+            outputURL: outDir.appendingPathComponent("02-popover-4dials-edge-7d.png")
+        )
+
+        try assertPopoverGeometry(popover3, name: "01-popover-3dials-today.png")
+        try assertPopoverGeometry(popover4, name: "02-popover-4dials-edge-7d.png")
+        try assertConsoleOuterRails(consoleMin, name: "03-console-min-1080x740.png")
+        try assertConsoleOuterRails(consoleDefault, name: "04-console-1200x820.png")
+        print("verify-ui: all pixel-rail assertions passed.")
+    }
+}

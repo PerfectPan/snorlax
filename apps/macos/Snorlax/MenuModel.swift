@@ -39,6 +39,7 @@ final class MenuModel: ObservableObject {
         "Days follow the time zone recorded in the snapshot. A bucket belongs to the local day that contains its UTC hour. In a time zone whose offset is not a whole number of hours, that assignment is an approximation."
 
     private let dataDirectory: URL
+    private let enableHostEffects: Bool
     private let client: CollectorClient
     private let watcher: SnapshotWatcher
     private let reloader: WidgetCenterReloader
@@ -48,7 +49,8 @@ final class MenuModel: ObservableObject {
     let quotaSettings: QuotaSettingsModel
     let loginItem: LoginItemModel
 
-    init() {
+    init(enableHostEffects: Bool = true) {
+        self.enableHostEffects = enableHostEffects
         let directory = DataDirectory.resolve()
         dataDirectory = directory
         let client = CollectorClient(executable: CollectorBundle.launcherURL())
@@ -223,7 +225,7 @@ final class MenuModel: ObservableObject {
     /// main actor like launch does: the login-shell probe can take its whole
     /// 5 s budget.
     func retryNodeDiscovery() {
-        guard !discoveringNode else { return }
+        guard enableHostEffects, !discoveringNode else { return }
         discoveringNode = true
         let directory = dataDirectory
         Task.detached(priority: .utility) { [weak self] in
@@ -254,6 +256,10 @@ final class MenuModel: ObservableObject {
     }
 
     private func bootstrap() {
+        guard enableHostEffects else {
+            reloadSnapshot()
+            return
+        }
         loginItem.syncIfNeeded()
         let directory = dataDirectory
         LaunchSequence.run(
@@ -270,6 +276,7 @@ final class MenuModel: ObservableObject {
     }
 
     private func publish(_ data: Data) {
+        guard enableHostEffects else { return }
         guard let container = AppGroup.containerURL() else {
             appGroupDetail = "App Group container is unavailable for this signature."
             return
@@ -287,6 +294,7 @@ final class MenuModel: ObservableObject {
     }
 
     private func noteContainer() {
+        guard enableHostEffects else { return }
         guard let container = AppGroup.containerURL() else {
             appGroupDetail = "App Group container is unavailable for this signature."
             return
@@ -299,6 +307,7 @@ final class MenuModel: ObservableObject {
     /// deleted numbers, so the App Group copy goes too. macOS protects the container, so the CLI
     /// cannot delete it; the app does when it sees the loss.
     private func removeAppGroupCopy() {
+        guard enableHostEffects else { return }
         guard let container = AppGroup.containerURL() else {
             appGroupDetail = "App Group container is unavailable for this signature."
             return
