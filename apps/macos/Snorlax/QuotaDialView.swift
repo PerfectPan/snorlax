@@ -73,9 +73,25 @@ struct QuotaDialView: View {
                     context.stroke(tick, with: .color(FieldMeterColor.tickInactive), lineWidth: 1)
                 }
 
-                strokeArc(radius: outerRadius, progress: 1.0, lineWidth: outerLineWidth, color: FieldMeterColor.vuUnlit)
-                if let progress = dial.outerProgress {
-                    strokeArc(radius: outerRadius, progress: progress, lineWidth: outerLineWidth, color: strokeColor)
+                if dial.isWarning && dial.outerProgress == nil {
+                    var errorRing = Path()
+                    errorRing.addArc(
+                        center: center,
+                        radius: outerRadius,
+                        startAngle: startAngle,
+                        endAngle: Angle.degrees(135 + sweep),
+                        clockwise: false
+                    )
+                    context.stroke(
+                        errorRing,
+                        with: .color(FieldMeterColor.accentSignal.opacity(0.75)),
+                        style: StrokeStyle(lineWidth: outerLineWidth, lineCap: .butt, dash: [4, 3.5])
+                    )
+                } else {
+                    strokeArc(radius: outerRadius, progress: 1.0, lineWidth: outerLineWidth, color: FieldMeterColor.vuUnlit)
+                    if let progress = dial.outerProgress {
+                        strokeArc(radius: outerRadius, progress: progress, lineWidth: outerLineWidth, color: strokeColor)
+                    }
                 }
                 if let inner = dial.innerProgress {
                     strokeArc(radius: innerRadius, progress: 1.0, lineWidth: innerLineWidth, color: FieldMeterColor.vuUnlit.opacity(0.65))
@@ -225,9 +241,13 @@ struct ConsoleQuotasBank: View {
     }
 
     private func dialStrip(scrollable: Bool) -> some View {
-        HStack(spacing: 0) {
+        let cellWidth: CGFloat = scrollable
+            ? 200
+            : (availableWidth - CGFloat(max(0, dials.count - 1))) / CGFloat(max(1, dials.count))
+        let showSecondary = !scrollable && cellWidth >= 310
+        return HStack(spacing: 0) {
             ForEach(Array(dials.enumerated()), id: \.element.id) { index, dial in
-                QuotaDialView(dial: dial, diameter: 62)
+                QuotaDialView(dial: dial, diameter: 62, showsSecondarySummary: showSecondary)
                     .frame(
                         minWidth: scrollable ? 200 : minDialCellWidth,
                         maxWidth: scrollable ? 200 : .infinity

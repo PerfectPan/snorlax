@@ -292,6 +292,8 @@ public struct TrendBar: Equatable, Identifiable, Sendable {
     public let avg7dUnpricedRequests: Int?
     public let hasUnknownPricingInAvg: Bool
     public let isPeak: Bool
+    public let isMissing: Bool
+    public let rollingObservedDays: Int
     public var id: String { date }
 
     public var costLabel: String {
@@ -332,14 +334,40 @@ public struct MonthlyRollup: Equatable, Identifiable, Sendable {
     public let requests: Int?
     public let unpricedRequests: Int?
     public let hasUnknownPricing: Bool
+    public let hasData: Bool
+
+    public init(
+        id: String,
+        label: String,
+        tokens: Int,
+        costUsd: Double,
+        requests: Int?,
+        unpricedRequests: Int?,
+        hasUnknownPricing: Bool,
+        hasData: Bool = true
+    ) {
+        self.id = id
+        self.label = label
+        self.tokens = tokens
+        self.costUsd = costUsd
+        self.requests = requests
+        self.unpricedRequests = unpricedRequests
+        self.hasUnknownPricing = hasUnknownPricing
+        self.hasData = hasData
+    }
 
     public var costLabel: String {
+        guard hasData else { return "—" }
         guard !hasUnknownPricing, let requests, let unpricedRequests else { return "cost n/a" }
         return UsageFormat.costLabel(
             costText: UsageFormat.cost(costUsd),
             requests: requests,
             unpricedRequests: unpricedRequests
         )
+    }
+
+    public var tokensLabel: String {
+        hasData ? UsageFormat.shortTokens(tokens) : "—"
     }
 }
 
@@ -442,6 +470,11 @@ public struct TelemetryDeck: Equatable, Sendable {
     /// Whether the patchbay agent dropdown applies and should be shown.
     public var showsPatchbayAgentFilter: Bool {
         hasBreakdown && soloAgent == nil && channels.count > 1
+    }
+
+    /// True when a specific device is selected on a legacy snapshot lacking per-device breakdown rows.
+    public var isDeviceBreakdownUnavailable: Bool {
+        !hasBreakdown && deviceScope != .all
     }
 
     public func filterPatchbay(_ filter: PatchbayFilter) -> PatchbayFilteredView {
@@ -560,10 +593,12 @@ public enum TelemetryDeckBuilder {
             activeAgentFilter = soloAgent.flatMap { id in
                 deviceEntries.contains { $0.agent == id } ? id : nil
             }
-        } else {
+        } else if effectiveDeviceScope == .all {
             activeAgentFilter = soloAgent.flatMap { id in
                 snapshot.byAgent.contains { $0.agent == id } ? id : nil
             }
+        } else {
+            activeAgentFilter = nil
         }
 
         let metrics: WindowMetrics
@@ -640,24 +675,29 @@ public enum TelemetryDeckBuilder {
                 }
             }
 
-            channels = buildChannelsFromByAgent(snapshot.byAgent, window: window)
-
-            if activeAgentFilter != nil {
+            if selectedDevice != nil {
+                channels = []
                 models = []
             } else {
-                let rawModels = buildModelsFromByModel(
-                    snapshot.byModel,
-                    window: window,
-                    unpricedOnly: unpricedOnly
-                )
-                models = sortModels(rawModels, by: sortColumn, direction: sortDirection)
+                channels = buildChannelsFromByAgent(snapshot.byAgent, window: window)
+
+                if activeAgentFilter != nil {
+                    models = []
+                } else {
+                    let rawModels = buildModelsFromByModel(
+                        snapshot.byModel,
+                        window: window,
+                        unpricedOnly: unpricedOnly
+                    )
+                    models = sortModels(rawModels, by: sortColumn, direction: sortDirection)
+                }
             }
         }
 
         let selectedDevice = selectedDeviceEntry(snapshot.byDevice, scope: effectiveDeviceScope)
-        let dailySeries = selectedDevice?.daily ?? snapshot.daily
-        let hourlyTodaySeries = selectedDevice?.hourlyToday ?? snapshot.hourlyToday
-        let hourlyProfileSeries = selectedDevice?.hourlyProfile30D ?? snapshot.hourlyProfile30D
+        let dailySeries = selectedDevice != nil ? (selectedDevice?.daily ?? []) : snapshot.daily
+        let hourlyTodaySeries = selectedDevice != nil ? (selectedDevice?.hourlyToday ?? []) : snapshot.hourlyToday
+        let hourlyProfileSeries = selectedDevice != nil ? selectedDevice?.hourlyProfile30D : snapshot.hourlyProfile30D
 
         let intradayInfo = buildIntraday(
             hourlyTodaySeries,
@@ -1122,7 +1162,7 @@ public enum TelemetryDeckBuilder {
             byDate[entry.date] = entry
         }
 
-        var history: [(date: String, short: String, tokens: Int, cost: Double, requests: Int?, unpriced: Int?)] = []
+        var history: [(date: String, short: String, tokens: Int, cost: Double, requests: Int?, unpriced: Int?, isMissing: Bool)] = []
         for offset in 0..<neededHistory {
             guard let day = calendar.date(byAdding: .day, value: offset, to: historyStart) else { continue }
             let key = keyFormatter.string(from: day)
@@ -1133,7 +1173,8 @@ public enum TelemetryDeckBuilder {
                     tokens: entry.tokens,
                     cost: entry.costUsd,
                     requests: entry.requests,
-                    unpriced: entry.unpricedRequests
+                    unpriced: entry.unpricedRequests,
+                    isMissing: false
                 ))
             } else {
                 history.append((
@@ -1142,7 +1183,8 @@ public enum TelemetryDeckBuilder {
                     tokens: 0,
                     cost: 0,
                     requests: 0,
-                    unpriced: 0
+                    unpriced: 0,
+                    isMissing: true
                 ))
             }
         }
@@ -1166,6 +1208,7 @@ public enum TelemetryDeckBuilder {
             let hasUnknownInAvg = rollingSlice.contains { $0.requests == nil || $0.unpriced == nil }
             let avgRequests = hasUnknownInAvg ? nil : rollingSlice.reduce(0) { $0 + ($1.requests ?? 0) }
             let avgUnpriced = hasUnknownInAvg ? nil : rollingSlice.reduce(0) { $0 + ($1.unpriced ?? 0) }
+            let observedDays = rollingSlice.reduce(0) { $0 + ($1.isMissing ? 0 : 1) }
             return TrendBar(
                 date: item.date,
                 shortLabel: item.short,
@@ -1177,7 +1220,9 @@ public enum TelemetryDeckBuilder {
                 avg7dRequests: avgRequests,
                 avg7dUnpricedRequests: avgUnpriced,
                 hasUnknownPricingInAvg: hasUnknownInAvg,
-                isPeak: peakIndex == idx
+                isPeak: peakIndex == idx,
+                isMissing: item.isMissing,
+                rollingObservedDays: observedDays
             )
         }
     }
@@ -1351,12 +1396,14 @@ public enum TelemetryDeckBuilder {
             var requests = 0
             var unpriced = 0
             var hasUnknownPricing = false
+            var observedDays = 0
         }
         var monthTotals: [String: MonthAccumulator] = [:]
         for entry in entries.values {
             guard let day = UsageFormat.dayDate(entry.date, timeZone: timeZone) else { continue }
             let key = monthKeyFormatter.string(from: day)
             var current = monthTotals[key, default: MonthAccumulator()]
+            current.observedDays += 1
             current.tokens += entry.tokens
             current.cost += entry.costUsd
             if let reqs = entry.requests, let unp = entry.unpricedRequests {
@@ -1381,7 +1428,8 @@ public enum TelemetryDeckBuilder {
                 costUsd: bucket.cost,
                 requests: bucket.hasUnknownPricing ? nil : bucket.requests,
                 unpricedRequests: bucket.hasUnknownPricing ? nil : bucket.unpriced,
-                hasUnknownPricing: bucket.hasUnknownPricing
+                hasUnknownPricing: bucket.hasUnknownPricing,
+                hasData: bucket.observedDays > 0
             ))
         }
 

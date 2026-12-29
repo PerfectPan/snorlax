@@ -156,7 +156,7 @@ public enum QuotaDialBuilder {
                 provider: quota.provider,
                 title: title,
                 subtitle: sub,
-                outerProgress: isUnsupported ? nil : 0.08,
+                outerProgress: nil,
                 innerProgress: nil,
                 centerText: "—",
                 notchText: notch,
@@ -172,19 +172,18 @@ public enum QuotaDialBuilder {
         if !quota.balances.isEmpty {
             return buildBalanceDial(id: id, title: title, quota: quota, balances: quota.balances)
         }
-        let fallbackNotch = quota.provider == .agy ? "AGY" : String(quota.provider.rawValue.uppercased().prefix(4))
-        let fallbackSub = quota.plan ?? "ok"
+        let fallbackSub = quota.plan.flatMap { $0.isEmpty ? nil : "\($0) · no data" } ?? "no data"
         return QuotaDial(
             id: id,
             provider: quota.provider,
             title: title,
             subtitle: fallbackSub,
-            outerProgress: 1.0,
+            outerProgress: nil,
             innerProgress: nil,
-            centerText: "OK",
-            notchText: fallbackNotch,
+            centerText: "—",
+            notchText: "N/A",
             isWarning: false,
-            detailText: "\(title)\nStatus: \(fallbackSub)"
+            detailText: "\(title)\nStatus: no quota data"
         )
     }
 
@@ -256,27 +255,34 @@ public enum QuotaDialBuilder {
         let subtitle = subtitleParts.isEmpty ? shortWindowToken(primary.window) : subtitleParts.joined(separator: " · ")
 
         let secondaryItems = sorted.dropFirst().prefix(2).map { item in
-            "\(qualifiedWindowLabel(item.window)) \(item.centerText)"
+            let label = qualifiedWindowLabel(item.window)
+            return item.expired ? "\(label) resetting" : "\(label) \(item.centerText)"
         }
         let secondarySummary = secondaryItems.isEmpty ? nil : secondaryItems.joined(separator: " · ")
 
         let header = quota.plan.flatMap { $0.isEmpty ? nil : "\(title) (\($0))" } ?? title
-        let detailLines = sorted.map { item -> String in
+        var detailLines = sorted.map { item -> String in
+            let label = qualifiedWindowLabel(item.window)
+            if item.expired {
+                return "\(label): resetting"
+            }
+            let displaysPercent = item.window.remainingPercent != nil || (item.window.limit ?? 0) > 0
             let extraCount: String
-            if !item.expired, item.window.remainingPercent != nil, let rem = item.window.remaining, rem.isFinite {
+            if displaysPercent, let rem = item.window.remaining, rem.isFinite {
                 extraCount = " (\(formatAmount(rem)) left)"
             } else {
                 extraCount = ""
             }
             let resetSuffix: String
-            if item.expired {
-                resetSuffix = " · resetting"
-            } else if let resets = item.window.resetsAt.flatMap(UsageFormat.instant), resets > now {
+            if let resets = item.window.resetsAt.flatMap(UsageFormat.instant), resets > now {
                 resetSuffix = " · resets in \(formatCountdown(resets.timeIntervalSince(now)))"
             } else {
                 resetSuffix = ""
             }
-            return "\(qualifiedWindowLabel(item.window)): \(item.centerText)\(extraCount)\(resetSuffix)"
+            return "\(label): \(item.centerText)\(extraCount)\(resetSuffix)"
+        }
+        if !quota.balances.isEmpty {
+            detailLines.append(contentsOf: rankedBalanceDetailLines(quota.balances).lines)
         }
         let detailText = ([header] + detailLines).joined(separator: "\n")
 
@@ -286,7 +292,7 @@ public enum QuotaDialBuilder {
             title: title,
             subtitle: subtitle,
             outerProgress: primary.outerProgress,
-            innerProgress: secondary.map { $0.effectiveRemaining / 100.0 },
+            innerProgress: secondary.flatMap { $0.expired ? nil : $0.effectiveRemaining / 100.0 },
             centerText: primary.centerText,
             notchText: notch,
             isWarning: primary.isWarning,
@@ -328,17 +334,37 @@ public enum QuotaDialBuilder {
         return formatAmount(rem, symbol: balanceSymbol(balance.unit))
     }
 
+    private static func rankedBalanceDetailLines(_ balances: [QuotaBalance]) -> (ranked: [(offset: Int, element: QuotaBalance)], lines: [String]) {
+        let ranked = balances.enumerated().sorted { lhs, rhs in
+            let pLeft = balancePriority(lhs.element)
+            let pRight = balancePriority(rhs.element)
+            return pLeft != pRight ? pLeft > pRight : lhs.offset < rhs.offset
+        }
+        let lines = ranked.map { item -> String in
+            let bal = item.element
+            let unitLabel = bal.unit == .credits ? "CR" : bal.unit.rawValue
+            let amountText = formatBalanceShort(bal) ?? "—"
+            var extras: [String] = []
+            if let granted = bal.granted, granted > 0 {
+                extras.append("gift \(formatAmount(granted, symbol: balanceSymbol(bal.unit)))")
+            }
+            if !bal.available {
+                extras.append("exhausted")
+            }
+            return extras.isEmpty
+                ? "\(unitLabel): \(amountText)"
+                : "\(unitLabel): \(amountText) (\(extras.joined(separator: ", ")))"
+        }
+        return (ranked, lines)
+    }
+
     private static func buildBalanceDial(
         id: String,
         title: String,
         quota: DeviceQuota,
         balances: [QuotaBalance]
     ) -> QuotaDial {
-        let ranked = balances.enumerated().sorted { lhs, rhs in
-            let pLeft = balancePriority(lhs.element)
-            let pRight = balancePriority(rhs.element)
-            return pLeft != pRight ? pLeft > pRight : lhs.offset < rhs.offset
-        }
+        let (ranked, detailLines) = rankedBalanceDetailLines(balances)
         let balance = ranked[0].element
         let secondaries = ranked.dropFirst().compactMap { formatBalanceShort($0.element) }
         let symbol = balanceSymbol(balance.unit)
@@ -362,21 +388,6 @@ public enum QuotaDialBuilder {
         }
         parts.append(contentsOf: secondaries)
         let header = quota.plan.flatMap { $0.isEmpty ? nil : "\(title) (\($0))" } ?? title
-        let detailLines = ranked.map { item -> String in
-            let bal = item.element
-            let unitLabel = bal.unit == .credits ? "CR" : bal.unit.rawValue
-            let amountText = formatBalanceShort(bal) ?? "—"
-            var extras: [String] = []
-            if let granted = bal.granted, granted > 0 {
-                extras.append("gift \(formatAmount(granted, symbol: balanceSymbol(bal.unit)))")
-            }
-            if !bal.available {
-                extras.append("exhausted")
-            }
-            return extras.isEmpty
-                ? "\(unitLabel): \(amountText)"
-                : "\(unitLabel): \(amountText) (\(extras.joined(separator: ", ")))"
-        }
         return QuotaDial(
             id: id,
             provider: quota.provider,
@@ -392,12 +403,21 @@ public enum QuotaDialBuilder {
         )
     }
 
+    private static func exactWindowDays(_ window: QuotaWindow) -> Int? {
+        guard let seconds = window.windowSeconds,
+              seconds.isFinite,
+              seconds >= 86_400,
+              seconds <= 99 * 86_400,
+              seconds.truncatingRemainder(dividingBy: 86_400) == 0 else {
+            return nil
+        }
+        return Int(seconds / 86_400)
+    }
+
     private static func shortNotchLabel(_ window: QuotaWindow) -> String {
         if window.windowSeconds == 18_000 { return "5H" }
-        if window.windowSeconds == 86_400 { return "1D" }
-        if window.windowSeconds == 604_800 { return "7D" }
-        if let seconds = window.windowSeconds, (2_419_200...2_678_400).contains(seconds) {
-            return "30D"
+        if let days = exactWindowDays(window) {
+            return "\(days)D"
         }
         let cleaned = window.label.trimmingCharacters(in: .whitespaces).uppercased()
         return String(cleaned.prefix(4))
@@ -419,10 +439,8 @@ public enum QuotaDialBuilder {
 
     private static func shortWindowToken(_ window: QuotaWindow) -> String {
         if window.windowSeconds == 18_000 { return "5h" }
-        if window.windowSeconds == 86_400 { return "1d" }
-        if window.windowSeconds == 604_800 { return "7d" }
-        if let seconds = window.windowSeconds, (2_419_200...2_678_400).contains(seconds) {
-            return "30d"
+        if let days = exactWindowDays(window) {
+            return "\(days)d"
         }
         let cleaned = window.label.trimmingCharacters(in: .whitespacesAndNewlines)
         return String(cleaned.prefix(12))

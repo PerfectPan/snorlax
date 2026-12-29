@@ -155,7 +155,7 @@ struct SettingsView: View {
                 }
             }
             SyncSection(pairing: model.pairing)
-            QuotasSection(quotas: model.quotaSettings)
+            QuotasSection(quotas: model.quotaSettings, deviceNameError: model.deviceNameError)
             Section("Launch at login") {
                 Toggle("Launch at login", isOn: Binding(
                     get: { loginItem.enabled },
@@ -350,10 +350,15 @@ private struct SyncSection: View {
 
 private struct QuotasSection: View {
     @ObservedObject var quotas: QuotaSettingsModel
+    let deviceNameError: String?
+    @State private var pendingRemoval: (provider: QuotaProvider, slot: String, fullTitle: String)?
 
     private func cliBinding(_ provider: QuotaProvider) -> Binding<Bool> {
         Binding(
-            get: { quotas.targets.first(where: { $0.provider == provider })?.enabled ?? true },
+            get: {
+                guard quotas.loaded else { return false }
+                return quotas.targets.first(where: { $0.provider == provider })?.enabled ?? true
+            },
             set: { enabled in Task { await quotas.setCliProvider(provider, enabled: enabled) } }
         )
     }
@@ -362,30 +367,65 @@ private struct QuotasSection: View {
         quotas.targets.filter { $0.kind == .api }
     }
 
+    private var controlsDisabled: Bool {
+        !quotas.loaded || quotas.loading || quotas.running
+    }
+
     var body: some View {
         Section("Quota Sources") {
+            if let loadError = quotas.loadError {
+                Text(loadError == deviceNameError ? "Unavailable until the bundled collector is reachable." : loadError)
+                    .font(FieldMeterFont.stamp)
+                    .foregroundStyle(FieldMeterColor.accentCost)
+                    .textSelection(.enabled)
+            }
+
             Toggle("Codex CLI", isOn: cliBinding(.codex))
-                .disabled(quotas.running)
+                .disabled(controlsDisabled)
             Toggle("Antigravity CLI", isOn: cliBinding(.agy))
-                .disabled(quotas.running)
+                .disabled(controlsDisabled)
 
             ForEach(Array(apiTargets.enumerated()), id: \.offset) { _, target in
                 HStack(spacing: 8) {
                     let slot = target.slot ?? "default"
                     let regionText = target.region.map { " (\($0.rawValue))" } ?? ""
                     let labelText = target.label.map { " · \($0)" } ?? ""
-                    Text("\(QuotaDialBuilder.providerDisplayName(target.provider)) · \(slot)\(regionText)\(labelText)")
+                    let fullTitle = "\(QuotaDialBuilder.providerDisplayName(target.provider)) · \(slot)\(regionText)\(labelText)"
+                    Text(fullTitle)
                         .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(fullTitle)
                     Spacer()
                     Text(target.hasKey ? "Key stored" : "Key missing")
                         .font(FieldMeterFont.stampBold)
                         .foregroundStyle(target.hasKey ? FieldMeterColor.signalGood : FieldMeterColor.accentCost)
                     Button("Remove", role: .destructive) {
-                        Task { await quotas.removeApiAccount(provider: target.provider, slot: slot) }
+                        pendingRemoval = (provider: target.provider, slot: slot, fullTitle: fullTitle)
                     }
-                    .disabled(quotas.running)
+                    .accessibilityLabel("Remove \(fullTitle)")
+                    .disabled(controlsDisabled)
                 }
             }
+        }
+        .confirmationDialog(
+            pendingRemoval.map { "Remove API key for \($0.fullTitle)?" } ?? "Remove API key?",
+            isPresented: Binding(
+                get: { pendingRemoval != nil },
+                set: { if !$0 { pendingRemoval = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let pending = pendingRemoval {
+                Button("Remove", role: .destructive) {
+                    pendingRemoval = nil
+                    Task { await quotas.removeApiAccount(provider: pending.provider, slot: pending.slot) }
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                pendingRemoval = nil
+            }
+        } message: {
+            Text("The stored key will be removed from the OS keychain.")
         }
 
         Section("Add or Update Quota API Key") {
@@ -393,26 +433,26 @@ private struct QuotasSection: View {
                 Text("Zhipu").tag(QuotaProvider.zhipu)
                 Text("DeepSeek").tag(QuotaProvider.deepseek)
             }
-            .disabled(quotas.running)
+            .disabled(controlsDisabled)
 
             if quotas.selectedProvider == .zhipu {
                 Picker("Region", selection: $quotas.selectedRegion) {
                     Text("CN (bigmodel.cn)").tag(Region.cn)
                     Text("Global (z.ai)").tag(Region.global)
                 }
-                .disabled(quotas.running)
+                .disabled(controlsDisabled)
             }
 
             TextField("Slot", text: $quotas.slotDraft)
                 .autocorrectionDisabled()
-                .disabled(quotas.running)
+                .disabled(controlsDisabled)
 
             TextField("Label (optional)", text: $quotas.labelDraft)
                 .autocorrectionDisabled()
-                .disabled(quotas.running)
+                .disabled(controlsDisabled)
 
             SecureField("API Key", text: $quotas.apiKeyDraft)
-                .disabled(quotas.running)
+                .disabled(controlsDisabled)
 
             Text("API keys are sent over stdin to the OS keychain and cleared immediately from memory when saved, failed, or when this window closes.")
                 .font(.system(size: 11.5))

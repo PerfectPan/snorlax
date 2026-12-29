@@ -10,8 +10,8 @@ struct ConsoleView: View {
     @State private var usesOuterScroll = false
     @State private var topbarWidth: CGFloat = 1200
     @State private var upperContentHeight: CGFloat = 390
-    @State private var patchbayContainerWidth: CGFloat = 700
-    @State private var patchbayScrollContentWidth: CGFloat = 700
+    @State private var patchbayContainerWidth: CGFloat = 0
+    @State private var patchbayScrollContentWidth: CGFloat = 0
     @FocusState private var patchbaySearchFocused: Bool
     @Environment(\.openWindow) private var openWindow
 
@@ -136,7 +136,7 @@ struct ConsoleView: View {
                     }
                 }
 
-                row3(deck)
+                row3(deck, bodyWidth: bodyWidth)
                     .frame(
                         maxWidth: .infinity,
                         minHeight: minRow3Height,
@@ -575,7 +575,7 @@ struct ConsoleView: View {
                         if deck.unpricedOnly {
                             Text("unpriced only")
                                 .font(FieldMeterFont.stampBold)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(FieldMeterColor.inkOnAccent)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
                                 .background(RoundedRectangle(cornerRadius: 3).fill(FieldMeterColor.accentSignal))
@@ -661,30 +661,31 @@ struct ConsoleView: View {
                     label: "Cache read",
                     value: UsageFormat.shortTokens(m.cacheReadTokens),
                     valueColor: FieldMeterColor.signalGood,
-                    sub: "\(String(format: "%.1f%%", m.cacheHitPercent)) of in"
+                    sub: "\(String(format: "%.1f%%", m.cacheHitPercent)) of in",
+                    showDivider: true
                 )
-                anatomyDivider
                 anatomyCell(
                     label: "Cache write",
                     value: UsageFormat.shortTokens(m.cacheWriteTokens),
                     valueColor: FieldMeterColor.inkPrimary,
-                    sub: "\(String(format: "%.1f%%", m.cacheWritePercent)) of in"
+                    sub: "\(String(format: "%.1f%%", m.cacheWritePercent)) of in",
+                    showDivider: true
                 )
-                anatomyDivider
                 anatomyCell(
                     label: "Uncached in",
                     value: UsageFormat.shortTokens(m.uncachedInputTokens),
                     valueColor: FieldMeterColor.accentCost,
-                    sub: "\(String(format: "%.1f%%", m.cacheMissPercent)) of in"
+                    sub: "\(String(format: "%.1f%%", m.cacheMissPercent)) of in",
+                    showDivider: true
                 )
-                anatomyDivider
                 anatomyCell(
                     label: "Output / rsn",
                     value: UsageFormat.shortTokens(m.outputTokens),
                     valueColor: FieldMeterColor.inkPrimary,
                     sub: m.reasoningTokens > 0
                         ? "\(UsageFormat.shortTokens(m.reasoningTokens)) rsn"
-                        : "\(m.tokens > 0 ? String(format: "%.2f%%", Double(m.outputTokens) / Double(m.tokens) * 100.0) : "0%")"
+                        : "\(m.tokens > 0 ? String(format: "%.2f%%", Double(m.outputTokens) / Double(m.tokens) * 100.0) : "0%")",
+                    showDivider: false
                 )
             }
         }
@@ -692,13 +693,7 @@ struct ConsoleView: View {
         .fieldMeterPlate()
     }
 
-    private var anatomyDivider: some View {
-        Rectangle()
-            .fill(FieldMeterColor.plateHairline)
-            .frame(width: 1)
-    }
-
-    private func anatomyCell(label: String, value: String, valueColor: Color, sub: String) -> some View {
+    private func anatomyCell(label: String, value: String, valueColor: Color, sub: String, showDivider: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
                 .font(FieldMeterFont.stamp)
@@ -718,6 +713,13 @@ struct ConsoleView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 11)
         .padding(.vertical, 6)
+        .overlay(alignment: .trailing) {
+            if showDivider {
+                Rectangle()
+                    .fill(FieldMeterColor.plateHairline)
+                    .frame(width: 1)
+            }
+        }
     }
 
     private func efficiencyModule(_ deck: TelemetryDeck) -> some View {
@@ -730,7 +732,11 @@ struct ConsoleView: View {
                     valueColor: m.cacheHitPercent > 0 ? FieldMeterColor.signalGood : FieldMeterColor.inkPrimary,
                     sub: "Eff \(m.costPerMillionText)"
                 )
-                effDivider
+                .overlay(alignment: .trailing) {
+                    Rectangle()
+                        .fill(FieldMeterColor.moduleDivider)
+                        .frame(width: 1)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Output speed")
                         .font(FieldMeterFont.stamp)
@@ -759,8 +765,12 @@ struct ConsoleView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 11)
                 .padding(.vertical, 9)
+                .overlay(alignment: .trailing) {
+                    Rectangle()
+                        .fill(FieldMeterColor.moduleDivider)
+                        .frame(width: 1)
+                }
                 .help("Weighted output tokens per second across timed requests")
-                effDivider
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Peak / off-peak")
                         .font(FieldMeterFont.stamp)
@@ -802,19 +812,12 @@ struct ConsoleView: View {
             CacheRulerView(
                 hitPercent: m.cacheHitPercent,
                 writePercent: m.cacheWritePercent,
-                missPercent: m.cacheMissPercent,
-                effCostPerMillionText: m.costPerMillionText
+                missPercent: m.cacheMissPercent
             )
             .padding(EdgeInsets(top: 10, leading: 12, bottom: 9, trailing: 12))
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .fieldMeterModule(padding: EdgeInsets())
-    }
-
-    private var effDivider: some View {
-        Rectangle()
-            .fill(FieldMeterColor.moduleDivider)
-            .frame(width: 1)
     }
 
     private func effCell(label: String, value: String, valueColor: Color, sub: String) -> some View {
@@ -843,7 +846,8 @@ struct ConsoleView: View {
     // MARK: - Row 2: 30d Chart + 24h Profile (1.04fr) | 180d Heatmap + 6m Rollup (1.12fr)
 
     private func row2(_ deck: TelemetryDeck, bodyHeight: CGFloat) -> some View {
-        let maxHeatmapCellHeight = 18.5 + max(0, bodyHeight - 776) * 0.05
+        let baseCell: CGFloat = deck.quotaDials.isEmpty ? 17.5 : 13.5
+        let maxHeatmapCellHeight = baseCell + max(0, bodyHeight - 776) * 0.075
         return ProportionalHStack(ratios: [1.04, 1.12], spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
                 ConsoleDailyTrendSection(bars: deck.recent30dBars)
@@ -877,7 +881,7 @@ struct ConsoleView: View {
 
     // MARK: - Row 3: Left Rack (416pt) | 9-column Model Patchbay
 
-    private func row3(_ deck: TelemetryDeck) -> some View {
+    private func row3(_ deck: TelemetryDeck, bodyWidth: CGFloat) -> some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(spacing: 8) {
                 channelsModule(deck)
@@ -888,7 +892,7 @@ struct ConsoleView: View {
             .frame(width: 416)
             .frame(maxHeight: .infinity)
 
-            patchbayModule(deck)
+            patchbayModule(deck, estimatedWidth: max(590, bodyWidth - 20 - 416 - 10 - 14))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -910,7 +914,13 @@ struct ConsoleView: View {
             .padding(.trailing, 4)
             .padding(.bottom, 1)
 
-            if deck.channels.isEmpty {
+            if deck.isDeviceBreakdownUnavailable {
+                Text("Per-device breakdown is unavailable in this snapshot.")
+                    .font(FieldMeterFont.stamp)
+                    .foregroundStyle(FieldMeterColor.inkMuted)
+                    .padding(.vertical, 4)
+                Spacer(minLength: 0)
+            } else if deck.channels.isEmpty {
                 Text("No active channels in this window.")
                     .font(FieldMeterFont.stamp)
                     .foregroundStyle(FieldMeterColor.inkMuted)
@@ -918,10 +928,10 @@ struct ConsoleView: View {
                 Spacer(minLength: 0)
             } else {
                 ScrollView(.vertical, showsIndicators: true) {
-                    LazyVStack(spacing: 4) {
+                    LazyVStack(spacing: 3) {
                         ForEach(Array(deck.channels.enumerated()), id: \.element.id) { index, row in
                             let isSolo = model.soloAgent == row.agentId
-                            VStack(spacing: 4) {
+                            VStack(spacing: 3) {
                                 HStack(spacing: 6) {
                                     Text(row.displayName)
                                         .font(FieldMeterFont.tableRowBold)
@@ -953,7 +963,7 @@ struct ConsoleView: View {
                                     } label: {
                                         Text("Solo")
                                             .font(FieldMeterFont.stampBold)
-                                            .foregroundStyle(isSolo ? Color.white : FieldMeterColor.inkPrimary)
+                                            .foregroundStyle(isSolo ? FieldMeterColor.inkOnAccent : FieldMeterColor.inkPrimary)
                                             .frame(width: 40)
                                             .padding(.vertical, 1.5)
                                             .background(
@@ -982,7 +992,7 @@ struct ConsoleView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .fieldMeterModule(padding: EdgeInsets(top: 6, leading: 11, bottom: 8, trailing: 7))
+        .fieldMeterModule(padding: EdgeInsets(top: 6, leading: 11, bottom: 6, trailing: 7))
     }
 
     private func devicesModule(_ deck: TelemetryDeck) -> some View {
@@ -1005,9 +1015,9 @@ struct ConsoleView: View {
                     .foregroundStyle(FieldMeterColor.inkMuted)
                     .padding(.vertical, 4)
             } else {
-                let deviceRowsContent = LazyVStack(spacing: 4) {
+                let deviceRowsContent = LazyVStack(spacing: 3) {
                     ForEach(Array(deck.devices.enumerated()), id: \.element.id) { index, dev in
-                        VStack(spacing: 4) {
+                        VStack(spacing: 3) {
                             HStack(spacing: 6) {
                                 HStack(spacing: 5) {
                                     Circle()
@@ -1069,10 +1079,10 @@ struct ConsoleView: View {
                 }
             }
         }
-        .fieldMeterModule(padding: EdgeInsets(top: 8, leading: 11, bottom: 8, trailing: 11))
+        .fieldMeterModule(padding: EdgeInsets(top: 6, leading: 11, bottom: 6, trailing: 11))
     }
 
-    private func patchbayModule(_ deck: TelemetryDeck) -> some View {
+    private func patchbayModule(_ deck: TelemetryDeck, estimatedWidth: CGFloat) -> some View {
         let showAgentMenu = deck.showsPatchbayAgentFilter
         let effectiveFilter = PatchbayFilter(
             query: model.patchbayFilter.query,
@@ -1082,10 +1092,13 @@ struct ConsoleView: View {
         let filtered = deck.filterPatchbay(effectiveFilter)
         let total = filtered.summary
         let isFiltered = effectiveFilter.isActive
-        let scrollbarWidth: CGFloat = filtered.rows.isEmpty
+        let measuredWidth = patchbayContainerWidth > 0 ? patchbayContainerWidth : estimatedWidth
+        let scrollbarWidth: CGFloat = filtered.rows.isEmpty || patchbayScrollContentWidth <= 0
             ? 0
-            : min(24, max(0, patchbayContainerWidth - patchbayScrollContentWidth))
+            : min(24, max(0, measuredWidth - patchbayScrollContentWidth))
         let trailingInset: CGFloat = 8 + scrollbarWidth
+        let contentWidth = max(480, measuredWidth - trailingInset)
+        let columns = PatchbayColumnLayout(availableWidth: contentWidth)
         let headerTitle = isFiltered
             ? "Model patchbay · \(filtered.rows.count)/\(deck.models.count)"
             : "Model patchbay · \(deck.models.count) model\(deck.models.count == 1 ? "" : "s")"
@@ -1185,17 +1198,18 @@ struct ConsoleView: View {
             .padding(.bottom, 3)
 
             // Pinned table header
-            HStack(spacing: 4) {
-                sortHeader("Model", .model, alignment: .leading, width: nil)
-                sortHeader("Agent", .agent, alignment: .leading, width: 82)
-                sortHeader("Share", .share, alignment: .trailing, width: 48)
-                sortHeader("In", .input, alignment: .trailing, width: 50)
-                sortHeader("Hit%", .cacheHit, alignment: .trailing, width: 44)
-                sortHeader("Out", .output, alignment: .trailing, width: 46)
-                sortHeader("T/s", .tps, alignment: .trailing, width: 52)
+            HStack(spacing: columns.spacing) {
+                sortHeader("Model", .model, alignment: .leading, width: columns.modelWidth)
+                sortHeader("Agent", .agent, alignment: .leading, width: columns.agentWidth)
+                Spacer(minLength: 4)
+                sortHeader("Share", .share, alignment: .trailing, width: columns.shareWidth)
+                sortHeader("In", .input, alignment: .trailing, width: columns.inputWidth)
+                sortHeader("Hit%", .cacheHit, alignment: .trailing, width: columns.hitWidth)
+                sortHeader("Out", .output, alignment: .trailing, width: columns.outputWidth)
+                sortHeader("T/s", .tps, alignment: .trailing, width: columns.tpsWidth)
                     .help("Weighted output tokens per second across timed requests")
-                sortHeader("Req", .requests, alignment: .trailing, width: 54)
-                sortHeader("USD", .cost, alignment: .trailing, width: 62)
+                sortHeader("Req", .requests, alignment: .trailing, width: columns.reqWidth)
+                sortHeader("USD", .cost, alignment: .trailing, width: columns.usdWidth)
             }
             .padding(.bottom, 4)
             .overlay(alignment: .bottom) {
@@ -1205,7 +1219,14 @@ struct ConsoleView: View {
             }
             .padding(.trailing, trailingInset)
 
-            if filtered.rows.isEmpty {
+            if deck.isDeviceBreakdownUnavailable {
+                Text("Per-device breakdown is unavailable in this snapshot.")
+                    .font(FieldMeterFont.tableRow)
+                    .foregroundStyle(FieldMeterColor.inkMuted)
+                    .padding(.vertical, 12)
+                    .padding(.trailing, trailingInset)
+                Spacer(minLength: 0)
+            } else if filtered.rows.isEmpty {
                 HStack(spacing: 10) {
                     Text(isFiltered ? "No models match the patchbay filter." : "No models match the active filters.")
                         .font(FieldMeterFont.tableRow)
@@ -1232,7 +1253,7 @@ struct ConsoleView: View {
                             )
                         LazyVStack(spacing: 0) {
                             ForEach(Array(filtered.rows.enumerated()), id: \.element.id) { index, row in
-                                PatchbayRowView(row: row, compactDollar: compactDollar(row.metrics))
+                                PatchbayRowView(row: row, compactDollar: compactDollar(row.metrics), columns: columns)
                                 if index < filtered.rows.count - 1 {
                                     Rectangle()
                                         .fill(Color(hex: 0xE0DFD7))
@@ -1252,28 +1273,29 @@ struct ConsoleView: View {
             }
 
             // Pinned footer: Total / weighted (or Filtered / weighted)
-            HStack(spacing: 4) {
+            HStack(spacing: columns.spacing) {
                 Text(isFiltered ? "Filtered / weighted" : "Total / weighted")
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(width: columns.modelWidth, alignment: .leading)
                 Text("")
-                    .frame(width: 82, alignment: .leading)
+                    .frame(width: columns.agentWidth, alignment: .leading)
+                Spacer(minLength: 4)
                 Text(shareFooterText)
-                    .frame(width: 48, alignment: .trailing)
+                    .frame(width: columns.shareWidth, alignment: .trailing)
                 Text(UsageFormat.shortTokens(total.inputTokens))
-                    .frame(width: 50, alignment: .trailing)
+                    .frame(width: columns.inputWidth, alignment: .trailing)
                 Text(total.inputTokens > 0 ? String(format: "%.1f%%", total.cacheHitPercent) : "—")
                     .foregroundStyle(total.cacheHitPercent > 0 ? FieldMeterColor.signalGood : FieldMeterColor.inkPrimary)
-                    .frame(width: 44, alignment: .trailing)
+                    .frame(width: columns.hitWidth, alignment: .trailing)
                 Text(UsageFormat.shortTokens(total.outputTokens))
-                    .frame(width: 46, alignment: .trailing)
+                    .frame(width: columns.outputWidth, alignment: .trailing)
                 Text(UsageFormat.compactTokensPerSecond(total.tokensPerSecond))
                     .foregroundStyle(total.tokensPerSecond != nil ? FieldMeterColor.signalGood : FieldMeterColor.inkMuted)
-                    .frame(width: 52, alignment: .trailing)
+                    .frame(width: columns.tpsWidth, alignment: .trailing)
                 Text(total.requests.formatted(.number.locale(Locale(identifier: "en_US"))))
-                    .frame(width: 54, alignment: .trailing)
+                    .frame(width: columns.reqWidth, alignment: .trailing)
                 Text(compactDollar(total))
                     .foregroundStyle(FieldMeterColor.accentCost)
-                    .frame(width: 62, alignment: .trailing)
+                    .frame(width: columns.usdWidth, alignment: .trailing)
             }
             .font(FieldMeterFont.tableRowBold)
             .foregroundStyle(FieldMeterColor.inkPrimary)
@@ -1394,7 +1416,10 @@ private struct ConsoleDailyTrendSection: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(hoveredDailyBar.map { bar in
-                    "\(bar.date) · \(bar.costLabel) · \(UsageFormat.shortTokens(bar.tokens)) · 7d avg \(bar.avg7dCostText)"
+                    if bar.isMissing {
+                        return "\(bar.date) · no data in snapshot"
+                    }
+                    return "\(bar.date) · \(bar.costLabel) · \(UsageFormat.shortTokens(bar.tokens)) · 7d avg \(bar.avg7dCostText)"
                 } ?? "30-day spend + 7d avg · Hover bar to inspect")
                 .font(FieldMeterFont.stampBold)
                 .foregroundStyle(hoveredDailyBar != nil ? FieldMeterColor.inkPrimary : FieldMeterColor.inkSecondary)
@@ -1409,13 +1434,44 @@ private struct ConsoleDailyTrendSection: View {
     }
 }
 
+private struct PatchbayColumnLayout {
+    let spacing: CGFloat
+    let modelWidth: CGFloat
+    let agentWidth: CGFloat
+    let shareWidth: CGFloat
+    let inputWidth: CGFloat
+    let hitWidth: CGFloat
+    let outputWidth: CGFloat
+    let tpsWidth: CGFloat
+    let reqWidth: CGFloat
+    let usdWidth: CGFloat
+
+    init(availableWidth: CGFloat) {
+        let extra = max(0, availableWidth - 730)
+        spacing = extra > 0 ? min(14, 4 + extra * 0.025) : 4
+        shareWidth = extra > 0 ? min(68, 48 + extra * 0.04) : 48
+        inputWidth = extra > 0 ? min(74, 50 + extra * 0.045) : 50
+        hitWidth = extra > 0 ? min(64, 44 + extra * 0.04) : 44
+        outputWidth = extra > 0 ? min(68, 46 + extra * 0.04) : 46
+        tpsWidth = extra > 0 ? min(72, 52 + extra * 0.04) : 52
+        reqWidth = extra > 0 ? min(78, 54 + extra * 0.045) : 54
+        usdWidth = extra > 0 ? min(88, 62 + extra * 0.05) : 62
+        agentWidth = extra > 0 ? min(130, 84 + extra * 0.08) : 84
+        let fixedNumeric = shareWidth + inputWidth + hitWidth + outputWidth + tpsWidth + reqWidth + usdWidth
+        let gaps = spacing * 9 + 4
+        let remaining = availableWidth - fixedNumeric - agentWidth - gaps
+        modelWidth = min(300, max(100, remaining))
+    }
+}
+
 private struct PatchbayRowView: View {
     let row: ModelRow
     let compactDollar: String
+    let columns: PatchbayColumnLayout
     @State private var hovering = false
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: columns.spacing) {
             HStack(spacing: 5) {
                 Text(row.model)
                     .font(FieldMeterFont.tableRowBold)
@@ -1425,69 +1481,71 @@ private struct PatchbayRowView: View {
                 if row.metrics.unpricedRequests > 0 {
                     Text(UsageFormat.shortTokens(row.metrics.unpricedRequests))
                         .font(FieldMeterFont.stampBold)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(FieldMeterColor.inkOnAccent)
                         .padding(.horizontal, 4)
                         .padding(.vertical, 0.5)
                         .background(RoundedRectangle(cornerRadius: 3).fill(FieldMeterColor.accentSignal))
                         .help("\(row.metrics.unpricedRequests) unpriced request(s)")
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(width: columns.modelWidth, alignment: .leading)
 
             Text(row.agentName)
                 .font(FieldMeterFont.tableRow)
                 .foregroundStyle(FieldMeterColor.inkMuted)
                 .lineLimit(1)
-                .frame(width: 82, alignment: .leading)
+                .frame(width: columns.agentWidth, alignment: .leading)
+
+            Spacer(minLength: 4)
 
             Text(String(format: "%.1f%%", row.sharePercent))
                 .font(FieldMeterFont.tableRow)
                 .foregroundStyle(FieldMeterColor.inkPrimary)
                 .monospacedDigit()
                 .lineLimit(1)
-                .frame(width: 48, alignment: .trailing)
+                .frame(width: columns.shareWidth, alignment: .trailing)
 
             Text(UsageFormat.shortTokens(row.metrics.inputTokens))
                 .font(FieldMeterFont.tableRow)
                 .foregroundStyle(FieldMeterColor.inkPrimary)
                 .monospacedDigit()
                 .lineLimit(1)
-                .frame(width: 50, alignment: .trailing)
+                .frame(width: columns.inputWidth, alignment: .trailing)
 
             Text(row.metrics.inputTokens > 0 ? String(format: "%.1f%%", row.metrics.cacheHitPercent) : "—")
                 .font(FieldMeterFont.tableRow)
                 .foregroundStyle(row.metrics.cacheHitPercent > 0 ? FieldMeterColor.signalGood : FieldMeterColor.inkMuted)
                 .monospacedDigit()
                 .lineLimit(1)
-                .frame(width: 44, alignment: .trailing)
+                .frame(width: columns.hitWidth, alignment: .trailing)
 
             Text(UsageFormat.shortTokens(row.metrics.outputTokens))
                 .font(FieldMeterFont.tableRow)
                 .foregroundStyle(FieldMeterColor.inkPrimary)
                 .monospacedDigit()
                 .lineLimit(1)
-                .frame(width: 46, alignment: .trailing)
+                .frame(width: columns.outputWidth, alignment: .trailing)
 
             Text(UsageFormat.compactTokensPerSecond(row.metrics.tokensPerSecond))
                 .font(FieldMeterFont.tableRow)
                 .foregroundStyle(row.metrics.tokensPerSecond != nil ? FieldMeterColor.signalGood : FieldMeterColor.inkMuted)
                 .monospacedDigit()
                 .lineLimit(1)
-                .frame(width: 52, alignment: .trailing)
+                .frame(width: columns.tpsWidth, alignment: .trailing)
 
             Text(row.metrics.requests.formatted(.number.locale(Locale(identifier: "en_US"))))
                 .font(FieldMeterFont.tableRow)
                 .foregroundStyle(FieldMeterColor.inkPrimary)
                 .monospacedDigit()
                 .lineLimit(1)
-                .frame(width: 54, alignment: .trailing)
+                .frame(width: columns.reqWidth, alignment: .trailing)
 
             Text(compactDollar)
                 .font(FieldMeterFont.tableRowBold)
                 .foregroundStyle(FieldMeterColor.inkPrimary)
                 .monospacedDigit()
                 .lineLimit(1)
-                .frame(width: 62, alignment: .trailing)
+                .frame(width: columns.usdWidth, alignment: .trailing)
         }
         .padding(.vertical, 2.5)
         .background(hovering ? FieldMeterColor.rowHover : Color.clear)

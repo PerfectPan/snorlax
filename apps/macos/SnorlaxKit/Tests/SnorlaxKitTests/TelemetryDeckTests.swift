@@ -144,6 +144,11 @@ final class TelemetryDeckTests: XCTestCase {
         XCTAssertEqual(UsageFormat.compactTokensPerSecond(99.95), "100")
         XCTAssertEqual(UsageFormat.compactTokensPerSecond(9_999.5), "10.0K")
         XCTAssertEqual(UsageFormat.compactTokensPerSecond(12_460), "12.5K")
+        XCTAssertEqual(UsageFormat.compactTokensPerSecond(99_950), "100K")
+        XCTAssertEqual(UsageFormat.compactTokensPerSecond(999_500), "1.0M")
+        XCTAssertEqual(UsageFormat.compactTokensPerSecond(10_000_000), "10M")
+        XCTAssertEqual(UsageFormat.compactTokensPerSecond(1_200_000_000), "1.2B")
+        XCTAssertEqual(UsageFormat.compactTokensPerSecond(10_000_000_000_000), ">999B")
     }
 
     func testCrossFilteringAndAllNineSortColumns() {
@@ -282,6 +287,7 @@ final class TelemetryDeckTests: XCTestCase {
 
         XCTAssertFalse(deck.hasBreakdown)
         XCTAssertFalse(deck.hasLast180d)
+        XCTAssertFalse(deck.isDeviceBreakdownUnavailable)
         XCTAssertEqual(deck.metrics.tokens, 3_000)
         XCTAssertEqual(deck.metrics.cacheWriteTokens, 0)
         XCTAssertNil(deck.metrics.tokensPerSecond)
@@ -290,6 +296,31 @@ final class TelemetryDeckTests: XCTestCase {
         XCTAssertEqual(deck.models.first?.agentName, "—")
         XCTAssertFalse(deck.hasProfile24h)
         XCTAssertNil(deck.decodeFailuresLine)
+
+        let zero = makeWindowTotal()
+        let twoDeviceSnapshot = makeSnapshot(
+            breakdown: nil,
+            byDevice: [
+                ByDevice(daily: nil, deviceId: "local-1", hourlyProfile30D: nil, hourlyToday: nil, isThisDevice: true, last180D: nil, last30D: zero, last7D: zero, lastPushAt: nil, name: "Idle Mac", today: zero),
+                ByDevice(daily: nil, deviceId: "remote-2", hourlyProfile30D: nil, hourlyToday: nil, isThisDevice: false, last180D: nil, last30D: totals.last30D, last7D: totals.last7D, lastPushAt: nil, name: "Busy Mac", today: totals.today)
+            ],
+            byAgent: agents,
+            byModel: models,
+            totals: totals
+        )
+        let scopedDeck = TelemetryDeckBuilder.build(
+            snapshot: twoDeviceSnapshot,
+            window: .today,
+            deviceScope: .device("local-1"),
+            soloAgent: "codex",
+            now: UsageFormat.instant("2026-06-15T14:30:00Z")!,
+            timeZone: utc
+        )
+        XCTAssertTrue(scopedDeck.isDeviceBreakdownUnavailable)
+        XCTAssertEqual(scopedDeck.metrics.tokens, 0)
+        XCTAssertTrue(scopedDeck.channels.isEmpty)
+        XCTAssertTrue(scopedDeck.models.isEmpty)
+        XCTAssertNil(scopedDeck.soloAgent)
     }
 
     func testDecodeFailuresLineFormatsSortedAgentCounts() {
@@ -341,6 +372,7 @@ final class TelemetryDeckTests: XCTestCase {
         XCTAssertEqual(timeoutDial.centerText, "—")
         XCTAssertEqual(timeoutDial.notchText, "ERR")
         XCTAssertEqual(timeoutDial.subtitle, "timeout")
+        XCTAssertNil(timeoutDial.outerProgress)
         XCTAssertTrue(timeoutDial.isWarning)
 
         let unauthQuota = DeviceQuota(
@@ -359,6 +391,7 @@ final class TelemetryDeckTests: XCTestCase {
         XCTAssertEqual(unauthDial.centerText, "—")
         XCTAssertEqual(unauthDial.notchText, "AUTH")
         XCTAssertEqual(unauthDial.subtitle, "sign in")
+        XCTAssertNil(unauthDial.outerProgress)
         XCTAssertTrue(unauthDial.isWarning)
 
         let unsupportedQuota = DeviceQuota(
@@ -448,7 +481,7 @@ final class TelemetryDeckTests: XCTestCase {
         )
         let expiredMcpDial = QuotaDialBuilder.dial(for: expiredMcp, now: now)
         XCTAssertEqual(expiredMcpDial.centerText, "100%")
-        XCTAssertTrue(expiredMcpDial.detailText.contains("MCP 30d: 100% · resetting"))
+        XCTAssertTrue(expiredMcpDial.detailText.contains("MCP 30d: resetting"))
         XCTAssertFalse(expiredMcpDial.detailText.contains("0 left"))
     }
 
@@ -496,9 +529,21 @@ final class TelemetryDeckTests: XCTestCase {
         XCTAssertEqual(hm.monthlyRollup.count, 6)
         XCTAssertEqual(hm.monthlyRollup.last?.label, "JUN")
         XCTAssertEqual(hm.monthlyRollup.last?.tokens, 360)
+        XCTAssertEqual(hm.monthlyRollup.last?.tokensLabel, "360")
         XCTAssertEqual(hm.monthlyRollup.last?.costLabel, "$36.00")
+        XCTAssertTrue(hm.monthlyRollup.last?.hasData ?? false)
         XCTAssertEqual(hm.total180dCostLabel, "$36.00")
         XCTAssertEqual(hm.monthlyRollup.first?.label, "JAN")
+        XCTAssertFalse(hm.monthlyRollup.first?.hasData ?? true)
+        XCTAssertEqual(hm.monthlyRollup.first?.costLabel, "—")
+        XCTAssertEqual(hm.monthlyRollup.first?.tokensLabel, "—")
+
+        let jun06 = deck.recent30dBars.first { $0.date == "2026-06-06" }
+        XCTAssertTrue(jun06?.isMissing ?? false)
+        XCTAssertEqual(jun06?.rollingObservedDays, 0)
+        let jun07 = deck.recent30dBars.first { $0.date == "2026-06-07" }
+        XCTAssertFalse(jun07?.isMissing ?? true)
+        XCTAssertEqual(jun07?.rollingObservedDays, 1)
     }
 
     func testSoloAgentRemainsActiveWhenSwitchingToEmptyWindow() {
@@ -1055,5 +1100,136 @@ final class TelemetryDeckTests: XCTestCase {
         XCTAssertFalse(dialLowCny.isWarning)
         XCTAssertEqual(dialLowCny.centerText, "$20")
         XCTAssertTrue(dialLowCny.subtitle.contains("¥1"))
+    }
+
+    func testQuotaDialAuditEdgeCases() {
+        let now = UsageFormat.instant("2026-06-15T14:30:00Z")!
+        let devA = "6f1c8d2e-4a3b-4c5d-9e6f-7a8b9c0d1e2f"
+
+        // 1. Mixed windows + balances preserve balance lines in tooltip.
+        let mixed = DeviceQuota(
+            accountKey: "acct:0123456789abcdef",
+            balances: [
+                QuotaBalance(available: true, granted: nil, id: "credits", limit: nil, remaining: 42.5, toppedUp: nil, unit: .credits, unlimited: false)
+            ],
+            deviceId: devA,
+            errorCode: nil,
+            label: nil,
+            observedAt: "2026-06-15T14:25:00Z",
+            plan: "pro",
+            provider: .codex,
+            status: .ok,
+            windows: [
+                QuotaWindow(group: nil, id: "5h", label: "5h", limit: nil, remaining: nil, remainingPercent: 73, resetsAt: "2026-06-15T17:00:00Z", unit: nil, used: nil, usedPercent: 27, windowSeconds: 18_000),
+                QuotaWindow(group: nil, id: "7d", label: "7d", limit: nil, remaining: nil, remainingPercent: 50, resetsAt: "2026-06-20T00:00:00Z", unit: nil, used: nil, usedPercent: 50, windowSeconds: 604_800)
+            ]
+        )
+        let mixedDial = QuotaDialBuilder.dial(for: mixed, now: now)
+        XCTAssertTrue(mixedDial.detailText.contains("7d: 50%"))
+        XCTAssertTrue(mixedDial.detailText.contains("5h: 73%"))
+        XCTAssertTrue(mixedDial.detailText.contains("CR: 42.5"))
+
+        // 2. Live primary + expired secondary reports "resetting", not "100%".
+        let liveWithExpiredSecondary = DeviceQuota(
+            accountKey: "slot:default",
+            balances: [],
+            deviceId: devA,
+            errorCode: nil,
+            label: nil,
+            observedAt: "2026-06-15T10:00:00Z",
+            plan: "max",
+            provider: .zhipu,
+            status: .ok,
+            windows: [
+                QuotaWindow(group: nil, id: "5h", label: "5h", limit: nil, remaining: nil, remainingPercent: 40, resetsAt: "2026-06-15T16:00:00Z", unit: nil, used: nil, usedPercent: 60, windowSeconds: 18_000),
+                QuotaWindow(group: nil, id: "7d", label: "7d", limit: nil, remaining: nil, remainingPercent: 0, resetsAt: "2026-06-15T14:00:00Z", unit: nil, used: nil, usedPercent: 100, windowSeconds: 604_800)
+            ]
+        )
+        let secDial = QuotaDialBuilder.dial(for: liveWithExpiredSecondary, now: now)
+        XCTAssertEqual(secDial.centerText, "40%")
+        XCTAssertNil(secDial.innerProgress)
+        XCTAssertEqual(secDial.secondarySummary, "7d resetting")
+        XCTAssertTrue(secDial.detailText.contains("7d: resetting"))
+        XCTAssertFalse(secDial.detailText.contains("7d: 100%"))
+        XCTAssertTrue(secDial.accessibilitySummary.contains("7d resetting"))
+
+        // 3. Derived percentage window retains finite remaining count in tooltip.
+        let derived = DeviceQuota(
+            accountKey: "slot:default",
+            balances: [],
+            deviceId: devA,
+            errorCode: nil,
+            label: nil,
+            observedAt: "2026-06-15T14:25:00Z",
+            plan: "max",
+            provider: .zhipu,
+            status: .ok,
+            windows: [
+                QuotaWindow(group: "MCP", id: "mcp-30d", label: "MCP 30d", limit: 4_000, remaining: 3_950, remainingPercent: nil, resetsAt: "2026-07-15T14:30:00Z", unit: .requests, used: 50, usedPercent: nil, windowSeconds: 2_592_000)
+            ]
+        )
+        let derivedDial = QuotaDialBuilder.dial(for: derived, now: now)
+        XCTAssertEqual(derivedDial.centerText, "99%")
+        XCTAssertTrue(derivedDial.detailText.contains("MCP 30d: 99% (3950 left)"))
+
+        // 4. Exact day durations (28, 29, 30, 31) never collapse onto 30D/30d.
+        for days in [28, 29, 30, 31] {
+            let quota = DeviceQuota(
+                accountKey: "slot:default",
+                balances: [],
+                deviceId: devA,
+                errorCode: nil,
+                label: nil,
+                observedAt: "2026-06-15T14:25:00Z",
+                plan: nil,
+                provider: .zhipu,
+                status: .ok,
+                windows: [
+                    QuotaWindow(group: nil, id: "w-\(days)", label: "\(days)d", limit: nil, remaining: nil, remainingPercent: 80, resetsAt: nil, unit: nil, used: nil, usedPercent: 20, windowSeconds: Double(days * 86_400))
+                ]
+            )
+            let dial = QuotaDialBuilder.dial(for: quota, now: now)
+            XCTAssertEqual(dial.notchText, "\(days)D")
+            XCTAssertTrue(dial.detailText.contains("\(days)d: 80%"))
+        }
+
+        // 5. Empty ok Antigravity fallback uses neutral no-data state without "AGY".
+        let emptyAgy = DeviceQuota(
+            accountKey: "slot:default",
+            balances: [],
+            deviceId: devA,
+            errorCode: nil,
+            label: nil,
+            observedAt: "2026-06-15T14:25:00Z",
+            plan: nil,
+            provider: .agy,
+            status: .ok,
+            windows: []
+        )
+        let emptyDial = QuotaDialBuilder.dial(for: emptyAgy, now: now)
+        XCTAssertNil(emptyDial.outerProgress)
+        XCTAssertEqual(emptyDial.centerText, "—")
+        XCTAssertEqual(emptyDial.notchText, "N/A")
+        XCTAssertEqual(emptyDial.subtitle, "no data")
+        XCTAssertFalse(emptyDial.isWarning)
+        XCTAssertFalse(emptyDial.accessibilitySummary.contains("AGY"))
+
+        // 6. Oversized finite whole-day duration never traps on Int conversion.
+        let hugeWindow = DeviceQuota(
+            accountKey: "slot:default",
+            balances: [],
+            deviceId: devA,
+            errorCode: nil,
+            label: nil,
+            observedAt: "2026-06-15T14:25:00Z",
+            plan: nil,
+            provider: .zhipu,
+            status: .ok,
+            windows: [
+                QuotaWindow(group: nil, id: "huge", label: "Custom", limit: nil, remaining: nil, remainingPercent: 50, resetsAt: nil, unit: nil, used: nil, usedPercent: 50, windowSeconds: 1e30)
+            ]
+        )
+        let hugeDial = QuotaDialBuilder.dial(for: hugeWindow, now: now)
+        XCTAssertEqual(hugeDial.notchText, "CUST")
     }
 }

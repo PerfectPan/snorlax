@@ -15,10 +15,10 @@ colors:
   well-border: "#C9C8BF"
   ink-primary: "#1A1B18"
   ink-muted: "#56574F"
-  accent-cost: "#E04600"
+  accent-cost: "#9E2F00"
   accent-signal: "#FF4F00"
   accent-signal-lip: "#B83800"
-  signal-good: "#1A7F37"
+  signal-good: "#116329"
   bar-lit: "#2DA44E"
   bar-write: "#94A3B8"
   heatmap-plate: "#FAF9F6"
@@ -81,7 +81,7 @@ components:
     padding: "7px 6px"
   button-cap-primary:
     backgroundColor: "{colors.accent-signal}"
-    textColor: "#FFFFFF"
+    textColor: "#111210"
     typography: "{typography.stamp}"
     rounded: "{rounded.control}"
     padding: "7px 6px"
@@ -140,12 +140,12 @@ The palette stays neutral and paper-bright so only spend anomalies, active contr
 ### Primary
 
 - **Signal Orange** (`#FF4F00`): Active primary keycap fill, active window top border, peak chart bar, `NOW` marker, `Solo` button active fill, unpriced badge, and brand LED indicator.
-- **Cost Orange** (`#E04600`): Inline USD figures, uncached-input readout text, and active `NOW` axis label (slightly deeper than `#FF4F00` for crisp small-text contrast on light paper).
+- **Cost Orange** (`#9E2F00`): Inline USD figures, uncached-input readout text, and active `NOW` axis label (deepened from `#FF4F00` for `>= 4.5:1` small-text contrast on light paper).
 - **Signal Lip** (`#B83800`): Border and bottom `3px` tactile lip on the primary orange keycap button.
 
 ### Secondary
 
-- **Cache Good Green** (`#1A7F37`): Cache-hit percentages, healthy sync status dot, timed `tok/s` readouts, and active device dot.
+- **Cache Good Green** (`#116329`): Cache-hit percentages, healthy sync status dot, timed `tok/s` readouts, and active device dot.
 - **Bar Lit Green** (`#2DA44E`): Active trend chart bars, mid-range VU LED segments, cache-read ruler ticks, and device share bars.
 - **Cache Write Slate** (`#94A3B8`): Cache-write segment in the 40-tick graduated cache ruler.
 
@@ -166,7 +166,7 @@ The palette stays neutral and paper-bright so only spend anomalies, active contr
 
 **The Daylight Plate Rule.** Readout plates stay light paper (`#FAF9F5`) inside the `#E7E6E0` chassis. Never embed dark OLED cutout boxes inside a light chassis.
 
-**The Signal Orange Rule.** Reserve `#FF4F00` and `#E04600` for cost, peak bars, active states, `NOW` markers, and unpriced warnings. Never use orange as a decorative wash or passive divider.
+**The Signal Orange Rule.** Reserve `#FF4F00` and `#9E2F00` for cost, peak bars, active states, `NOW` markers, and unpriced warnings. Never use orange as a decorative wash or passive divider.
 
 **The GitHub Heatmap Rule.** Contribution heatmaps use only the 5-step GitHub Light green ramp (`#EBEDF0` through `#216E39`) on `#FAF9F6`. Never mix orange, mint, and black cells inside the calendar grid.
 
@@ -190,16 +190,16 @@ The palette stays neutral and paper-bright so only spend anomalies, active contr
 ## Layout
 
 - **Menu Bar Popover (`PopoverView`):** Fixed `448pt` width, vertical stack with `11pt` chassis padding and `10pt` module gap, sized to fit on a single laptop screen without scrolling in normal operation. Deep exploration (`180d` heatmap, device share, and model rankings) lives in `Console ⌘O`.
-  1. Topbar (`SNORLAX` + LED + sync status badge with hover tooltip carrying scan/sync/failure timestamps + inline device filter keys when multiple devices exist).
+  1. Topbar (`SNORLAX` + LED + sync status badge with hover tooltip carrying relative scan/sync times and decode-failure counts + inline device filter keys when multiple devices exist).
   2. Operational notices (Node missing, snapshot load error, pricing-changed rebuild banner, refresh error) when active.
   3. Primary readout plate: 3-column clickable window strip (`Today | 7 Days | 30 Days`) -> `100pt` window-linked chart (`82pt` plot + `18pt` exact axis) -> 4-cell hairline micro-grid (`Cache | Eff / 1M | Output | Avg/req`).
   4. Optional compact `PopoverQuotasPlate`: `2`-column horizontal `58pt` dual-arc dials (single column for 1 dial; trailing odd row spans full width with secondary window summary; hover tooltips list all windows/balances; vertical scroll capped at `208pt` only above 6 dials).
   5. Full-width `Agents · <Window>` Top 4 module following the selected `Today | 7 Days | 30 Days` window (agent name, 10-segment VU meter, short token total, USD).
   6. Conditional decode-failure warning line (omitted when healthy) and tactile bottom keycap bar (`Console ⌘O`, `Sync` `⌘R`, optional `Rebuild`, `Setup` `⌘,`, `Quit`).
 - **Console Window (`ConsoleView`):** Default `1200 × 820`, minimum `1080 × 740`, using `.windowStyle(.hiddenTitleBar)` with a unified light topbar (`#DCDBD3`) extending behind the native traffic lights (`NSAppearance(named: .aqua)`, transparent titlebar, drag handle on non-interactive topbar background).
-  1. Topbar: traffic light clearance (`78pt` leading), brand + LED, window keys (`Today | 7D | 30D | 180D`), device keys (`All (n) | <devices>` up to 16 chars (`15 + …`) with overflow menu on narrow widths), `Unpriced` toggle, `Sync` (`⌘R`), `Setup` (`⌘,`), and live sync/version stamp (hover for full scan/sync/failure timestamps).
+  1. Topbar: traffic light clearance (`78pt` leading), brand + LED, window keys (`Today | 7D | 30D | 180D`), device keys (`All (n) | <devices>` up to 16 chars (`15 + …`) with overflow menu on narrow widths), `Unpriced` toggle, `Sync` (`⌘R`), `Setup` (`⌘,`), and live sync/version stamp (hover for relative scan/sync times and decode-failure counts).
   2. Row 1 (fixed): Consumption & 4-bucket anatomy plate (`1.24fr`) beside Efficiency & 40-tick Cache Ruler module (`1fr`).
-  3. Row 2 (fixed): Unified trends module placing `30-day spend + 7d avg` (`minHeight = 116pt`, expanding vertically to stay flush with the heatmap card) + `24h load profile` (`36pt`) beside fluid full-width `180d GitHub heatmap` + `6-month rollup strip` (`1:1` square cells filling 100% edge-to-edge as the window widens, with a height-adaptive `maxCellHeight` guard on wide/short windows so `Synced devices` and `Model patchbay` remain visible).
+  3. Row 2 (fixed): Unified trends module placing `30-day spend + 7d avg` (`minHeight = 90pt`, expanding vertically to stay flush with the heatmap card) + `24h load profile` (`36pt`) beside fluid full-width `180d GitHub heatmap` + `6-month rollup strip` (`1:1` square cells filling 100% edge-to-edge as the window widens, with a height-adaptive `maxCellHeight` guard on wide/short windows so `Channels` and `Synced devices` remain visible).
   4. Row 3 (fills remaining window height, adaptive outer scroll fallback only if banners or short windows shrink below comfortable row height): Left rack (`416pt`, internally scrollable `Channels` with `Solo` buttons above capped-height `Synced devices`) flush at the bottom edge with the right 9-column sortable `Model patchbay` (pinned header & `Total / weighted` footer, internally scrollable model rows, dynamic scrollbar-aware column alignment).
 - **Fluid Full-Width Heatmap:** Week columns divide 100% of available width into equal `1:1` square cells (`HeatmapGridLayout` in SwiftUI, `repeat(weeks, minmax(0, 1fr))` + `aspect-ratio: 1` in web prototypes) so no blank gap opens on the right edge.
 
@@ -219,14 +219,14 @@ Radii stay tight and architectural: `10px` on the outer window/popover chassis, 
 ## Components
 
 - **Window Selector Strip + Linked Chart:** Three equal buttons separated by vertical hairlines. Selecting a window paints a `2.5pt` `#FF4F00` top accent line, shifts background to `#F3F1E9`, and switches the recessed `100pt` chart between `Today by hour (00–23)` (with dashed `NOW` line and hatched future slots), `Last 7 days`, and `Last 30 days` (with `#1A1B18` 7-day rolling mean line).
-- **40-Tick Cache Ruler:** 40 vertical ticks (`21pt` major every 4th tick, `11pt` minor) over a `1pt` `#1A1B18` baseline. Ticks fill left-to-right: `#2DA44E` (cache read), `#94A3B8` (cache write), `#FF4F00` (uncached live input).
+- **40-Tick Cache Ruler:** 40 vertical ticks (`21pt` major every 4th tick, `11pt` minor) over a `1pt` `#1A1B18` baseline. Ticks fill left-to-right: `#2DA44E` (cache read), `#94A3B8` (cache write), `#FF4F00` (uncached live input). Legend labels `Read`, `Write` (with `#94A3B8` swatch), and `Live`.
 - **VU Meter Bars:** Segmented `10`-segment horizontal bars in both the Popover full-width `Agents` module and Console `Channels`. Lit segments transition from `#1E201C` (low) to `#2DA44E` (mid) to `#FF4F00` (peak); unlit segments use `#D5D4CC`.
 - **Tactile Keycap Buttons:** Monospace uppercase/title labels, `#F4F3EE` neutral or `#FF4F00` primary, `1pt` border and `3pt` bottom lip, disabled state reduces opacity without shifting layout.
-- **Solo Channel Toggle:** Compact bordered key inside each Console `Channels` row. When active (`#FF4F00` fill, white text), filters the top telemetry plates and Model Patchbay to that agent.
-- **Model Patchbay Table:** 9 sortable columns (`T/s` column `52pt`, compact integer format `>= 100`, hover tooltip explaining timed-request weighting) with `1.5pt` `#1A1B18` header/footer rules, dashed/subtle `#E0DFD7` row rules, orange unpriced count badge, and a `Total / weighted` summary footer.
+- **Solo Channel Toggle:** Compact bordered key inside each Console `Channels` row. When active (`#FF4F00` fill, `#111210` dark text), filters the top telemetry plates and Model Patchbay to that agent.
+- **Model Patchbay Table:** 9 sortable columns (`T/s` column `52pt`+ adaptive, compact `compactTokensPerSecond` format scaling through `K`/`M`/`B` with rounding-boundary rollovers, hover tooltip explaining timed-request weighting) with `1.5pt` `#1A1B18` header/footer rules, dashed/subtle `#E0DFD7` row rules, orange unpriced count badge, and a `Total / weighted` summary footer. `Model` and `Agent` stay grouped on wide displays while surplus width expands numeric gaps.
   - Inline header filter bar: optional `Agent ▾` menu (when multiple agents exist and `Solo` is inactive), `All | Timed | Unp` facet keys, and a recessed `Filter… ⌘F` search input (`#FAF9F5` fill, `#FF4F00` border on focus, `Esc` clears query). Active filters switch the footer to `Filtered / weighted` with matching share % and recomputed weighted metrics.
-- **Desktop Widget (`SnorlaxWidget`):** Uses matching `.monospacedDigit()` typography, `#E04600` cost emphasis, and `#1A7F37` cache-hit summary while retaining standard WidgetKit `.containerBackground(.background, for: .widget)` compatibility.
-- **Account Quota Dials (`QuotaDialView`):** `270°` open-bottom concentric dual-arc horizontal instrument dials (`135°` to `405°`) inside a `#FAF9F5` plate divided by `1pt` `#DCDAD1` hairlines. Five outer bezel ticks mark `0 / 25 / 50 / 75 / 100%` (`#C7C6BE`), the unlit track uses `#D5D4CC`, the outer `3.5pt` round-cap arc displays the primary/bottleneck remaining window in `#2DA44E` (healthy) or `#FF4F00` (warning at `<= 15%`, unavailable, `< 10 CNY`, or `< 2 USD`), and the inner `2.5pt` arc displays the secondary window in `#94A3B8`. Center numerals use bold tabular `SF Pro` (`13pt`), constrained inside the innermost rendered arc clearance; the bottom notch uses `11pt` `SF Mono` bold (`5H`, `1D`, `7D`, `30D`, `CNY`, `USD`, `AUTH`, `OFF`). Popover arranges `58pt` horizontal dials in `1` column for a single dial or `2`-column rows for `2+` dials (trailing odd row spans full width and shows a secondary window summary; hover tooltips list all windows/balances; vertically scrolling past `6` dials with `208pt` max height); Console renders a compact single-row horizontal dial bank (`62pt` dials beside left-aligned labels, scrolling horizontally when `185pt` minimum cell widths exceed available row width) below Row 2 inside the upper measured stack so `Synced devices` remains visible at `1200 × 820`. Both hide when empty.
+- **Desktop Widget (`SnorlaxWidget`):** Uses matching `.monospacedDigit()` typography, `#9E2F00` cost ink, and `#116329` cache-hit ink while retaining standard WidgetKit `.containerBackground(.background, for: .widget)` compatibility.
+- **Account Quota Dials (`QuotaDialView`):** `270°` open-bottom concentric dual-arc horizontal instrument dials (`135°` to `405°`) inside a `#FAF9F5` plate divided by `1pt` `#DCDAD1` hairlines. Five outer bezel ticks mark `0 / 25 / 50 / 75 / 100%` (`#C7C6BE`), the unlit track uses `#D5D4CC`, the outer `3.5pt` round-cap arc displays the primary/bottleneck remaining window in `#2DA44E` (healthy) or `#FF4F00` (warning at `<= 15%`, `< 10 CNY`, or `< 2 USD`), error/auth states use a dashed orange ring without a fabricated progress arc, empty ok readings use an unlit track with `—` / `N/A`, and the inner `2.5pt` arc displays the secondary window in `#94A3B8`. Center numerals use bold tabular `SF Pro` (`13pt`), constrained inside the innermost rendered arc clearance; the bottom notch uses `11pt` `SF Mono` bold (`5H`, exact whole-day `ND` such as `1D`/`7D`/`28D`/`30D`, `CNY`, `USD`, `AUTH`, `OFF`, `N/A`). Small text uses `#9E2F00` (cost/warning) and `#116329` (positive status), and primary `#FF4F00` keycaps use `#111210` dark ink (`>= 4.5:1` contrast). Popover arranges `58pt` horizontal dials in `1` column for a single dial or `2`-column rows for `2+` dials (trailing odd row spans full width and shows a secondary window summary; hover tooltips list all windows and coexisting balances; vertically scrolling past `6` dials with `208pt` max height); Console renders a compact single-row horizontal dial bank (`62pt` dials beside left-aligned labels, reusing secondary summaries when cell width is `>= 310pt`, scrolling horizontally when `185pt` minimum cell widths exceed available row width) below Row 2 inside the upper measured stack so `Channels` and `Synced devices` remain visible at `1200 × 820`. Both hide when empty.
 
 ## Do's and Don'ts
 

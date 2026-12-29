@@ -316,12 +316,11 @@ struct PopoverView: View {
             // 3-column clickable window strip
             HStack(spacing: 0) {
                 ForEach(Array(deck.popoverWindows.enumerated()), id: \.element.id) { index, row in
-                    windowCell(row, isSelected: model.popoverWindow == row.key)
-                    if index < deck.popoverWindows.count - 1 {
-                        Rectangle()
-                            .fill(FieldMeterColor.plateHairline)
-                            .frame(width: 1)
-                    }
+                    windowCell(
+                        row,
+                        isSelected: model.popoverWindow == row.key,
+                        showDivider: index < deck.popoverWindows.count - 1
+                    )
                 }
             }
             .overlay(alignment: .bottom) {
@@ -345,39 +344,40 @@ struct PopoverView: View {
                     label: "Cache",
                     value: activeMetrics.inputTokens > 0 ? String(format: "%.1f%%", activeMetrics.cacheHitPercent) : "—",
                     valueColor: activeMetrics.cacheHitPercent > 0 ? FieldMeterColor.signalGood : FieldMeterColor.inkPrimary,
-                    sub: "\(UsageFormat.shortTokensCompact(activeMetrics.cacheReadTokens)) rd"
+                    sub: "\(UsageFormat.shortTokensCompact(activeMetrics.cacheReadTokens)) rd",
+                    showDivider: true
                 )
-                microDivider
                 microCell(
                     label: "Eff / 1M",
                     value: activeMetrics.costPerMillionText,
                     valueColor: FieldMeterColor.inkPrimary,
                     sub: activeMetrics.cacheWriteTokens > 0
                         ? "\(UsageFormat.shortTokensCompact(activeMetrics.cacheWriteTokens)) wr"
-                        : "miss \(String(format: "%.1f%%", activeMetrics.cacheMissPercent))"
+                        : "miss \(String(format: "%.1f%%", activeMetrics.cacheMissPercent))",
+                    showDivider: true
                 )
-                microDivider
                 microCell(
                     label: "Output",
                     value: UsageFormat.shortTokensCompact(activeMetrics.outputTokens),
                     valueColor: FieldMeterColor.inkPrimary,
-                    sub: activeMetrics.tokensPerSecond.map { "\(UsageFormat.compactTokensPerSecond($0)) t/s" } ?? "untimed"
+                    sub: activeMetrics.tokensPerSecond.map { "\(UsageFormat.compactTokensPerSecond($0)) t/s" } ?? "untimed",
+                    showDivider: true
                 )
-                microDivider
                 microCell(
                     label: "Avg/req",
                     value: activeMetrics.avgCostPerRequestText,
                     valueColor: FieldMeterColor.inkPrimary,
                     sub: activeMetrics.unpricedRequests > 0
                         ? "\(activeMetrics.unpricedRequests) unp"
-                        : "priced"
+                        : "priced",
+                    showDivider: false
                 )
             }
         }
         .fieldMeterPlate()
     }
 
-    private func windowCell(_ row: ReferenceWindowRow, isSelected: Bool) -> some View {
+    private func windowCell(_ row: ReferenceWindowRow, isSelected: Bool, showDivider: Bool) -> some View {
         let subText: String = {
             switch row.key {
             case .today:
@@ -437,6 +437,13 @@ struct PopoverView: View {
                     .fill(isSelected ? FieldMeterColor.accentSignal : Color.clear)
                     .frame(height: 2.5)
             }
+            .overlay(alignment: .trailing) {
+                if showDivider {
+                    Rectangle()
+                        .fill(FieldMeterColor.plateHairline)
+                        .frame(width: 1)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -453,13 +460,7 @@ struct PopoverView: View {
         return metrics.costLabel
     }
 
-    private var microDivider: some View {
-        Rectangle()
-            .fill(FieldMeterColor.plateHairline)
-            .frame(width: 1)
-    }
-
-    private func microCell(label: String, value: String, valueColor: Color, sub: String) -> some View {
+    private func microCell(label: String, value: String, valueColor: Color, sub: String, showDivider: Bool) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(label)
                 .font(FieldMeterFont.stamp)
@@ -480,6 +481,13 @@ struct PopoverView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 7)
         .padding(.vertical, 7)
+        .overlay(alignment: .trailing) {
+            if showDivider {
+                Rectangle()
+                    .fill(FieldMeterColor.plateHairline)
+                    .frame(width: 1)
+            }
+        }
     }
 
     private func agentsModule(_ deck: TelemetryDeck) -> some View {
@@ -496,7 +504,11 @@ struct PopoverView: View {
             }
 
             let rows = Array(deck.channels.prefix(4))
-            if rows.isEmpty {
+            if deck.isDeviceBreakdownUnavailable {
+                Text("Per-device agent breakdown is unavailable in this snapshot.")
+                    .font(FieldMeterFont.stamp)
+                    .foregroundStyle(FieldMeterColor.inkMuted)
+            } else if rows.isEmpty {
                 Text(model.popoverWindow == .today ? "No agent usage today" : "No agent usage in \(model.popoverWindow.title.lowercased())")
                     .font(FieldMeterFont.stamp)
                     .foregroundStyle(FieldMeterColor.inkMuted)
