@@ -138,6 +138,12 @@ final class TelemetryDeckTests: XCTestCase {
 
         XCTAssertEqual(UsageFormat.tokensPerSecond(76.44), "76.4")
         XCTAssertEqual(UsageFormat.tokensPerSecond(nil), "—")
+        XCTAssertEqual(UsageFormat.compactTokensPerSecond(nil), "—")
+        XCTAssertEqual(UsageFormat.compactTokensPerSecond(76.44), "76.4")
+        XCTAssertEqual(UsageFormat.compactTokensPerSecond(4_119.3), "4119")
+        XCTAssertEqual(UsageFormat.compactTokensPerSecond(99.95), "100")
+        XCTAssertEqual(UsageFormat.compactTokensPerSecond(9_999.5), "10.0K")
+        XCTAssertEqual(UsageFormat.compactTokensPerSecond(12_460), "12.5K")
     }
 
     func testCrossFilteringAndAllNineSortColumns() {
@@ -373,6 +379,77 @@ final class TelemetryDeckTests: XCTestCase {
         XCTAssertEqual(unsupportedDial.subtitle, "unsupported")
         XCTAssertNil(unsupportedDial.outerProgress)
         XCTAssertFalse(unsupportedDial.isWarning)
+    }
+
+    func testAntigravityAndMonthlyQuotaDialLabelsAndDetails() {
+        XCTAssertEqual(QuotaDialBuilder.providerDisplayName(.agy), "Antigravity")
+        let now = UsageFormat.instant("2026-06-15T14:30:00Z")!
+        let devA = "6f1c8d2e-4a3b-4c5d-9e6f-7a8b9c0d1e2f"
+
+        let agy = DeviceQuota(
+            accountKey: "slot:default",
+            balances: [],
+            deviceId: devA,
+            errorCode: nil,
+            label: nil,
+            observedAt: "2026-06-15T14:25:00Z",
+            plan: nil,
+            provider: .agy,
+            status: .ok,
+            windows: [
+                QuotaWindow(group: "Gemini Models", id: "g-7d", label: "Weekly Limit Remaining", limit: nil, remaining: nil, remainingPercent: 95, resetsAt: "2026-06-17T14:30:00Z", unit: nil, used: nil, usedPercent: 5, windowSeconds: 604_800),
+                QuotaWindow(group: "Gemini Models", id: "g-5h", label: "Five Hour Limit Remaining", limit: nil, remaining: nil, remainingPercent: 79, resetsAt: "2026-06-15T16:20:00Z", unit: nil, used: nil, usedPercent: 21, windowSeconds: 18_000),
+                QuotaWindow(group: "Claude and GPT models", id: "3p-7d", label: "Weekly Limit Remaining", limit: nil, remaining: nil, remainingPercent: 100, resetsAt: nil, unit: nil, used: nil, usedPercent: 0, windowSeconds: 604_800),
+                QuotaWindow(group: "Claude and GPT models", id: "3p-5h", label: "Five Hour Limit Remaining", limit: nil, remaining: nil, remainingPercent: 100, resetsAt: nil, unit: nil, used: nil, usedPercent: 0, windowSeconds: 18_000)
+            ]
+        )
+        let agyDial = QuotaDialBuilder.dial(for: agy, now: now)
+        XCTAssertEqual(agyDial.title, "Antigravity")
+        XCTAssertEqual(agyDial.subtitle, "Gemini · 1h 50m")
+        XCTAssertEqual(agyDial.notchText, "5H")
+        XCTAssertEqual(agyDial.secondarySummary, "Gemini 7d 95% · Claude/GPT 5h 100%")
+        XCTAssertTrue(agyDial.detailText.contains("Gemini 5h: 79%"))
+        XCTAssertTrue(agyDial.detailText.contains("Claude/GPT 7d: 100%"))
+        XCTAssertTrue(agyDial.accessibilitySummary.contains("Antigravity"))
+        XCTAssertTrue(agyDial.accessibilitySummary.contains("Gemini 7d 95%"))
+
+        let mcpQuota = DeviceQuota(
+            accountKey: "slot:default",
+            balances: [],
+            deviceId: devA,
+            errorCode: nil,
+            label: nil,
+            observedAt: "2026-06-15T14:25:00Z",
+            plan: "max",
+            provider: .zhipu,
+            status: .ok,
+            windows: [
+                QuotaWindow(group: "MCP", id: "mcp-1mo", label: "MCP 1mo", limit: 4_000, remaining: 3_950, remainingPercent: 99, resetsAt: "2026-07-15T14:30:00Z", unit: .requests, used: 50, usedPercent: 1, windowSeconds: 2_592_000)
+            ]
+        )
+        let mcpDial = QuotaDialBuilder.dial(for: mcpQuota, now: now)
+        XCTAssertEqual(mcpDial.notchText, "30D")
+        XCTAssertEqual(mcpDial.subtitle, "max · MCP · 30d 0h")
+        XCTAssertTrue(mcpDial.detailText.contains("MCP 30d: 99% (3950 left)"))
+
+        let expiredMcp = DeviceQuota(
+            accountKey: "slot:default",
+            balances: [],
+            deviceId: devA,
+            errorCode: nil,
+            label: nil,
+            observedAt: "2026-06-15T10:00:00Z",
+            plan: "max",
+            provider: .zhipu,
+            status: .ok,
+            windows: [
+                QuotaWindow(group: "MCP", id: "mcp-1mo", label: "MCP 1mo", limit: 4_000, remaining: 0, remainingPercent: 0, resetsAt: "2026-06-15T14:00:00Z", unit: .requests, used: 4_000, usedPercent: 100, windowSeconds: 2_592_000)
+            ]
+        )
+        let expiredMcpDial = QuotaDialBuilder.dial(for: expiredMcp, now: now)
+        XCTAssertEqual(expiredMcpDial.centerText, "100%")
+        XCTAssertTrue(expiredMcpDial.detailText.contains("MCP 30d: 100% · resetting"))
+        XCTAssertFalse(expiredMcpDial.detailText.contains("0 left"))
     }
 
     func testQuartileHeatmapLevelsAndSixMonthRollup() {
@@ -957,6 +1034,7 @@ final class TelemetryDeckTests: XCTestCase {
         XCTAssertEqual(dial.centerText, "$20")
         XCTAssertEqual(dial.notchText, "USD")
         XCTAssertTrue(dial.subtitle.contains("¥0"))
+        XCTAssertNil(dial.secondarySummary)
 
         let lowPositiveCny = DeviceQuota(
             accountKey: "slot:default",

@@ -259,6 +259,7 @@ struct VUMeterBar: View {
                     .frame(height: height)
             }
         }
+        .accessibilityHidden(true)
     }
 
     private func segmentColor(index: Int) -> Color {

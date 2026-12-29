@@ -93,7 +93,7 @@ struct UsageWidgetView: View {
                 .font(.title)
                 .monospacedDigit()
             Text(text)
-                .font(.caption)
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
@@ -103,7 +103,7 @@ struct UsageWidgetView: View {
         let today = usage.summary.windows.first { $0.id == "today" }
         return VStack(alignment: .leading, spacing: 4) {
             Text("Today")
-                .font(.caption)
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
                 .foregroundStyle(.secondary)
             Text(usage.isToday ? today?.tokensText ?? "—" : "—")
                 .font(.system(size: 24, weight: .bold))
@@ -123,7 +123,7 @@ struct UsageWidgetView: View {
             if let caption = usage.asOfCaption {
                 Spacer(minLength: 2)
                 Text(caption)
-                    .font(.caption2)
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
@@ -153,7 +153,7 @@ struct UsageWidgetView: View {
             if let caption = usage.asOfCaption {
                 Spacer(minLength: 0)
                 Text(caption)
-                    .font(.caption2)
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
@@ -164,7 +164,7 @@ struct UsageWidgetView: View {
     private func figure(_ title: String, _ window: DayWindowModel?, cacheHit: Double?) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.caption2)
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
                 .foregroundStyle(.secondary)
             Text(window?.tokensText ?? "—")
                 .font(.system(size: 18, weight: .bold))

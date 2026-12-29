@@ -7,11 +7,11 @@ private func verticalHairline() -> some View {
         .frame(width: 1)
 }
 
-/// `270°` open-bottom concentric dual-arc instrument dial matching DESIGN.md.
+/// `270°` open-bottom concentric dual-arc horizontal instrument dial matching DESIGN.md.
 struct QuotaDialView: View {
     let dial: QuotaDial
-    var diameter: CGFloat = 66
-    var compactHorizontal: Bool = false
+    var diameter: CGFloat = 58
+    var showsSecondarySummary: Bool = false
 
     private var strokeColor: Color {
         dial.isWarning ? FieldMeterColor.accentSignal : FieldMeterColor.barLit
@@ -22,11 +22,11 @@ struct QuotaDialView: View {
     }
 
     private var outerLineWidth: CGFloat {
-        diameter <= 62 ? 3.5 : 4.0
+        3.5
     }
 
     private var innerRadius: CGFloat {
-        outerRadius - (diameter <= 62 ? 5.5 : 6.5)
+        outerRadius - 5.5
     }
 
     private var innerLineWidth: CGFloat {
@@ -85,73 +85,77 @@ struct QuotaDialView: View {
             .frame(width: diameter, height: diameter)
 
             Text(dial.centerText)
-                .font(FieldMeterFont.display(diameter <= 62 ? 13 : 15, weight: .bold))
+                .font(FieldMeterFont.display(13, weight: .bold))
                 .foregroundStyle(dial.isWarning ? FieldMeterColor.accentCost : FieldMeterColor.inkPrimary)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
                 .frame(width: centerClearWidth)
-                .offset(y: diameter <= 62 ? -1 : 0)
+                .offset(y: -1)
 
             Text(dial.notchText)
                 .font(FieldMeterFont.stampBold)
                 .foregroundStyle(FieldMeterColor.inkMuted)
                 .lineLimit(1)
-                .offset(y: diameter / 2 - (diameter < 62 ? 6.0 : (diameter <= 62 ? 5.5 : 7)))
+                .offset(y: diameter / 2 - (diameter < 62 ? 6.0 : 5.5))
         }
         .frame(width: diameter, height: diameter)
-    }
-
-    private func dialLabels(alignment: HorizontalAlignment) -> some View {
-        VStack(alignment: alignment, spacing: 2) {
-            Text(dial.title)
-                .font(FieldMeterFont.mono(11.5, weight: .bold))
-                .foregroundStyle(FieldMeterColor.inkPrimary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Text(dial.subtitle)
-                .font(FieldMeterFont.stamp)
-                .foregroundStyle(dial.isWarning ? FieldMeterColor.accentCost : FieldMeterColor.inkMuted)
-                .monospacedDigit()
-                .lineLimit(1)
-                .truncationMode(.tail)
-        }
+        .accessibilityHidden(true)
     }
 
     var body: some View {
-        if compactHorizontal {
-            HStack(spacing: diameter < 62 ? 9 : 10) {
-                dialCanvas
-                dialLabels(alignment: .leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        let secondaryText = showsSecondarySummary ? dial.secondarySummary : nil
+        let hasSecondarySummary = secondaryText.map { !$0.isEmpty } ?? false
+        HStack(spacing: diameter < 62 ? 9 : 10) {
+            dialCanvas
+            VStack(alignment: .leading, spacing: 2) {
+                Text(dial.title)
+                    .font(FieldMeterFont.mono(11.5, weight: .bold))
+                    .foregroundStyle(FieldMeterColor.inkPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text(dial.subtitle)
+                    .font(FieldMeterFont.stamp)
+                    .foregroundStyle(dial.isWarning ? FieldMeterColor.accentCost : FieldMeterColor.inkMuted)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, diameter < 62 ? 5 : 6)
-            .padding(.horizontal, diameter < 62 ? 10 : 12)
-        } else {
-            VStack(spacing: 3) {
-                dialCanvas
-                dialLabels(alignment: .center)
+            .frame(maxWidth: hasSecondarySummary ? nil : .infinity, alignment: .leading)
+            .layoutPriority(1)
+
+            if hasSecondarySummary, let extra = secondaryText {
+                Spacer(minLength: 8)
+                let lines = extra.components(separatedBy: " · ")
+                VStack(alignment: .trailing, spacing: 2) {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                        Text(line)
+                            .font(FieldMeterFont.stamp)
+                            .foregroundStyle(FieldMeterColor.inkMuted)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 7)
-            .padding(.horizontal, 6)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, diameter < 62 ? 5 : 6)
+        .padding(.horizontal, diameter < 62 ? 10 : 12)
+        .contentShape(Rectangle())
+        .help(dial.detailText)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(dial.accessibilitySummary)
     }
 }
 
-/// Compact horizontal grid plate for the `448pt` Popover (`1` -> 1 column, `2+` -> 2-column rows).
+/// Compact horizontal grid plate for the `448pt` Popover (`1` -> 1 column, `2+` -> 2-column rows; trailing odd row spans full width).
 struct PopoverQuotasPlate: View {
     let dials: [QuotaDial]
 
-    private var columnsCount: Int {
-        dials.count <= 1 ? 1 : 2
-    }
-
     private var rows: [[QuotaDial]] {
-        let cols = columnsCount
-        return stride(from: 0, to: dials.count, by: cols).map { start in
-            Array(dials[start..<min(start + cols, dials.count)])
+        stride(from: 0, to: dials.count, by: 2).map { start in
+            Array(dials[start..<min(start + 2, dials.count)])
         }
     }
 
@@ -173,16 +177,14 @@ struct PopoverQuotasPlate: View {
         VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
                 HStack(spacing: 0) {
-                    ForEach(Array(row.enumerated()), id: \.element.id) { colIndex, dial in
-                        QuotaDialView(dial: dial, diameter: 58, compactHorizontal: true)
-                        if colIndex < row.count - 1 {
-                            verticalHairline()
-                        }
-                    }
-                    if row.count < columnsCount {
-                        ForEach(0..<(columnsCount - row.count), id: \.self) { _ in
-                            verticalHairline()
-                            Color.clear.frame(maxWidth: .infinity)
+                    if row.count == 1 {
+                        QuotaDialView(dial: row[0], diameter: 58, showsSecondarySummary: true)
+                    } else {
+                        ForEach(Array(row.enumerated()), id: \.element.id) { colIndex, dial in
+                            QuotaDialView(dial: dial, diameter: 58)
+                            if colIndex < row.count - 1 {
+                                verticalHairline()
+                            }
                         }
                     }
                 }
@@ -225,7 +227,7 @@ struct ConsoleQuotasBank: View {
     private func dialStrip(scrollable: Bool) -> some View {
         HStack(spacing: 0) {
             ForEach(Array(dials.enumerated()), id: \.element.id) { index, dial in
-                QuotaDialView(dial: dial, diameter: 62, compactHorizontal: true)
+                QuotaDialView(dial: dial, diameter: 62)
                     .frame(
                         minWidth: scrollable ? 200 : minDialCellWidth,
                         maxWidth: scrollable ? 200 : .infinity
