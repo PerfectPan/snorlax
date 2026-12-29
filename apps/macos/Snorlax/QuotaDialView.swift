@@ -217,16 +217,21 @@ struct PopoverQuotasPlate: View {
 }
 
 /// Single-row horizontal dial bank for the Console window (`upperContentHeight`-measured stack).
-struct ConsoleQuotasBank: View {
+struct ConsoleQuotasBank: View, Equatable {
     let dials: [QuotaDial]
-    var availableWidth: CGFloat = 1180
+    let needsScroll: Bool
+    let showsSecondarySummary: Bool
 
     private let minDialCellWidth: CGFloat = 185
 
-    private var needsScroll: Bool {
-        guard !dials.isEmpty else { return false }
-        let required = CGFloat(dials.count) * minDialCellWidth
-        return required > availableWidth
+    init(dials: [QuotaDial], availableWidth: CGFloat = 1180) {
+        self.dials = dials
+        let scroll = !dials.isEmpty && CGFloat(dials.count) * 185 > availableWidth
+        self.needsScroll = scroll
+        let cellWidth: CGFloat = scroll
+            ? 200
+            : availableWidth / CGFloat(max(1, dials.count))
+        self.showsSecondarySummary = !scroll && cellWidth >= 310
     }
 
     var body: some View {
@@ -243,16 +248,12 @@ struct ConsoleQuotasBank: View {
     }
 
     private func dialStrip(scrollable: Bool) -> some View {
-        let cellWidth: CGFloat = scrollable
-            ? 200
-            : availableWidth / CGFloat(max(1, dials.count))
-        let showSecondary = !scrollable && cellWidth >= 310
-        return HStack(spacing: 0) {
+        HStack(spacing: 0) {
             ForEach(Array(dials.enumerated()), id: \.element.id) { index, dial in
                 QuotaDialView(
                     dial: dial,
                     diameter: 62,
-                    showsSecondarySummary: showSecondary,
+                    showsSecondarySummary: showsSecondarySummary,
                     showsTrailingDivider: index < dials.count - 1
                 )
                     .frame(

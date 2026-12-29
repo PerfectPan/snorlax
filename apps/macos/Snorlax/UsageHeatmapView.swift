@@ -2,21 +2,28 @@ import SnorlaxKit
 import SwiftUI
 
 /// Fluid edge-to-edge GitHub Light contribution heatmap plate for the Console window.
-/// Uses a custom macOS 14 `Layout` so square cell dimensions derive from
-/// proposed width without `GeometryReader` collapse inside SwiftUI stacks.
+/// Uses a single-child macOS 14 `Layout` + `Canvas` so square cell dimensions derive
+/// from proposed width without `GeometryReader` collapse or 200+ child layout nodes.
 struct UsageHeatmapView: View {
     let telemetry: TelemetryHeatmap
     var showHeader: Bool = true
     var maxCellHeight: CGFloat? = nil
 
-    @State private var hoveredDetail: String?
+    @State private var hoveredDay: UsageHeatmapDay?
+    @State private var widthBox = HeatmapWidthBox()
 
     private var heatmap: UsageHeatmap { telemetry.heatmap }
     private let labelWidth: CGFloat = 29
     private let labelGap: CGFloat = 6
+    private let monthHeaderHeight: CGFloat = 16
     private let cellRadius: CGFloat = 2.5
 
+    private var hoveredDetail: String? {
+        hoveredDay.map(hoverText)
+    }
+
     var body: some View {
+        let weekCount = heatmap.weeks.count
         VStack(alignment: .leading, spacing: 7) {
             if showHeader {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -33,35 +40,34 @@ struct UsageHeatmapView: View {
                 }
             }
 
-            HeatmapGridLayout(
-                weekCount: heatmap.weeks.count,
+            HeatmapSizingLayout(
+                weekCount: weekCount,
                 labelWidth: labelWidth,
                 labelGap: labelGap,
-                monthHeaderHeight: 16,
+                monthHeaderHeight: monthHeaderHeight,
                 fallbackWidth: 600,
                 maxCellHeight: maxCellHeight
             ) {
-                ForEach(heatmap.weeks) { week in
-                    Text(week.monthLabel ?? "")
-                        .font(FieldMeterFont.stamp)
-                        .foregroundStyle(FieldMeterColor.inkGithubMuted)
-                        .fixedSize()
-                        .accessibilityHidden(true)
+                Canvas { context, size in
+                    widthBox.width = size.width
+                    drawHeatmap(context: context, size: size)
                 }
-
-                ForEach(["Mon", "Wed", "Fri"], id: \.self) { label in
-                    Text(label)
-                        .font(FieldMeterFont.stamp)
-                        .foregroundStyle(FieldMeterColor.inkGithubMuted)
-                        .fixedSize()
-                        .accessibilityHidden(true)
-                }
-
-                ForEach(heatmap.weeks) { week in
-                    ForEach(week.days) { day in
-                        cell(day)
+                .onContinuousHover { phase in
+                    switch phase {
+                    case let .active(location):
+                        hoveredDay = day(at: location, width: widthBox.width)
+                    case .ended:
+                        hoveredDay = nil
                     }
                 }
+                .help(hoveredDay?.detail ?? "")
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(
+                    "180 day activity heatmap, \(telemetry.activeDays) of \(telemetry.dayCount) days active, \(UsageFormat.shortTokens(telemetry.total180dTokens)) tokens, \(telemetry.total180dCostLabel)"
+                )
+            }
+            .onChange(of: telemetry) { _, _ in
+                hoveredDay = nil
             }
 
             HStack(spacing: 4) {
@@ -149,39 +155,91 @@ struct UsageHeatmapView: View {
         }
     }
 
-    @ViewBuilder
-    private func cell(_ day: UsageHeatmapDay) -> some View {
-        if day.date == nil {
-            Color.clear
-                .accessibilityHidden(true)
-        } else {
-            let isMissing = day.tokens == nil
-            let summaryText = hoverText(day)
-            RoundedRectangle(cornerRadius: cellRadius)
-                .fill(isMissing ? Color.clear : FieldMeterColor.heatmapLevel(day.level))
-                .overlay {
-                    if isMissing {
-                        RoundedRectangle(cornerRadius: cellRadius)
-                            .strokeBorder(
-                                FieldMeterColor.inkMuted.opacity(0.45),
-                                style: StrokeStyle(lineWidth: 0.9, dash: [2, 1])
-                            )
-                    } else {
-                        RoundedRectangle(cornerRadius: cellRadius)
-                            .strokeBorder(FieldMeterColor.heatmapStroke, lineWidth: 1)
-                    }
-                }
-                .onHover { hovering in
-                    if hovering {
-                        hoveredDetail = summaryText
-                    } else if hoveredDetail == summaryText {
-                        hoveredDetail = nil
-                    }
-                }
-                .help(day.detail)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(day.detail)
+    private func gridMetrics(for width: CGFloat) -> HeatmapGridMetrics {
+        HeatmapGridMetrics.compute(
+            width: width,
+            weekCount: heatmap.weeks.count,
+            labelWidth: labelWidth,
+            labelGap: labelGap,
+            maxCellHeight: maxCellHeight
+        )
+    }
+
+    private func drawHeatmap(context: GraphicsContext, size: CGSize) {
+        let weekCount = heatmap.weeks.count
+        guard weekCount > 0 else { return }
+        let m = gridMetrics(for: size.width)
+        let originX = labelWidth + labelGap
+        let gridOriginY = monthHeaderHeight
+
+        // Month headers
+        for (col, week) in heatmap.weeks.enumerated() {
+            guard let label = week.monthLabel, !label.isEmpty else { continue }
+            let rawX = originX + CGFloat(col) * (m.cellWidth + m.colGap)
+            let resolved = context.resolve(
+                Text(label)
+                    .font(FieldMeterFont.stamp)
+                    .foregroundStyle(FieldMeterColor.inkGithubMuted)
+            )
+            let maxX = max(originX, size.width - resolved.measure(in: size).width)
+            context.draw(resolved, at: CGPoint(x: min(rawX, maxX), y: 0), anchor: .topLeading)
         }
+
+        // Mon/Wed/Fri row labels centered on rows 1, 3, 5
+        for (label, row) in [("Mon", 1), ("Wed", 3), ("Fri", 5)] {
+            let centerY = gridOriginY + CGFloat(row) * (m.cellHeight + m.rowGap) + m.cellHeight / 2
+            let resolved = context.resolve(
+                Text(label)
+                    .font(FieldMeterFont.stamp)
+                    .foregroundStyle(FieldMeterColor.inkGithubMuted)
+            )
+            context.draw(resolved, at: CGPoint(x: 0, y: centerY), anchor: .leading)
+        }
+
+        // Day cells
+        for (weekIdx, week) in heatmap.weeks.enumerated() {
+            let x = originX + CGFloat(weekIdx) * (m.cellWidth + m.colGap)
+            for (weekday, day) in week.days.enumerated() {
+                guard day.date != nil else { continue }
+                let y = gridOriginY + CGFloat(weekday) * (m.cellHeight + m.rowGap)
+                let rect = CGRect(x: x, y: y, width: m.cellWidth, height: m.cellHeight)
+                if day.tokens == nil {
+                    let path = Path(roundedRect: rect.insetBy(dx: 0.45, dy: 0.45), cornerRadius: cellRadius)
+                    context.stroke(
+                        path,
+                        with: .color(FieldMeterColor.inkMuted.opacity(0.45)),
+                        style: StrokeStyle(lineWidth: 0.9, dash: [2, 1])
+                    )
+                } else {
+                    let fillPath = Path(roundedRect: rect, cornerRadius: cellRadius)
+                    context.fill(fillPath, with: .color(FieldMeterColor.heatmapLevel(day.level)))
+                    let strokePath = Path(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: cellRadius)
+                    context.stroke(strokePath, with: .color(FieldMeterColor.heatmapStroke), lineWidth: 1)
+                }
+            }
+        }
+    }
+
+    private func day(at location: CGPoint, width: CGFloat) -> UsageHeatmapDay? {
+        let weekCount = heatmap.weeks.count
+        guard weekCount > 0, width > 0 else { return nil }
+        let m = gridMetrics(for: width)
+        let originX = labelWidth + labelGap
+        let gridOriginY = monthHeaderHeight
+        let relX = location.x - originX
+        let relY = location.y - gridOriginY
+        guard relX >= 0, relY >= 0 else { return nil }
+        let strideX = m.cellWidth + m.colGap
+        let strideY = m.cellHeight + m.rowGap
+        let weekIdx = Int(relX / strideX)
+        let weekday = Int(relY / strideY)
+        guard weekIdx >= 0, weekIdx < weekCount, weekday >= 0, weekday < 7 else { return nil }
+        let inCellX = relX - CGFloat(weekIdx) * strideX
+        let inCellY = relY - CGFloat(weekday) * strideY
+        guard inCellX <= m.cellWidth, inCellY <= m.cellHeight else { return nil }
+        let days = heatmap.weeks[weekIdx].days
+        guard days.indices.contains(weekday), days[weekday].date != nil else { return nil }
+        return days[weekday]
     }
 
     private func hoverText(_ day: UsageHeatmapDay) -> String {
@@ -203,17 +261,28 @@ struct UsageHeatmapView: View {
     }
 }
 
-private struct HeatmapGridLayout: Layout {
-    let weekCount: Int
-    let labelWidth: CGFloat
-    let labelGap: CGFloat
-    let monthHeaderHeight: CGFloat
-    let fallbackWidth: CGFloat
-    let maxCellHeight: CGFloat?
-    private let minimumCellSize: CGFloat = 4
+private final class HeatmapWidthBox {
+    var width: CGFloat = 0
+}
 
-    private func metrics(for width: CGFloat) -> (cellWidth: CGFloat, cellHeight: CGFloat, colGap: CGFloat, rowGap: CGFloat) {
-        guard weekCount > 0 else { return (0, 0, 0, 0) }
+private struct HeatmapGridMetrics {
+    let cellWidth: CGFloat
+    let cellHeight: CGFloat
+    let colGap: CGFloat
+    let rowGap: CGFloat
+
+    static let minimumCellSize: CGFloat = 4
+
+    static func compute(
+        width: CGFloat,
+        weekCount: Int,
+        labelWidth: CGFloat,
+        labelGap: CGFloat,
+        maxCellHeight: CGFloat?
+    ) -> HeatmapGridMetrics {
+        guard weekCount > 0 else {
+            return HeatmapGridMetrics(cellWidth: 0, cellHeight: 0, colGap: 0, rowGap: 0)
+        }
         let gridWidth = max(1, width - labelWidth - labelGap)
         let colGap: CGFloat = min(6.0, max(3.0, (gridWidth * 0.0055).rounded()))
         let cellWidth = max(minimumCellSize, (gridWidth - CGFloat(weekCount - 1) * colGap) / CGFloat(weekCount))
@@ -224,13 +293,22 @@ private struct HeatmapGridLayout: Layout {
             cellHeight = cellWidth
         }
         let rowGap: CGFloat = min(colGap, max(3.0, (cellHeight * 0.16).rounded()))
-        return (cellWidth, cellHeight, colGap, rowGap)
+        return HeatmapGridMetrics(cellWidth: cellWidth, cellHeight: cellHeight, colGap: colGap, rowGap: rowGap)
     }
+}
+
+private struct HeatmapSizingLayout: Layout {
+    let weekCount: Int
+    let labelWidth: CGFloat
+    let labelGap: CGFloat
+    let monthHeaderHeight: CGFloat
+    let fallbackWidth: CGFloat
+    let maxCellHeight: CGFloat?
 
     private var minimumGridWidth: CGFloat {
         guard weekCount > 0 else { return 0 }
         let minColGap: CGFloat = 3.0
-        return labelWidth + labelGap + CGFloat(weekCount) * minimumCellSize + CGFloat(max(0, weekCount - 1)) * minColGap
+        return labelWidth + labelGap + CGFloat(weekCount) * HeatmapGridMetrics.minimumCellSize + CGFloat(max(0, weekCount - 1)) * minColGap
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -241,54 +319,23 @@ private struct HeatmapGridLayout: Layout {
         } else {
             width = max(fallbackWidth, minimumGridWidth)
         }
-        let m = metrics(for: width)
+        let m = HeatmapGridMetrics.compute(
+            width: width,
+            weekCount: weekCount,
+            labelWidth: labelWidth,
+            labelGap: labelGap,
+            maxCellHeight: maxCellHeight
+        )
         let height = monthHeaderHeight + 7 * m.cellHeight + 6 * m.rowGap
         return CGSize(width: width, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard weekCount > 0 else { return }
-        let m = metrics(for: bounds.width)
-        let originX = bounds.minX + labelWidth + labelGap
-        let gridOriginY = bounds.minY + monthHeaderHeight
-
-        // 0..<weekCount: month labels
-        for col in 0..<min(weekCount, subviews.count) {
-            let x = originX + CGFloat(col) * (m.cellWidth + m.colGap)
-            subviews[col].place(
-                at: CGPoint(x: x, y: bounds.minY),
-                anchor: .topLeading,
-                proposal: .unspecified
-            )
-        }
-
-        // weekCount..<(weekCount + 3): Mon/Wed/Fri labels centered on rows 1, 3, 5
-        let dayRows = [1, 3, 5]
-        for (idx, row) in dayRows.enumerated() {
-            let subviewIdx = weekCount + idx
-            guard subviewIdx < subviews.count else { break }
-            let centerY = gridOriginY + CGFloat(row) * (m.cellHeight + m.rowGap) + m.cellHeight / 2
-            subviews[subviewIdx].place(
-                at: CGPoint(x: bounds.minX, y: centerY),
-                anchor: .leading,
-                proposal: .unspecified
-            )
-        }
-
-        // Remaining subviews: week-major cells (week * 7 + weekday)
-        let cellStart = weekCount + dayRows.count
-        for week in 0..<weekCount {
-            for weekday in 0..<7 {
-                let subviewIdx = cellStart + week * 7 + weekday
-                guard subviewIdx < subviews.count else { return }
-                let x = originX + CGFloat(week) * (m.cellWidth + m.colGap)
-                let y = gridOriginY + CGFloat(weekday) * (m.cellHeight + m.rowGap)
-                subviews[subviewIdx].place(
-                    at: CGPoint(x: x, y: y),
-                    anchor: .topLeading,
-                    proposal: ProposedViewSize(width: m.cellWidth, height: m.cellHeight)
-                )
-            }
-        }
+        guard let canvas = subviews.first else { return }
+        canvas.place(
+            at: bounds.origin,
+            anchor: .topLeading,
+            proposal: ProposedViewSize(width: bounds.width, height: bounds.height)
+        )
     }
 }

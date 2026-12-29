@@ -49,20 +49,10 @@ public enum UsageHeatmapBuilder {
         let calendar = UsageFormat.dayCalendar(timeZone)
         let end = calendar.startOfDay(for: instant)
         guard let start = calendar.date(byAdding: .day, value: -(dayCount - 1), to: end) else { return nil }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = calendar
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        let monthFormatter = DateFormatter()
-        monthFormatter.locale = Locale(identifier: "en_US_POSIX")
-        monthFormatter.calendar = calendar
-        monthFormatter.timeZone = timeZone
-        monthFormatter.dateFormat = "MMM"
 
         var entries: [String: Daily] = [:]
         for entry in daily {
-            guard let day = UsageFormat.dayDate(entry.date, timeZone: timeZone), day >= start, day <= end else { continue }
+            guard let day = UsageFormat.dayDate(entry.date, calendar: calendar), day >= start, day <= end else { continue }
             entries[entry.date] = entry
         }
         let peak = entries.values.map(\.tokens).max() ?? 0
@@ -82,13 +72,17 @@ public enum UsageHeatmapBuilder {
                     days.append(UsageHeatmapDay(id: index, date: nil, tokens: nil, costUsd: nil, requests: nil, unpricedRequests: nil, level: 0))
                     continue
                 }
-                let date = formatter.string(from: day)
+                let comps = calendar.dateComponents([.year, .month, .day], from: day)
+                guard let y = comps.year, let m = comps.month, let d = comps.day else {
+                    days.append(UsageHeatmapDay(id: index, date: nil, tokens: nil, costUsd: nil, requests: nil, unpricedRequests: nil, level: 0))
+                    continue
+                }
+                let date = UsageFormat.formatYearMonthDay(year: y, month: m, day: d)
                 let entry = entries[date]
                 if entry == nil { hasMissingDays = true }
-                let month = calendar.component(.month, from: day)
-                if (offset == 0 || calendar.component(.day, from: day) == 1), month != lastLabeledMonth {
-                    monthLabel = monthFormatter.string(from: day)
-                    lastLabeledMonth = month
+                if (offset == 0 || d == 1), m != lastLabeledMonth {
+                    monthLabel = UsageFormat.shortMonthLabel(m)
+                    lastLabeledMonth = m
                 }
                 let level: Int
                 if let tokens = entry?.tokens, tokens > 0, peak > 0 {
@@ -106,8 +100,12 @@ public enum UsageHeatmapBuilder {
         if labeled.count > 1, labeled[1] - labeled[0] < 3 {
             weeks[labeled[0]].monthLabel = nil
         }
+        let startComps = calendar.dateComponents([.year, .month, .day], from: start)
+        let endComps = calendar.dateComponents([.year, .month, .day], from: end)
+        let startStr = UsageFormat.formatYearMonthDay(year: startComps.year ?? 0, month: startComps.month ?? 1, day: startComps.day ?? 1)
+        let endStr = UsageFormat.formatYearMonthDay(year: endComps.year ?? 0, month: endComps.month ?? 1, day: endComps.day ?? 1)
         return UsageHeatmap(
-            weeks: weeks, startDate: formatter.string(from: start), endDate: formatter.string(from: end), hasMissingDays: hasMissingDays
+            weeks: weeks, startDate: startStr, endDate: endStr, hasMissingDays: hasMissingDays
         )
     }
 }
