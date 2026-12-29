@@ -766,13 +766,22 @@ struct VerifyUI {
             outputURL: outDir.appendingPathComponent("04-console-1200x820.png"),
             settleSeconds: 0.5
         )
+        model.consoleSection = .setup
         _ = try captureBitmap(
-            view: SettingsView(model: model),
-            width: 520,
-            height: 920,
-            outputURL: outDir.appendingPathComponent("05-settings-520x920.png"),
+            view: ConsoleView(model: model, referenceNow: now),
+            width: 1200,
+            height: 820,
+            outputURL: outDir.appendingPathComponent("05-console-setup-1200x820.png"),
             settleSeconds: 0.45
         )
+        _ = try captureBitmap(
+            view: ConsoleView(model: model, referenceNow: now),
+            width: 1080,
+            height: 740,
+            outputURL: outDir.appendingPathComponent("06-console-setup-min-1080x740.png"),
+            settleSeconds: 0.45
+        )
+        model.consoleSection = .telemetry
 
         try makeSnapshot(base: baseData, quotas: [zhipu, codexWarning, deepseekMultiCurrency, agyError]).write(to: snapshotURL)
         let edgeModel = MenuModel(enableHostEffects: false)

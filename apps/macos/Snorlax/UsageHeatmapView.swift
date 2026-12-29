@@ -110,11 +110,19 @@ struct UsageHeatmapView: View {
         .padding(EdgeInsets(top: 9, leading: FieldMeterGrid.cardInset, bottom: 8, trailing: FieldMeterGrid.cardInset))
         .background(
             RoundedRectangle(cornerRadius: 5)
-                .fill(FieldMeterColor.heatmapPlate)
+                .fill(FieldMeterGradient.heatmapPlate)
+                .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 4)
+                .strokeBorder(FieldMeterGradient.moduleBevel, lineWidth: 1)
+                .padding(1)
+                .allowsHitTesting(false)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 5)
                 .strokeBorder(FieldMeterColor.wellBorder, lineWidth: 1)
+                .allowsHitTesting(false)
         )
     }
 
