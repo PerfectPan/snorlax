@@ -27,6 +27,7 @@ snorlax reads coding-agent logs, so these rules apply to every change and to eve
   agent id, model name) and sanitized quota snapshot fields defined in `packages/protocol/src/quota.ts` (numeric windows/balances, closed enums, opaque HMAC `acct:<16 hex>` or `slot:<name>` keys, and short safe labels). Never add prompts, paths, project names, session ids, emails, raw account ids, or API keys to anything that leaves the machine.
 - Cloudflare credentials, Apple signing, npm Trusted Publishing, branch protection, and merging are owner steps.
   Prepare the change and the exact command; do not run deploys or publish.
+- Changes under `apps/macos/Snorlax/` must pass `./apps/macos/verify-ui.sh --out <tmp-dir>` with the rendered `@2x` screenshots inspected before deleting `<tmp-dir>` (`SnorlaxWidget/` is not rendered by `verify-ui.sh`); after installing a live build, run `--live --out <tmp-dir>` when Screen Recording permission is available and remove `<tmp-dir>` after inspection because live captures contain local usage data.
 
 ## Project-Specific Commands
 
@@ -70,6 +71,10 @@ pnpm changeset
 gh repo-checks repository
 gh repo-checks pr-title "docs: update project template"
 gh repo-checks pr-body pr-body.md
+
+# macOS UI worst-case @2x render + pixel-rail assertions (inspect PNGs before deleting $OUT):
+OUT=$(mktemp -d); ./apps/macos/verify-ui.sh --out "$OUT"   # then inspect and `rm -rf "$OUT"`
+OUT=$(mktemp -d); ./apps/macos/verify-ui.sh --live --out "$OUT"   # live window capture; then inspect and `rm -rf "$OUT"`
 
 # GitHub repository setup dry run:
 gh repo-checks protect --repo OWNER/REPO
