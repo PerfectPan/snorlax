@@ -81,6 +81,13 @@ extension Color {
     }
 }
 
+/// Shared outer and inner horizontal rhythm rails so cards, strips, and tables stay plumb-aligned.
+enum FieldMeterGrid {
+    static let cardInset: CGFloat = 11
+    static let popoverOuterPadding: CGFloat = 11
+    static let consoleOuterPadding: CGFloat = 10
+}
+
 /// Strict >= 11pt floor font helpers matching DESIGN.md.
 enum FieldMeterFont {
     static func display(_ size: CGFloat, weight: Font.Weight = .bold) -> Font {
@@ -96,6 +103,7 @@ enum FieldMeterFont {
     static let windowTotal = display(22, weight: .bold)
     static let consoleCost = mono(22, weight: .bold)
     static let microValue = mono(15, weight: .bold)
+    static let popoverMicroValue = mono(12.5, weight: .bold)
     static let tableRow = mono(12, weight: .regular)
     static let tableRowBold = mono(12, weight: .bold)
     static let channelRow = mono(12, weight: .medium)
@@ -294,7 +302,7 @@ struct FieldMeterPlateModifier: ViewModifier {
 }
 
 struct FieldMeterModuleModifier: ViewModifier {
-    var padding: EdgeInsets = EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12)
+    var padding: EdgeInsets = EdgeInsets(top: 10, leading: FieldMeterGrid.cardInset, bottom: 10, trailing: FieldMeterGrid.cardInset)
 
     func body(content: Content) -> some View {
         content
@@ -338,7 +346,7 @@ extension View {
         modifier(FieldMeterPlateModifier(background: background))
     }
 
-    func fieldMeterModule(padding: EdgeInsets = EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12)) -> some View {
+    func fieldMeterModule(padding: EdgeInsets = EdgeInsets(top: 10, leading: FieldMeterGrid.cardInset, bottom: 10, trailing: FieldMeterGrid.cardInset)) -> some View {
         modifier(FieldMeterModuleModifier(padding: padding))
     }
 

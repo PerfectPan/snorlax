@@ -101,7 +101,7 @@ struct UsageHeatmapView: View {
                 monthStrip
             }
         }
-        .padding(EdgeInsets(top: 9, leading: 11, bottom: 8, trailing: 11))
+        .padding(EdgeInsets(top: 9, leading: FieldMeterGrid.cardInset, bottom: 8, trailing: FieldMeterGrid.cardInset))
         .background(
             RoundedRectangle(cornerRadius: 5)
                 .fill(FieldMeterColor.heatmapPlate)

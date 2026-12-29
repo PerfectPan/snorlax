@@ -10,6 +10,10 @@ struct ConsoleView: View {
     @State private var usesOuterScroll = false
     @State private var topbarWidth: CGFloat = 1200
     @State private var upperContentHeight: CGFloat = 390
+    @State private var channelsContainerWidth: CGFloat = 0
+    @State private var channelsScrollContentWidth: CGFloat = 0
+    @State private var devicesContainerWidth: CGFloat = 0
+    @State private var devicesScrollContentWidth: CGFloat = 0
     @State private var patchbayContainerWidth: CGFloat = 0
     @State private var patchbayScrollContentWidth: CGFloat = 0
     @FocusState private var patchbaySearchFocused: Bool
@@ -121,7 +125,7 @@ struct ConsoleView: View {
                     row2(deck, bodyHeight: bodyHeight)
                         .fixedSize(horizontal: false, vertical: true)
                     if !deck.quotaDials.isEmpty {
-                        ConsoleQuotasBank(dials: deck.quotaDials, availableWidth: max(0, bodyWidth - 20))
+                        ConsoleQuotasBank(dials: deck.quotaDials, availableWidth: max(0, bodyWidth - FieldMeterGrid.consoleOuterPadding * 2))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -152,7 +156,7 @@ struct ConsoleView: View {
                 }
             }
         }
-        .padding(10)
+        .padding(FieldMeterGrid.consoleOuterPadding)
         .frame(maxWidth: .infinity, maxHeight: expandsRow3 ? .infinity : nil, alignment: .top)
     }
 
@@ -253,7 +257,7 @@ struct ConsoleView: View {
             }
         }
         .padding(.leading, 78)
-        .padding(.trailing, 13)
+        .padding(.trailing, FieldMeterGrid.consoleOuterPadding)
         .frame(height: 44)
         .background {
             ZStack {
@@ -284,7 +288,7 @@ struct ConsoleView: View {
     }
 
     private func deviceChipBudget(_ deck: TelemetryDeck) -> CGFloat {
-        let chrome: CGFloat = 78 + 13
+        let chrome: CGFloat = 78 + FieldMeterGrid.consoleOuterPadding
         let brand: CGFloat = 124
         let rangeKeys: CGFloat = 176
         let unpCount = deck.metrics.unpricedRequests
@@ -522,7 +526,7 @@ struct ConsoleView: View {
             content()
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, FieldMeterGrid.cardInset)
         .padding(.vertical, 8)
         .fieldMeterPlate()
     }
@@ -648,7 +652,7 @@ struct ConsoleView: View {
                         .frame(width: 1)
                 }
             }
-            .padding(EdgeInsets(top: 8, leading: 13, bottom: 8, trailing: 13))
+            .padding(EdgeInsets(top: 8, leading: FieldMeterGrid.cardInset, bottom: 8, trailing: FieldMeterGrid.cardInset))
             .overlay(alignment: .bottom) {
                 Rectangle()
                     .fill(FieldMeterColor.plateHairline)
@@ -711,7 +715,7 @@ struct ConsoleView: View {
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 11)
+        .padding(.horizontal, FieldMeterGrid.cardInset)
         .padding(.vertical, 6)
         .overlay(alignment: .trailing) {
             if showDivider {
@@ -763,7 +767,7 @@ struct ConsoleView: View {
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 11)
+                .padding(.horizontal, FieldMeterGrid.cardInset)
                 .padding(.vertical, 9)
                 .overlay(alignment: .trailing) {
                     Rectangle()
@@ -800,7 +804,7 @@ struct ConsoleView: View {
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 11)
+                .padding(.horizontal, FieldMeterGrid.cardInset)
                 .padding(.vertical, 9)
             }
             .overlay(alignment: .bottom) {
@@ -814,7 +818,7 @@ struct ConsoleView: View {
                 writePercent: m.cacheWritePercent,
                 missPercent: m.cacheMissPercent
             )
-            .padding(EdgeInsets(top: 10, leading: 12, bottom: 9, trailing: 12))
+            .padding(EdgeInsets(top: 10, leading: FieldMeterGrid.cardInset, bottom: 9, trailing: FieldMeterGrid.cardInset))
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .fieldMeterModule(padding: EdgeInsets())
@@ -839,7 +843,7 @@ struct ConsoleView: View {
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 11)
+        .padding(.horizontal, FieldMeterGrid.cardInset)
         .padding(.vertical, 9)
     }
 
@@ -864,7 +868,7 @@ struct ConsoleView: View {
                 )
             }
             .frame(maxHeight: .infinity, alignment: .top)
-            .fieldMeterWell(padding: EdgeInsets(top: 8, leading: 11, bottom: 6, trailing: 11))
+            .fieldMeterWell(padding: EdgeInsets(top: 8, leading: FieldMeterGrid.cardInset, bottom: 6, trailing: FieldMeterGrid.cardInset))
 
             if let telemetryHeatmap = deck.telemetryHeatmap {
                 UsageHeatmapView(telemetry: telemetryHeatmap, maxCellHeight: maxHeatmapCellHeight)
@@ -892,26 +896,40 @@ struct ConsoleView: View {
             .frame(width: 416)
             .frame(maxHeight: .infinity)
 
-            patchbayModule(deck, estimatedWidth: max(590, bodyWidth - 20 - 416 - 10 - 14))
+            patchbayModule(deck, estimatedWidth: max(590, bodyWidth - FieldMeterGrid.consoleOuterPadding * 2 - 416 - 10 - (FieldMeterGrid.cardInset + 3)))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private func channelsModule(_ deck: TelemetryDeck) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .center) {
+        let scrollbarWidth: CGFloat = (deck.isDeviceBreakdownUnavailable || deck.channels.isEmpty || channelsScrollContentWidth <= 0)
+            ? 0
+            : min(24, max(0, channelsContainerWidth - channelsScrollContentWidth))
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .center, spacing: 6) {
                 Text("Channels (\(deck.channels.count) agent\(deck.channels.count == 1 ? "" : "s"))")
                     .font(FieldMeterFont.stampBold)
                     .tracking(0.35)
                     .foregroundStyle(FieldMeterColor.inkSecondary)
-                Spacer()
-                Text("Share / USD")
+                Spacer(minLength: 4)
+                Text("Share")
                     .font(FieldMeterFont.stampBold)
                     .foregroundStyle(FieldMeterColor.inkMuted)
+                    .frame(width: 38, alignment: .trailing)
+                Text("Tok")
+                    .font(FieldMeterFont.stampBold)
+                    .foregroundStyle(FieldMeterColor.inkMuted)
+                    .frame(width: 48, alignment: .trailing)
+                Text("USD")
+                    .font(FieldMeterFont.stampBold)
+                    .foregroundStyle(FieldMeterColor.inkMuted)
+                    .frame(width: 58, alignment: .trailing)
+                Color.clear
+                    .frame(width: 40, height: 1)
             }
             .frame(height: 22)
-            .padding(.trailing, 4)
+            .padding(.trailing, 4 + scrollbarWidth)
             .padding(.bottom, 1)
 
             if deck.isDeviceBreakdownUnavailable {
@@ -928,7 +946,15 @@ struct ConsoleView: View {
                 Spacer(minLength: 0)
             } else {
                 ScrollView(.vertical, showsIndicators: true) {
-                    LazyVStack(spacing: 3) {
+                    VStack(spacing: 0) {
+                        Color.clear
+                            .frame(height: 0)
+                            .background(
+                                GeometryReader { geo in
+                                    Color.clear.preference(key: ChannelsScrollWidthKey.self, value: geo.size.width)
+                                }
+                            )
+                        LazyVStack(spacing: 3) {
                         ForEach(Array(deck.channels.enumerated()), id: \.element.id) { index, row in
                             let isSolo = model.soloAgent == row.agentId
                             VStack(spacing: 3) {
@@ -944,7 +970,7 @@ struct ConsoleView: View {
                                         .foregroundStyle(FieldMeterColor.inkMuted)
                                         .monospacedDigit()
                                         .lineLimit(1)
-                                        .frame(width: 32, alignment: .trailing)
+                                        .frame(width: 38, alignment: .trailing)
                                     Text(UsageFormat.shortTokens(row.metrics.tokens))
                                         .font(FieldMeterFont.tableRow)
                                         .foregroundStyle(FieldMeterColor.inkPrimary)
@@ -985,28 +1011,54 @@ struct ConsoleView: View {
                                 }
                             }
                         }
+                        }
+                        .padding(.trailing, 4)
                     }
-                    .padding(.trailing, 4)
+                }
+                .onPreferenceChange(ChannelsScrollWidthKey.self) { width in
+                    if width > 0 && abs(width - channelsScrollContentWidth) > 0.5 {
+                        channelsScrollContentWidth = width
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .fieldMeterModule(padding: EdgeInsets(top: 6, leading: 11, bottom: 6, trailing: 7))
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(key: ChannelsContainerWidthKey.self, value: geo.size.width)
+            }
+        )
+        .onPreferenceChange(ChannelsContainerWidthKey.self) { width in
+            if width > 0 && abs(width - channelsContainerWidth) > 0.5 {
+                channelsContainerWidth = width
+            }
+        }
+        .fieldMeterModule(padding: EdgeInsets(top: 6, leading: FieldMeterGrid.cardInset, bottom: 6, trailing: 7))
     }
 
     private func devicesModule(_ deck: TelemetryDeck) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
+        let usesScroll = deck.devices.count > 4
+        let scrollbarWidth: CGFloat = (!usesScroll || devicesScrollContentWidth <= 0)
+            ? 0
+            : min(24, max(0, devicesContainerWidth - devicesScrollContentWidth))
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
                 Text("Synced devices (\(deck.devices.count))")
                     .font(FieldMeterFont.stampBold)
                     .tracking(0.35)
                     .foregroundStyle(FieldMeterColor.inkSecondary)
-                Spacer()
-                Text("Tok · USD")
+                Spacer(minLength: 4)
+                Text("Tok")
                     .font(FieldMeterFont.stampBold)
                     .foregroundStyle(FieldMeterColor.inkMuted)
+                    .frame(width: 46, alignment: .trailing)
+                Text("USD")
+                    .font(FieldMeterFont.stampBold)
+                    .foregroundStyle(FieldMeterColor.inkMuted)
+                    .frame(width: 56, alignment: .trailing)
             }
+            .padding(.trailing, usesScroll ? (4 + scrollbarWidth) : 0)
             .padding(.bottom, 1)
 
             if deck.devices.isEmpty {
@@ -1068,10 +1120,24 @@ struct ConsoleView: View {
                         }
                     }
                 }
-                if deck.devices.count > 4 {
+                if usesScroll {
                     ScrollView(.vertical, showsIndicators: true) {
-                        deviceRowsContent
-                            .padding(.trailing, 4)
+                        VStack(spacing: 0) {
+                            Color.clear
+                                .frame(height: 0)
+                                .background(
+                                    GeometryReader { geo in
+                                        Color.clear.preference(key: DevicesScrollWidthKey.self, value: geo.size.width)
+                                    }
+                                )
+                            deviceRowsContent
+                                .padding(.trailing, 4)
+                        }
+                    }
+                    .onPreferenceChange(DevicesScrollWidthKey.self) { width in
+                        if width > 0 && abs(width - devicesScrollContentWidth) > 0.5 {
+                            devicesScrollContentWidth = width
+                        }
                     }
                     .frame(maxHeight: 100)
                 } else {
@@ -1079,7 +1145,24 @@ struct ConsoleView: View {
                 }
             }
         }
-        .fieldMeterModule(padding: EdgeInsets(top: 6, leading: 11, bottom: 6, trailing: 11))
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(key: DevicesContainerWidthKey.self, value: geo.size.width)
+            }
+        )
+        .onPreferenceChange(DevicesContainerWidthKey.self) { width in
+            if width > 0 && abs(width - devicesContainerWidth) > 0.5 {
+                devicesContainerWidth = width
+            }
+        }
+        .fieldMeterModule(
+            padding: EdgeInsets(
+                top: 6,
+                leading: FieldMeterGrid.cardInset,
+                bottom: 6,
+                trailing: usesScroll ? 7 : FieldMeterGrid.cardInset
+            )
+        )
     }
 
     private func patchbayModule(_ deck: TelemetryDeck, estimatedWidth: CGFloat) -> some View {
@@ -1322,7 +1405,7 @@ struct ConsoleView: View {
                 patchbayContainerWidth = width
             }
         }
-        .fieldMeterModule(padding: EdgeInsets(top: 6, leading: 11, bottom: 7, trailing: 3))
+        .fieldMeterModule(padding: EdgeInsets(top: 6, leading: FieldMeterGrid.cardInset, bottom: 7, trailing: 3))
     }
 
     @ViewBuilder
@@ -1554,6 +1637,26 @@ private struct PatchbayRowView: View {
 }
 
 private struct ConsoleUpperHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+private struct ChannelsContainerWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+private struct ChannelsScrollWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+private struct DevicesContainerWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+private struct DevicesScrollWidthKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
