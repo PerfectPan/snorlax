@@ -1,5 +1,15 @@
 # @rivus/snorlax
 
+## 0.4.0
+
+### Minor Changes
+
+- [#106](https://github.com/PerfectPan/snorlax/pull/106) [`b0fb572`](https://github.com/PerfectPan/snorlax/commit/b0fb572ebe27dcb06579a06fd86e6b2c57a03549) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Add account quota and balance tracking for Zhipu, Codex, DeepSeek, and Antigravity across the CLI, Worker sync API, and macOS `270°` dual-arc instrument dials, and update `@rivus/agent-kit` to `0.33.0` (including the `2026-12-28` LiteLLM pricing snapshot).
+
+### Patch Changes
+
+- [#108](https://github.com/PerfectPan/snorlax/pull/108) [`51051af`](https://github.com/PerfectPan/snorlax/commit/51051af0342375240b8bbc06f146e21359b226cb) Thanks [@PerfectPan](https://github.com/PerfectPan)! - Upgrade `@perfectpan/lint-config` to `v0.13.0`, adopt `defineLint`, and replace unsafe type assertions with schema checks and narrowed types without changing external behavior.
+
 ## 0.3.0
 
 ### Minor Changes
