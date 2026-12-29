@@ -8,8 +8,12 @@ struct QuotaDialView: View {
     var showsSecondarySummary: Bool = false
     var showsTrailingDivider: Bool = false
 
+    @Environment(\.colorScheme) private var colorScheme
+
     private var strokeColor: Color {
-        dial.isWarning ? FieldMeterColor.accentSignal : FieldMeterColor.barLit
+        dial.isWarning
+            ? FieldMeterColor.accentSignalResolved(for: colorScheme)
+            : FieldMeterColor.barLitResolved(for: colorScheme)
     }
 
     private var outerRadius: CGFloat {
@@ -37,7 +41,16 @@ struct QuotaDialView: View {
     }
 
     private var dialCanvas: some View {
-        ZStack {
+        let isDark = colorScheme == .dark
+        let discTop = FieldMeterColor.dialDiscTop(for: colorScheme)
+        let discBottom = FieldMeterColor.dialDiscBottom(for: colorScheme)
+        let tickColor = FieldMeterColor.tickInactiveResolved(for: colorScheme)
+        let trackColor = FieldMeterColor.vuUnlitResolved(for: colorScheme)
+        let innerColor = FieldMeterColor.barWriteResolved(for: colorScheme)
+        let activeStroke = strokeColor
+        let warningDashColor = FieldMeterColor.accentSignalResolved(for: colorScheme).opacity(0.80)
+
+        return ZStack {
             Canvas { context, size in
                 let center = CGPoint(x: size.width / 2, y: size.height / 2)
                 let startAngle = Angle.degrees(135)
@@ -68,17 +81,17 @@ struct QuotaDialView: View {
                 context.fill(
                     Path(ellipseIn: discRect),
                     with: .linearGradient(
-                        Gradient(colors: [FieldMeterColor.dialDiscTop, FieldMeterColor.dialDiscBottom]),
+                        Gradient(colors: [discTop, discBottom]),
                         startPoint: CGPoint(x: center.x, y: discRect.minY),
                         endPoint: CGPoint(x: center.x, y: discRect.maxY)
                     )
                 )
                 var topArc = Path()
                 topArc.addArc(center: center, radius: discRadius - 0.5, startAngle: Angle.degrees(200), endAngle: Angle.degrees(340), clockwise: false)
-                context.stroke(topArc, with: .color(.black.opacity(0.06)), lineWidth: 1)
+                context.stroke(topArc, with: .color(.black.opacity(isDark ? 0.30 : 0.06)), lineWidth: 0.75)
                 var bottomArc = Path()
                 bottomArc.addArc(center: center, radius: discRadius - 0.5, startAngle: Angle.degrees(20), endAngle: Angle.degrees(160), clockwise: false)
-                context.stroke(bottomArc, with: .color(.white.opacity(0.75)), lineWidth: 1)
+                context.stroke(bottomArc, with: .color(.white.opacity(isDark ? 0.08 : 0.80)), lineWidth: 0.75)
 
                 // Five outer bezel ticks at 0 / 25 / 50 / 75 / 100%.
                 for step in 0...4 {
@@ -88,7 +101,7 @@ struct QuotaDialView: View {
                     var tick = Path()
                     tick.move(to: CGPoint(x: center.x + CGFloat(cosA) * (outerRadius + 3.0), y: center.y + CGFloat(sinA) * (outerRadius + 3.0)))
                     tick.addLine(to: CGPoint(x: center.x + CGFloat(cosA) * (outerRadius + 5.0), y: center.y + CGFloat(sinA) * (outerRadius + 5.0)))
-                    context.stroke(tick, with: .color(FieldMeterColor.tickInactive), lineWidth: 1)
+                    context.stroke(tick, with: .color(tickColor), lineWidth: 1)
                 }
 
                 if dial.isWarning && dial.outerProgress == nil {
@@ -102,18 +115,18 @@ struct QuotaDialView: View {
                     )
                     context.stroke(
                         errorRing,
-                        with: .color(FieldMeterColor.accentSignal.opacity(0.75)),
+                        with: .color(warningDashColor),
                         style: StrokeStyle(lineWidth: outerLineWidth, lineCap: .butt, dash: [4, 3.5])
                     )
                 } else {
-                    strokeArc(radius: outerRadius, progress: 1.0, lineWidth: outerLineWidth, color: FieldMeterColor.vuUnlit)
+                    strokeArc(radius: outerRadius, progress: 1.0, lineWidth: outerLineWidth, color: trackColor)
                     if let progress = dial.outerProgress {
-                        strokeArc(radius: outerRadius, progress: progress, lineWidth: outerLineWidth, color: strokeColor)
+                        strokeArc(radius: outerRadius, progress: progress, lineWidth: outerLineWidth, color: activeStroke)
                     }
                 }
                 if let inner = dial.innerProgress {
-                    strokeArc(radius: innerRadius, progress: 1.0, lineWidth: innerLineWidth, color: FieldMeterColor.vuUnlit.opacity(0.65))
-                    strokeArc(radius: innerRadius, progress: inner, lineWidth: innerLineWidth, color: FieldMeterColor.barWrite)
+                    strokeArc(radius: innerRadius, progress: 1.0, lineWidth: innerLineWidth, color: trackColor.opacity(0.65))
+                    strokeArc(radius: innerRadius, progress: inner, lineWidth: innerLineWidth, color: innerColor)
                 }
             }
             .frame(width: diameter, height: diameter)
@@ -128,7 +141,7 @@ struct QuotaDialView: View {
                 .offset(y: -1)
 
             Text(dial.notchText)
-                .font(FieldMeterFont.stampBold)
+                .font(FieldMeterFont.monoStampBold)
                 .foregroundStyle(FieldMeterColor.inkMuted)
                 .lineLimit(1)
                 .offset(y: diameter / 2 - (diameter < 62 ? 6.0 : 5.5))
@@ -144,7 +157,7 @@ struct QuotaDialView: View {
             dialCanvas
             VStack(alignment: .leading, spacing: 2) {
                 Text(dial.title)
-                    .font(FieldMeterFont.mono(11.5, weight: .bold))
+                    .font(FieldMeterFont.tableRowBold)
                     .foregroundStyle(FieldMeterColor.inkPrimary)
                     .lineLimit(1)
                     .truncationMode(.tail)

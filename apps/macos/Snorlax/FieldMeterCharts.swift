@@ -8,6 +8,7 @@ struct PopoverTrendChart: View {
     let window: TelemetryWindowKey
 
     @State private var hoveredIndex: Int?
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -112,10 +113,14 @@ struct PopoverTrendChart: View {
         let slots = deck.intradaySlots
         let maxTokens = max(1, slots.map(\.tokens).max() ?? 1)
         let nowHour = deck.nowHour
+        let peakColor = FieldMeterColor.accentSignalResolved(for: colorScheme)
+        let litColor = FieldMeterColor.barLitResolved(for: colorScheme)
+        let gridColor = FieldMeterColor.chartGridResolved(for: colorScheme)
+        let hatchColor = FieldMeterColor.chartHatchResolved(for: colorScheme)
 
         return GeometryReader { geo in
             Canvas { context, size in
-                drawGridLines(context: context, size: size, count: 3)
+                drawGridLines(context: context, size: size, count: 3, color: gridColor)
 
                 let count = max(1, slots.count)
                 let gap: CGFloat = 2
@@ -127,7 +132,7 @@ struct PopoverTrendChart: View {
                     let rect = CGRect(x: x, y: 4, width: barWidth, height: plotHeight)
 
                     if slot.isFuture {
-                        drawFutureHatch(context: context, rect: rect)
+                        drawFutureHatch(context: context, rect: rect, hatchColor: hatchColor)
                         continue
                     }
 
@@ -136,7 +141,7 @@ struct PopoverTrendChart: View {
                         let h = max(3, rawH)
                         let y = size.height - 2 - h
                         let barRect = CGRect(x: x, y: y, width: barWidth, height: h)
-                        let color: Color = slot.isPeak ? FieldMeterColor.accentSignal : FieldMeterColor.barLit
+                        let color: Color = slot.isPeak ? peakColor : litColor
                         let opacity: Double = (hoveredIndex == nil || hoveredIndex == index) ? 1.0 : 0.45
                         context.fill(
                             Path(roundedRect: barRect, cornerRadius: 1.5),
@@ -144,7 +149,7 @@ struct PopoverTrendChart: View {
                         )
                     } else {
                         let stub = CGRect(x: x, y: size.height - 3.5, width: barWidth, height: 1.5)
-                        context.fill(Path(stub), with: .color(FieldMeterColor.chartGrid))
+                        context.fill(Path(stub), with: .color(gridColor))
                     }
                 }
 
@@ -157,7 +162,7 @@ struct PopoverTrendChart: View {
                     line.addLine(to: CGPoint(x: clampedX, y: size.height))
                     context.stroke(
                         line,
-                        with: .color(FieldMeterColor.accentSignal),
+                        with: .color(peakColor),
                         style: StrokeStyle(lineWidth: 1.2, dash: [2.5, 2])
                     )
                 }
@@ -179,10 +184,14 @@ struct PopoverTrendChart: View {
         let maxValue = max(0.01, bars.map(\.costUsd).max() ?? 0.01)
         let useTokensFallback = (bars.map(\.costUsd).max() ?? 0) <= 0
         let maxTokens = max(1, bars.map(\.tokens).max() ?? 1)
+        let peakColor = FieldMeterColor.accentSignalResolved(for: colorScheme)
+        let litColor = FieldMeterColor.barLitResolved(for: colorScheme)
+        let gridColor = FieldMeterColor.chartGridResolved(for: colorScheme)
+        let inkColor = FieldMeterColor.inkPrimaryResolved(for: colorScheme)
 
         return GeometryReader { geo in
             Canvas { context, size in
-                drawGridLines(context: context, size: size, count: 3)
+                drawGridLines(context: context, size: size, count: 3, color: gridColor)
                 guard !bars.isEmpty else { return }
 
                 let count = bars.count
@@ -201,7 +210,7 @@ struct PopoverTrendChart: View {
                         let h = max(3, CGFloat(ratio) * (plotHeight - 2))
                         let y = size.height - 2 - h
                         let barRect = CGRect(x: x, y: y, width: barWidth, height: h)
-                        let color: Color = bar.isPeak ? FieldMeterColor.accentSignal : FieldMeterColor.barLit
+                        let color: Color = bar.isPeak ? peakColor : litColor
                         let opacity: Double = (hoveredIndex == nil || hoveredIndex == index) ? 1.0 : 0.45
                         context.fill(
                             Path(roundedRect: barRect, cornerRadius: 1.5),
@@ -209,7 +218,7 @@ struct PopoverTrendChart: View {
                         )
                     } else if !bar.isMissing {
                         let stub = CGRect(x: x, y: size.height - 3.5, width: barWidth, height: 1.5)
-                        context.fill(Path(stub), with: .color(FieldMeterColor.chartGrid))
+                        context.fill(Path(stub), with: .color(gridColor))
                     }
 
                     if showAvgLine && !useTokensFallback {
@@ -232,7 +241,7 @@ struct PopoverTrendChart: View {
                 if showAvgLine && !useTokensFallback {
                     context.stroke(
                         avgPath,
-                        with: .color(FieldMeterColor.inkPrimary),
+                        with: .color(inkColor),
                         style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)
                     )
                 }
@@ -279,7 +288,7 @@ struct PopoverTrendChart: View {
                     let isSuppressed = nowHour.map { showNowTick && abs($0 - hour) <= 1 } ?? false
                     if !isSuppressed {
                         let text = Text(String(format: "%02d", hour))
-                            .font(FieldMeterFont.stamp)
+                            .font(FieldMeterFont.monoStamp)
                             .foregroundStyle(FieldMeterColor.inkMuted)
                             .monospacedDigit()
                             .fixedSize()
@@ -294,7 +303,7 @@ struct PopoverTrendChart: View {
                 }
                 if showNowTick, let nowHour {
                     Text(String(format: "%02d", nowHour))
-                        .font(FieldMeterFont.stampBold)
+                        .font(FieldMeterFont.monoStampBold)
                         .foregroundStyle(FieldMeterColor.accentCost)
                         .monospacedDigit()
                         .fixedSize()
@@ -314,18 +323,18 @@ struct PopoverTrendChart: View {
         .padding(.top, 2)
     }
 
-    private func drawGridLines(context: GraphicsContext, size: CGSize, count: Int) {
+    private func drawGridLines(context: GraphicsContext, size: CGSize, count: Int, color: Color) {
         for i in 0..<count {
             let y = 4 + (size.height - 6) * CGFloat(i) / CGFloat(max(1, count - 1))
             var path = Path()
             path.move(to: CGPoint(x: 0, y: y))
             path.addLine(to: CGPoint(x: size.width, y: y))
-            context.stroke(path, with: .color(FieldMeterColor.chartGrid), lineWidth: 1)
+            context.stroke(path, with: .color(color), lineWidth: 1)
         }
     }
 
-    private func drawFutureHatch(context: GraphicsContext, rect: CGRect) {
-        context.fill(Path(rect), with: .color(Color.black.opacity(0.025)))
+    private func drawFutureHatch(context: GraphicsContext, rect: CGRect, hatchColor: Color) {
+        context.fill(Path(rect), with: .color(hatchColor.opacity(0.45)))
         var clipped = context
         clipped.clip(to: Path(rect))
         let step: CGFloat = 5
@@ -336,7 +345,7 @@ struct PopoverTrendChart: View {
             hatch.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + startY - rect.width))
             startY += step
         }
-        clipped.stroke(hatch, with: .color(Color(hex: 0x1A1B18, opacity: 0.08)), lineWidth: 1)
+        clipped.stroke(hatch, with: .color(hatchColor), lineWidth: 1)
     }
 }
 
@@ -357,7 +366,7 @@ private struct DailyBarAxisView: View {
                 ForEach(Array(tickIndices.enumerated()), id: \.offset) { _, idx in
                     if bars.indices.contains(idx) {
                         let label = Text(bars[idx].shortLabel)
-                            .font(FieldMeterFont.stamp)
+                            .font(FieldMeterFont.monoStamp)
                             .foregroundStyle(FieldMeterColor.inkMuted)
                             .monospacedDigit()
                             .fixedSize()
@@ -382,6 +391,7 @@ private struct DailyBarAxisView: View {
 struct ConsoleDailyChart: View {
     let bars: [TrendBar]
     @Binding var hoveredBar: TrendBar?
+    @Environment(\.colorScheme) private var colorScheme
 
     private var useTokensFallback: Bool {
         (bars.map(\.costUsd).max() ?? 0) <= 0
@@ -395,11 +405,16 @@ struct ConsoleDailyChart: View {
     }
 
     var body: some View {
+        let peakColor = FieldMeterColor.accentSignalResolved(for: colorScheme)
+        let litColor = FieldMeterColor.barLitResolved(for: colorScheme)
+        let gridColor = FieldMeterColor.chartGridResolved(for: colorScheme)
+        let inkColor = FieldMeterColor.inkPrimaryResolved(for: colorScheme)
+
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 6) {
                 GeometryReader { geo in
                     Canvas { context, size in
-                        drawGrid(context: context, size: size)
+                        drawGrid(context: context, size: size, color: gridColor)
                         guard !bars.isEmpty else { return }
 
                         let count = bars.count
@@ -420,7 +435,7 @@ struct ConsoleDailyChart: View {
                                 let y = plotBottom - h
                                 let rect = CGRect(x: x, y: y, width: barWidth, height: h)
                                 let isHovered = hoveredBar?.date == bar.date
-                                let color = bar.isPeak ? FieldMeterColor.accentSignal : FieldMeterColor.barLit
+                                let color = bar.isPeak ? peakColor : litColor
                                 let opacity: Double = (hoveredBar == nil || isHovered) ? 1.0 : 0.45
                                 context.fill(
                                     Path(roundedRect: rect, cornerRadius: 2),
@@ -429,13 +444,13 @@ struct ConsoleDailyChart: View {
                                 if isHovered {
                                     context.stroke(
                                         Path(roundedRect: rect.insetBy(dx: -0.5, dy: -0.5), cornerRadius: 2),
-                                        with: .color(FieldMeterColor.inkPrimary),
+                                        with: .color(inkColor),
                                         lineWidth: 1
                                     )
                                 }
                             } else if !bar.isMissing {
                                 let stub = CGRect(x: x, y: plotBottom - 1.5, width: barWidth, height: 1.5)
-                                context.fill(Path(stub), with: .color(FieldMeterColor.chartGrid))
+                                context.fill(Path(stub), with: .color(gridColor))
                             }
 
                             if !useTokensFallback {
@@ -458,7 +473,7 @@ struct ConsoleDailyChart: View {
                         if !useTokensFallback {
                             context.stroke(
                                 avgPath,
-                                with: .color(FieldMeterColor.inkPrimary),
+                                with: .color(inkColor),
                                 style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
                             )
                         }
@@ -514,13 +529,13 @@ struct ConsoleDailyChart: View {
         return UsageFormat.cost(value)
     }
 
-    private func drawGrid(context: GraphicsContext, size: CGSize) {
+    private func drawGrid(context: GraphicsContext, size: CGSize, color: Color) {
         let ys: [CGFloat] = [6, 6 + (size.height - 8) * 0.5, size.height - 2]
         for y in ys {
             var path = Path()
             path.move(to: CGPoint(x: 0, y: y))
             path.addLine(to: CGPoint(x: size.width, y: y))
-            context.stroke(path, with: .color(FieldMeterColor.chartGrid), lineWidth: 1)
+            context.stroke(path, with: .color(color), lineWidth: 1)
         }
     }
 }
@@ -533,6 +548,7 @@ struct ConsoleHourlyProfileChart: View {
     let timeZone: TimeZone
 
     @State private var hoveredSlot: ProfileSlot?
+    @Environment(\.colorScheme) private var colorScheme
 
     private var maxTokens: Int {
         max(1, slots.map(\.tokens).max() ?? 1)
@@ -561,6 +577,11 @@ struct ConsoleHourlyProfileChart: View {
             }
 
             if hasData {
+                let peakWash = FieldMeterColor.peakBandWashResolved(for: colorScheme)
+                let gridColor = FieldMeterColor.chartGridResolved(for: colorScheme)
+                let peakColor = FieldMeterColor.accentSignalResolved(for: colorScheme)
+                let mutedBar = FieldMeterColor.barMutedResolved(for: colorScheme)
+
                 GeometryReader { geo in
                     Canvas { context, size in
                         let count = max(1, slots.count)
@@ -572,7 +593,7 @@ struct ConsoleHourlyProfileChart: View {
                             let startX = CGFloat(band.lowerBound) * (barWidth + gap) - 1
                             let endX = CGFloat(band.upperBound - 1) * (barWidth + gap) + barWidth + 1
                             let bandRect = CGRect(x: startX, y: 0, width: endX - startX, height: size.height)
-                            context.fill(Path(bandRect), with: .color(FieldMeterColor.peakBandWash))
+                            context.fill(Path(bandRect), with: .color(peakWash))
                         }
 
                         for (index, slot) in slots.enumerated() {
@@ -582,8 +603,8 @@ struct ConsoleHourlyProfileChart: View {
                             let y = size.height - h
                             let rect = CGRect(x: x, y: y, width: barWidth, height: h)
                             let color: Color = slot.tokens == 0
-                                ? FieldMeterColor.chartGrid
-                                : (slot.isPeak ? FieldMeterColor.accentSignal : Color(hex: 0x7A7B73))
+                                ? gridColor
+                                : (slot.isPeak ? peakColor : mutedBar)
                             let opacity: Double = (hoveredSlot == nil || hoveredSlot?.hour == slot.hour) ? 1.0 : 0.45
                             context.fill(
                                 Path(roundedRect: rect, cornerRadius: 1),
@@ -614,7 +635,7 @@ struct ConsoleHourlyProfileChart: View {
                     Spacer()
                     Text("23:00")
                 }
-                .font(FieldMeterFont.stamp)
+                .font(FieldMeterFont.monoStamp)
                 .foregroundStyle(FieldMeterColor.inkMuted)
                 .monospacedDigit()
             } else {
@@ -643,6 +664,7 @@ struct CacheRulerView: View {
     let missPercent: Double
 
     private let totalTicks = 40
+    @Environment(\.colorScheme) private var colorScheme
 
     private var tickAllocation: (read: Int, write: Int, live: Int) {
         let wantsLive = missPercent > 0
@@ -667,6 +689,12 @@ struct CacheRulerView: View {
 
     var body: some View {
         let alloc = tickAllocation
+        let litColor = FieldMeterColor.barLitResolved(for: colorScheme)
+        let writeColor = FieldMeterColor.barWriteResolved(for: colorScheme)
+        let peakColor = FieldMeterColor.accentSignalResolved(for: colorScheme)
+        let unlitColor = FieldMeterColor.tickInactiveResolved(for: colorScheme)
+        let baselineColor = FieldMeterColor.strongDividerResolved(for: colorScheme)
+
         VStack(alignment: .leading, spacing: 6) {
             Canvas { context, size in
                 let spacing: CGFloat = 2
@@ -678,11 +706,16 @@ struct CacheRulerView: View {
                     let tickHeight: CGFloat = isMajor ? 21 : 11
                     let x = CGFloat(index) * (tickWidth + spacing)
                     let rect = CGRect(x: x, y: tickBottom - tickHeight, width: tickWidth, height: tickHeight)
-                    context.fill(Path(roundedRect: rect, cornerRadius: 0.75), with: .color(tickColor(index, alloc: alloc)))
+                    let color = index < alloc.read
+                        ? litColor
+                        : (index < alloc.read + alloc.write
+                            ? writeColor
+                            : (index < alloc.read + alloc.write + alloc.live ? peakColor : unlitColor))
+                    context.fill(Path(roundedRect: rect, cornerRadius: 0.75), with: .color(color))
                 }
                 context.fill(
                     Path(CGRect(x: 0, y: baselineY, width: size.width, height: 1)),
-                    with: .color(FieldMeterColor.inkPrimary)
+                    with: .color(baselineColor)
                 )
             }
             .frame(height: 28)
@@ -711,18 +744,5 @@ struct CacheRulerView: View {
                     .monospacedDigit()
             }
         }
-    }
-
-    private func tickColor(_ index: Int, alloc: (read: Int, write: Int, live: Int)) -> Color {
-        if index < alloc.read {
-            return FieldMeterColor.barLit
-        }
-        if index < alloc.read + alloc.write {
-            return FieldMeterColor.barWrite
-        }
-        if index < alloc.read + alloc.write + alloc.live {
-            return FieldMeterColor.accentSignal
-        }
-        return FieldMeterColor.tickInactive
     }
 }

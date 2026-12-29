@@ -117,7 +117,7 @@ final class LoginItemModel: ObservableObject {
     }
 }
 
-/// 2-column 3D hardware Setup deck hosted inside the unified Console window (`Telemetry | Setup`).
+/// 2-column Setup deck hosted inside the unified Console window (`Telemetry | Setup`).
 struct SettingsView: View {
     @ObservedObject var model: MenuModel
     @ObservedObject var loginItem: LoginItemModel
@@ -152,8 +152,7 @@ struct SettingsView: View {
             .padding(FieldMeterGrid.consoleOuterPadding)
             .frame(maxWidth: .infinity, alignment: .top)
         }
-        .background(FieldMeterColor.chassisBg)
-        .environment(\.colorScheme, .light)
+        .background(Color.clear)
         .onAppear {
             loginItem.refreshStatus()
             model.loadDeviceName()
@@ -176,8 +175,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Text("Device & collector")
-                    .font(FieldMeterFont.stampBold)
-                    .tracking(0.35)
+                    .font(FieldMeterFont.sectionHeader)
                     .foregroundStyle(FieldMeterColor.inkSecondary)
                 Spacer(minLength: 4)
                 if let version = model.collectorVersion, !version.isEmpty {
@@ -190,7 +188,7 @@ struct SettingsView: View {
                     }
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
-                    .fieldMeterCapSurface()
+                    .liquidGlassCapsule(prominent: false, interactive: false)
                 }
             }
 
@@ -210,13 +208,13 @@ struct SettingsView: View {
                 Text("Read-only")
                     .font(FieldMeterFont.stampBold)
                     .foregroundStyle(FieldMeterColor.inkMuted)
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, 7)
                     .padding(.vertical, 2)
                     .background(
-                        RoundedRectangle(cornerRadius: 3)
+                        Capsule()
                             .fill(FieldMeterColor.moduleBg)
                             .overlay(
-                                RoundedRectangle(cornerRadius: 3)
+                                Capsule()
                                     .strokeBorder(FieldMeterColor.wellBorder, lineWidth: 1)
                             )
                     )
@@ -243,8 +241,7 @@ struct SettingsView: View {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Launch at login")
-                        .font(FieldMeterFont.stampBold)
-                        .tracking(0.35)
+                        .font(FieldMeterFont.sectionHeader)
                         .foregroundStyle(FieldMeterColor.inkSecondary)
                     Text("Runs the bundled refresh agent automatically in the background.")
                         .font(.system(size: 11.5))
@@ -296,8 +293,7 @@ struct SettingsView: View {
     private var dayBoundariesModule: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Day boundaries")
-                .font(FieldMeterFont.stampBold)
-                .tracking(0.35)
+                .font(FieldMeterFont.sectionHeader)
                 .foregroundStyle(FieldMeterColor.inkSecondary)
             Text(model.timeZoneHelp)
                 .font(.system(size: 11.5))
@@ -314,8 +310,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 8) {
                 Text("Diagnostics")
-                    .font(FieldMeterFont.stampBold)
-                    .tracking(0.35)
+                    .font(FieldMeterFont.sectionHeader)
                     .foregroundStyle(FieldMeterColor.inkSecondary)
                 Spacer(minLength: 4)
                 Button("Run diagnostics") {
@@ -359,11 +354,11 @@ struct SettingsView: View {
                     DashedRule()
                     VStack(alignment: .leading, spacing: 3) {
                         Text(model.appGroupIdentifier)
-                            .font(FieldMeterFont.stampBold)
+                            .font(FieldMeterFont.codeRow)
                             .foregroundStyle(FieldMeterColor.inkSecondary)
                             .textSelection(.enabled)
                         Text(model.appGroupDetail)
-                            .font(FieldMeterFont.stamp)
+                            .font(FieldMeterFont.codeRow)
                             .foregroundStyle(FieldMeterColor.inkMuted)
                             .textSelection(.enabled)
                     }
@@ -401,7 +396,7 @@ struct SettingsView: View {
                                     .font(.system(size: 11.5))
                                     .padding(.top, 1)
                                 Text("\(check.id): \(check.status.rawValue) — \(check.detail)")
-                                    .font(FieldMeterFont.stamp)
+                                    .font(FieldMeterFont.codeRow)
                                     .foregroundStyle(FieldMeterColor.inkPrimary)
                                     .textSelection(.enabled)
                             }
@@ -465,8 +460,7 @@ private struct SyncSection: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text("Cloud sync")
-                    .font(FieldMeterFont.stampBold)
-                    .tracking(0.35)
+                    .font(FieldMeterFont.sectionHeader)
                     .foregroundStyle(FieldMeterColor.inkSecondary)
                 Spacer(minLength: 4)
                 HStack(spacing: 5) {
@@ -536,7 +530,7 @@ private struct SyncSection: View {
                 VStack(alignment: .leading, spacing: 9) {
                     labeledInput("Backend URL", isFocused: focusedField == .backendURL) {
                         TextField("Backend URL", text: $pairing.backendURL, prompt: Text("https://snorlax.example.com"))
-                            .font(FieldMeterFont.tableRow)
+                            .font(FieldMeterFont.codeRow)
                             .foregroundStyle(FieldMeterColor.inkPrimary)
                             .textFieldStyle(.plain)
                             .autocorrectionDisabled()
@@ -546,7 +540,7 @@ private struct SyncSection: View {
 
                     labeledInput("Device name", isFocused: focusedField == .deviceName) {
                         TextField("Device name", text: $pairing.deviceName, prompt: Text("my-mac"))
-                            .font(FieldMeterFont.tableRow)
+                            .font(FieldMeterFont.codeRow)
                             .foregroundStyle(FieldMeterColor.inkPrimary)
                             .textFieldStyle(.plain)
                             .autocorrectionDisabled()
@@ -556,7 +550,7 @@ private struct SyncSection: View {
 
                     labeledInput("Admin token", isFocused: focusedField == .adminToken) {
                         SecureField("Admin token", text: $pairing.adminToken, prompt: Text("Paste admin token"))
-                            .font(FieldMeterFont.tableRow)
+                            .font(FieldMeterFont.codeRow)
                             .foregroundStyle(FieldMeterColor.inkPrimary)
                             .textFieldStyle(.plain)
                             .disabled(pairing.running)
@@ -674,8 +668,7 @@ private struct QuotasSection: View {
             // Header bar
             HStack(spacing: 8) {
                 Text("Quota sources")
-                    .font(FieldMeterFont.stampBold)
-                    .tracking(0.35)
+                    .font(FieldMeterFont.sectionHeader)
                     .foregroundStyle(FieldMeterColor.inkSecondary)
                 Spacer(minLength: 4)
                 if quotas.loading {
@@ -785,8 +778,7 @@ private struct QuotasSection: View {
             // Add or update API key sub-section
             VStack(alignment: .leading, spacing: 9) {
                 Text("Add or update quota API key")
-                    .font(FieldMeterFont.stampBold)
-                    .tracking(0.35)
+                    .font(FieldMeterFont.sectionHeader)
                     .foregroundStyle(FieldMeterColor.inkSecondary)
 
                 HStack(alignment: .bottom, spacing: 12) {
@@ -834,7 +826,7 @@ private struct QuotasSection: View {
                             .foregroundStyle(FieldMeterColor.inkMuted)
                         FieldMeterInputWell(isFocused: focusedField == .slot) {
                             TextField("Slot", text: $quotas.slotDraft, prompt: Text("default"))
-                                .font(FieldMeterFont.tableRow)
+                                .font(FieldMeterFont.codeRow)
                                 .foregroundStyle(FieldMeterColor.inkPrimary)
                                 .textFieldStyle(.plain)
                                 .autocorrectionDisabled()
@@ -865,7 +857,7 @@ private struct QuotasSection: View {
                         .foregroundStyle(FieldMeterColor.inkMuted)
                     FieldMeterInputWell(isFocused: focusedField == .apiKey) {
                         SecureField("API Key", text: $quotas.apiKeyDraft, prompt: Text("Paste API key"))
-                            .font(FieldMeterFont.tableRow)
+                            .font(FieldMeterFont.codeRow)
                             .foregroundStyle(FieldMeterColor.inkPrimary)
                             .textFieldStyle(.plain)
                             .disabled(controlsDisabled)

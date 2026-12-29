@@ -9,6 +9,7 @@ struct PopoverView: View {
     @State private var confirmingRebuild = false
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
 
     init(model: MenuModel, referenceNow: Date? = nil) {
         self.model = model
@@ -47,18 +48,17 @@ struct PopoverView: View {
             .padding(FieldMeterGrid.popoverOuterPadding)
         }
         .frame(width: 448)
-        .background(FieldMeterColor.chassisBg)
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(Color.white.opacity(0.85))
-                .frame(height: 1)
+        .background {
+            if referenceNow == nil {
+                ZStack {
+                    Rectangle().fill(.ultraThinMaterial)
+                    FieldMeterColor.chassisBg.opacity(0.76)
+                }
+            } else {
+                FieldMeterColor.chassisBg
+            }
         }
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(FieldMeterColor.chassisBorder, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .environment(\.colorScheme, .light)
+        .modifier(OffscreenPopoverFrame(enabled: referenceNow != nil))
         .alert("Rebuild the last 180 days?", isPresented: $confirmingRebuild) {
             Button("Cancel", role: .cancel) {}
             Button("Rebuild") {
@@ -77,51 +77,50 @@ struct PopoverView: View {
     // MARK: - Topbar
 
     private func topbar(_ deck: TelemetryDeck?) -> some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 7) {
-                FieldMeterKeycapBadge.brand(size: 20)
-                Text("SNORLAX")
-                    .font(FieldMeterFont.brand)
-                    .tracking(0.8)
-                    .foregroundStyle(FieldMeterColor.inkPrimary)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-
-            if let deck {
-                HStack(spacing: 4) {
-                    FieldMeterLED(
-                        color: deck.isSyncHealthy ? FieldMeterColor.signalGood : FieldMeterColor.accentSignal,
-                        size: 6,
-                        glowing: false
-                    )
-                    Text(deck.syncBadgeText)
-                        .font(FieldMeterFont.stampBold)
-                        .foregroundStyle(deck.isSyncHealthy ? FieldMeterColor.signalGood : FieldMeterColor.accentCost)
+        GlassGroupContainer(spacing: 6) {
+            HStack(spacing: 6) {
+                // Floating Liquid Glass brand capsule pill
+                HStack(spacing: 6) {
+                    FieldMeterKeycapBadge.brand(size: 20)
+                    Text("Snorlax")
+                        .font(FieldMeterFont.brand)
+                        .foregroundStyle(FieldMeterColor.inkPrimary)
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
-                .help(deck.statusLine)
-            }
+                .padding(.leading, 4)
+                .padding(.trailing, 10)
+                .frame(height: 28)
+                .liquidGlassCapsule(prominent: false, interactive: false)
 
-            Spacer(minLength: 4)
+                if let deck {
+                    HStack(spacing: 4) {
+                        FieldMeterLED(
+                            color: deck.isSyncHealthy ? FieldMeterColor.signalGood : FieldMeterColor.accentSignal,
+                            size: 6,
+                            glowing: false
+                        )
+                        Text(deck.syncBadgeText)
+                            .font(FieldMeterFont.stampBold)
+                            .foregroundStyle(deck.isSyncHealthy ? FieldMeterColor.signalGood : FieldMeterColor.accentCost)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 9)
+                    .frame(height: 28)
+                    .liquidGlassCapsule(prominent: false, interactive: false)
+                    .help(deck.statusLine)
+                }
 
-            if let deck, deck.allDeviceOptions.count > 1 {
-                deviceFilterKeys(deck.allDeviceOptions)
+                Spacer(minLength: 4)
+
+                if let deck, deck.allDeviceOptions.count > 1 {
+                    deviceFilterKeys(deck.allDeviceOptions)
+                }
             }
         }
         .padding(.horizontal, FieldMeterGrid.popoverOuterPadding)
-        .padding(.vertical, 8)
-        .background(FieldMeterGradient.topbar)
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(Color.white.opacity(0.82))
-                .frame(height: 1)
-        }
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(FieldMeterColor.chassisBorder)
-                .frame(height: 1)
-        }
+        .padding(.top, 10)
+        .padding(.bottom, 1)
     }
 
     @ViewBuilder
@@ -137,7 +136,8 @@ struct PopoverView: View {
                 items: items,
                 selection: $model.deviceScope,
                 horizontalPadding: 7,
-                verticalPadding: 2.5
+                verticalPadding: 2.5,
+                fixedHeight: 28
             )
         } else {
             let activeLabel: String = {
@@ -179,8 +179,8 @@ struct PopoverView: View {
             .tint(FieldMeterColor.inkPrimary)
             .foregroundStyle(FieldMeterColor.inkPrimary)
             .fixedSize()
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
+            .padding(.horizontal, 10)
+            .frame(height: 28)
             .fieldMeterCapSurface()
         }
     }
@@ -395,7 +395,7 @@ struct PopoverView: View {
                         .lineLimit(1)
                     Spacer(minLength: 2)
                     Text(compactHeaderCost(row.metrics))
-                        .font(FieldMeterFont.mono(12, weight: .bold))
+                        .font(FieldMeterFont.tableRowBold)
                         .foregroundStyle(FieldMeterColor.accentCost)
                         .monospacedDigit()
                         .lineLimit(1)
@@ -418,7 +418,7 @@ struct PopoverView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 if isSelected {
-                    FieldMeterGradient.plateActive
+                    FieldMeterGradient.plateActive(for: colorScheme)
                 } else {
                     Color.clear
                 }
@@ -426,7 +426,7 @@ struct PopoverView: View {
             .overlay(alignment: .top) {
                 Rectangle()
                     .fill(isSelected ? FieldMeterColor.accentSignal : Color.clear)
-                    .frame(height: 2.5)
+                    .frame(height: 2)
             }
             .overlay(alignment: .trailing) {
                 if showDivider {
@@ -484,8 +484,7 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Text("Agents · \(model.popoverWindow.title)")
-                    .font(FieldMeterFont.stampBold)
-                    .tracking(0.35)
+                    .font(FieldMeterFont.sectionHeader)
                     .foregroundStyle(FieldMeterColor.inkSecondary)
                 Spacer(minLength: 4)
                 Text("Tok")
@@ -509,25 +508,22 @@ struct PopoverView: View {
                     .foregroundStyle(FieldMeterColor.inkMuted)
             } else {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    VStack(spacing: 4) {
+                    VStack(spacing: 5) {
                         HStack(spacing: 8) {
-                            HStack(spacing: 6) {
-                                FieldMeterKeycapBadge.forAgent(row.agentId, size: 17)
-                                Text(row.displayName)
-                                    .font(FieldMeterFont.mono(11.5, weight: .medium))
-                                    .foregroundStyle(FieldMeterColor.inkPrimary)
-                                    .lineLimit(1)
-                            }
-                            .frame(width: 124, alignment: .leading)
-                            VUMeterBar(ratio: row.peakRatio, segments: 10, height: 8, spacing: 2.5)
+                            Text(row.displayName)
+                                .font(FieldMeterFont.tableRowBold)
+                                .foregroundStyle(FieldMeterColor.inkPrimary)
+                                .lineLimit(1)
+                                .frame(width: 112, alignment: .leading)
+                            VUMeterBar(ratio: row.peakRatio, segments: 10, height: 7, spacing: 2.5)
                             Text(UsageFormat.shortTokens(row.metrics.tokens))
-                                .font(FieldMeterFont.mono(11, weight: .medium))
+                                .font(FieldMeterFont.stamp)
                                 .foregroundStyle(FieldMeterColor.inkMuted)
                                 .monospacedDigit()
                                 .frame(width: 52, alignment: .trailing)
                                 .lineLimit(1)
                             Text(compactCost(row.metrics))
-                                .font(FieldMeterFont.mono(11.5, weight: .bold))
+                                .font(FieldMeterFont.tableRowBold)
                                 .foregroundStyle(FieldMeterColor.inkPrimary)
                                 .monospacedDigit()
                                 .frame(width: 56, alignment: .trailing)
@@ -551,69 +547,71 @@ struct PopoverView: View {
         let ratios: [CGFloat] = showRebuild
             ? [1.45, 0.9, 1.05, 0.9, 0.65]
             : [1.55, 1.0, 1.0, 0.72]
-        return ProportionalHStack(ratios: ratios, spacing: 6) {
-            Button {
-                // Close menu bar panel and activate app before opening Console.
-                model.consoleSection = .telemetry
-                dismiss()
-                NSApplication.shared.activate()
-                openWindow(id: "console")
-            } label: {
-                Text("Console ⌘O")
-                    .lineLimit(1)
-            }
-            .buttonStyle(FieldMeterCapButtonStyle(primary: true, horizontalPadding: 6, verticalPadding: 6, expands: true))
-            .keyboardShortcut("o", modifiers: .command)
-
-            Button {
-                model.refreshNow()
-            } label: {
-                HStack(spacing: 4) {
-                    if model.refreshing {
-                        ProgressView().controlSize(.mini)
-                    }
-                    Text(model.refreshing ? "Sync…" : "Sync")
+        return GlassGroupContainer(spacing: 6) {
+            ProportionalHStack(ratios: ratios, spacing: 6) {
+                Button {
+                    // Close menu bar panel and activate app before opening Console.
+                    model.consoleSection = .telemetry
+                    dismiss()
+                    NSApplication.shared.activate()
+                    openWindow(id: "console")
+                } label: {
+                    Text("Console ⌘O")
                         .lineLimit(1)
                 }
-            }
-            .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 6, verticalPadding: 6, expands: true))
-            .keyboardShortcut("r", modifiers: .command)
-            .help("Sync now (⌘R)")
-            .disabled(model.refreshing || pricingRebuild.running)
+                .buttonStyle(FieldMeterCapButtonStyle(primary: true, horizontalPadding: 6, verticalPadding: 6, expands: true))
+                .keyboardShortcut("o", modifiers: .command)
 
-            if showRebuild {
                 Button {
-                    confirmingRebuild = true
+                    model.refreshNow()
                 } label: {
-                    Text(pricingRebuild.running ? "Run…" : "Rebuild")
+                    HStack(spacing: 4) {
+                        if model.refreshing {
+                            ProgressView().controlSize(.mini)
+                        }
+                        Text(model.refreshing ? "Sync…" : "Sync")
+                            .lineLimit(1)
+                    }
+                }
+                .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 6, verticalPadding: 6, expands: true))
+                .keyboardShortcut("r", modifiers: .command)
+                .help("Sync now (⌘R)")
+                .disabled(model.refreshing || pricingRebuild.running)
+
+                if showRebuild {
+                    Button {
+                        confirmingRebuild = true
+                    } label: {
+                        Text(pricingRebuild.running ? "Run…" : "Rebuild")
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 6, verticalPadding: 6, expands: true))
+                    .disabled(pricingRebuild.running || model.refreshing)
+                }
+
+                Button {
+                    model.consoleSection = .setup
+                    dismiss()
+                    NSApplication.shared.activate()
+                    openWindow(id: "console")
+                } label: {
+                    Text("Setup")
                         .lineLimit(1)
                 }
                 .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 6, verticalPadding: 6, expands: true))
-                .disabled(pricingRebuild.running || model.refreshing)
-            }
+                .keyboardShortcut(",", modifiers: .command)
+                .help("Open settings (⌘,)")
 
-            Button {
-                model.consoleSection = .setup
-                dismiss()
-                NSApplication.shared.activate()
-                openWindow(id: "console")
-            } label: {
-                Text("Setup")
-                    .lineLimit(1)
+                Button {
+                    NSApplication.shared.terminate(nil)
+                } label: {
+                    Text("Quit")
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 4, verticalPadding: 6, expands: true))
+                .help("Quit Snorlax")
             }
-            .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 6, verticalPadding: 6, expands: true))
-            .keyboardShortcut(",", modifiers: .command)
-            .help("Open settings (⌘,)")
-
-            Button {
-                NSApplication.shared.terminate(nil)
-            } label: {
-                Text("Quit")
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 4, verticalPadding: 6, expands: true))
-            .help("Quit Snorlax")
         }
     }
 
@@ -629,5 +627,23 @@ struct PopoverView: View {
             return "\(prefix)$\(Int(metrics.costUsd.rounded()))"
         }
         return "\(prefix)\(UsageFormat.cost(metrics.costUsd))"
+    }
+}
+
+private struct OffscreenPopoverFrame: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(FieldMeterColor.chassisBorder, lineWidth: 1)
+                        .allowsHitTesting(false)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        } else {
+            content
+        }
     }
 }
