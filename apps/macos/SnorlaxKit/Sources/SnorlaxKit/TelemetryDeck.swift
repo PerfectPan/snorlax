@@ -424,7 +424,6 @@ public struct TelemetryDeck: Equatable, Sendable {
     public let referenceWindows: [ReferenceWindowRow]
     public let popoverWindows: [ReferenceWindowRow]
     public let channels: [ChannelRow]
-    public let popoverAgents: [ChannelRow]
     public let models: [ModelRow]
     public let devices: [DeviceRow]
     public let allDeviceOptions: [DeviceRow]
@@ -571,7 +570,6 @@ public enum TelemetryDeckBuilder {
         let referenceWindows: [ReferenceWindowRow]
         let popoverWindows: [ReferenceWindowRow]
         let channels: [ChannelRow]
-        let popoverAgents: [ChannelRow]
         let models: [ModelRow]
         let hasLast180d: Bool
 
@@ -600,7 +598,6 @@ public enum TelemetryDeckBuilder {
             }
 
             channels = buildChannelsFromBreakdown(deviceEntries, window: window)
-            popoverAgents = buildChannelsFromBreakdown(deviceEntries, window: .last30d)
 
             let rawModels = buildModelsFromBreakdown(
                 agentScopedEntries,
@@ -644,7 +641,6 @@ public enum TelemetryDeckBuilder {
             }
 
             channels = buildChannelsFromByAgent(snapshot.byAgent, window: window)
-            popoverAgents = buildChannelsFromByAgent(snapshot.byAgent, window: .last30d)
 
             if activeAgentFilter != nil {
                 models = []
@@ -704,7 +700,6 @@ public enum TelemetryDeckBuilder {
             referenceWindows: referenceWindows,
             popoverWindows: popoverWindows,
             channels: channels,
-            popoverAgents: popoverAgents,
             models: models,
             devices: allDeviceRows,
             allDeviceOptions: stableDeviceOptions,

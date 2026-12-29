@@ -10,6 +10,9 @@ public struct QuotaDial: Equatable, Identifiable, Sendable {
     public let centerText: String
     public let notchText: String
     public let isWarning: Bool
+    public let secondarySummary: String?
+    public let detailText: String
+    public let accessibilitySummary: String
 
     public init(
         id: String,
@@ -20,7 +23,10 @@ public struct QuotaDial: Equatable, Identifiable, Sendable {
         innerProgress: Double?,
         centerText: String,
         notchText: String,
-        isWarning: Bool
+        isWarning: Bool,
+        secondarySummary: String? = nil,
+        detailText: String = "",
+        accessibilitySummary: String = ""
     ) {
         self.id = id
         self.provider = provider
@@ -31,6 +37,34 @@ public struct QuotaDial: Equatable, Identifiable, Sendable {
         self.centerText = centerText
         self.notchText = notchText
         self.isWarning = isWarning
+        self.secondarySummary = secondarySummary
+        self.detailText = detailText.isEmpty ? "\(title)\n\(subtitle)" : detailText
+        self.accessibilitySummary = accessibilitySummary.isEmpty
+            ? Self.defaultAccessibilitySummary(
+                title: title,
+                isWarning: isWarning,
+                centerText: centerText,
+                notchText: notchText,
+                subtitle: subtitle,
+                secondarySummary: secondarySummary
+            )
+            : accessibilitySummary
+    }
+
+    private static func defaultAccessibilitySummary(
+        title: String,
+        isWarning: Bool,
+        centerText: String,
+        notchText: String,
+        subtitle: String,
+        secondarySummary: String?
+    ) -> String {
+        let state = isWarning ? "\(title), warning" : title
+        var parts = [state, centerText, notchText, subtitle]
+        if let secondarySummary, !secondarySummary.isEmpty {
+            parts.append(secondarySummary)
+        }
+        return parts.joined(separator: ", ")
     }
 }
 
@@ -40,7 +74,7 @@ public enum QuotaDialBuilder {
         case .zhipu: return "Zhipu"
         case .codex: return "Codex"
         case .deepseek: return "DeepSeek"
-        case .agy: return "AGY"
+        case .agy: return "Antigravity"
         }
     }
 
@@ -116,6 +150,7 @@ public enum QuotaDialBuilder {
             let isUnsupported = quota.status == .unsupported
             let notch = isUnsupported ? "OFF" : (quota.errorCode == .unauthenticated ? "AUTH" : "ERR")
             let sub = isUnsupported ? "unsupported" : errorLabel(quota.errorCode)
+            let detail = "\(title)\nStatus: \(sub)"
             return QuotaDial(
                 id: id,
                 provider: quota.provider,
@@ -125,7 +160,8 @@ public enum QuotaDialBuilder {
                 innerProgress: nil,
                 centerText: "—",
                 notchText: notch,
-                isWarning: !isUnsupported
+                isWarning: !isUnsupported,
+                detailText: detail
             )
         }
 
@@ -136,16 +172,19 @@ public enum QuotaDialBuilder {
         if !quota.balances.isEmpty {
             return buildBalanceDial(id: id, title: title, quota: quota, balances: quota.balances)
         }
+        let fallbackNotch = quota.provider == .agy ? "AGY" : String(quota.provider.rawValue.uppercased().prefix(4))
+        let fallbackSub = quota.plan ?? "ok"
         return QuotaDial(
             id: id,
             provider: quota.provider,
             title: title,
-            subtitle: quota.plan ?? "ok",
+            subtitle: fallbackSub,
             outerProgress: 1.0,
             innerProgress: nil,
             centerText: "OK",
-            notchText: quota.provider.rawValue.uppercased(),
-            isWarning: false
+            notchText: fallbackNotch,
+            isWarning: false,
+            detailText: "\(title)\nStatus: \(fallbackSub)"
         )
     }
 
@@ -200,15 +239,46 @@ public enum QuotaDialBuilder {
         let notch = shortNotchLabel(primary.window)
 
         var subtitleParts: [String] = []
+        let primaryGroup = shortGroupName(primary.window.group)
         if let plan = quota.plan, !plan.isEmpty {
             subtitleParts.append(plan)
+            if let primaryGroup {
+                subtitleParts.append(primaryGroup)
+            }
+        } else if let primaryGroup {
+            subtitleParts.append(primaryGroup)
         }
         if primary.expired {
             subtitleParts.append("resetting")
         } else if let resets = primary.window.resetsAt.flatMap(UsageFormat.instant), resets > now {
             subtitleParts.append(formatCountdown(resets.timeIntervalSince(now)))
         }
-        let subtitle = subtitleParts.isEmpty ? primary.window.label : subtitleParts.joined(separator: " · ")
+        let subtitle = subtitleParts.isEmpty ? shortWindowToken(primary.window) : subtitleParts.joined(separator: " · ")
+
+        let secondaryItems = sorted.dropFirst().prefix(2).map { item in
+            "\(qualifiedWindowLabel(item.window)) \(item.centerText)"
+        }
+        let secondarySummary = secondaryItems.isEmpty ? nil : secondaryItems.joined(separator: " · ")
+
+        let header = quota.plan.flatMap { $0.isEmpty ? nil : "\(title) (\($0))" } ?? title
+        let detailLines = sorted.map { item -> String in
+            let extraCount: String
+            if !item.expired, item.window.remainingPercent != nil, let rem = item.window.remaining, rem.isFinite {
+                extraCount = " (\(formatAmount(rem)) left)"
+            } else {
+                extraCount = ""
+            }
+            let resetSuffix: String
+            if item.expired {
+                resetSuffix = " · resetting"
+            } else if let resets = item.window.resetsAt.flatMap(UsageFormat.instant), resets > now {
+                resetSuffix = " · resets in \(formatCountdown(resets.timeIntervalSince(now)))"
+            } else {
+                resetSuffix = ""
+            }
+            return "\(qualifiedWindowLabel(item.window)): \(item.centerText)\(extraCount)\(resetSuffix)"
+        }
+        let detailText = ([header] + detailLines).joined(separator: "\n")
 
         return QuotaDial(
             id: id,
@@ -219,7 +289,9 @@ public enum QuotaDialBuilder {
             innerProgress: secondary.map { $0.effectiveRemaining / 100.0 },
             centerText: primary.centerText,
             notchText: notch,
-            isWarning: primary.isWarning
+            isWarning: primary.isWarning,
+            secondarySummary: secondarySummary,
+            detailText: detailText
         )
     }
 
@@ -289,6 +361,22 @@ public enum QuotaDialBuilder {
             parts.append(plan)
         }
         parts.append(contentsOf: secondaries)
+        let header = quota.plan.flatMap { $0.isEmpty ? nil : "\(title) (\($0))" } ?? title
+        let detailLines = ranked.map { item -> String in
+            let bal = item.element
+            let unitLabel = bal.unit == .credits ? "CR" : bal.unit.rawValue
+            let amountText = formatBalanceShort(bal) ?? "—"
+            var extras: [String] = []
+            if let granted = bal.granted, granted > 0 {
+                extras.append("gift \(formatAmount(granted, symbol: balanceSymbol(bal.unit)))")
+            }
+            if !bal.available {
+                extras.append("exhausted")
+            }
+            return extras.isEmpty
+                ? "\(unitLabel): \(amountText)"
+                : "\(unitLabel): \(amountText) (\(extras.joined(separator: ", ")))"
+        }
         return QuotaDial(
             id: id,
             provider: quota.provider,
@@ -298,16 +386,55 @@ public enum QuotaDialBuilder {
             innerProgress: nil,
             centerText: centerText,
             notchText: notch,
-            isWarning: isLow
+            isWarning: isLow,
+            secondarySummary: nil,
+            detailText: ([header] + detailLines).joined(separator: "\n")
         )
     }
 
     private static func shortNotchLabel(_ window: QuotaWindow) -> String {
         if window.windowSeconds == 18_000 { return "5H" }
-        if window.windowSeconds == 604_800 { return "7D" }
         if window.windowSeconds == 86_400 { return "1D" }
+        if window.windowSeconds == 604_800 { return "7D" }
+        if let seconds = window.windowSeconds, (2_419_200...2_678_400).contains(seconds) {
+            return "30D"
+        }
         let cleaned = window.label.trimmingCharacters(in: .whitespaces).uppercased()
         return String(cleaned.prefix(4))
+    }
+
+    private static func shortGroupName(_ group: String?) -> String? {
+        guard let trimmed = group?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        switch trimmed.lowercased() {
+        case "gemini models":
+            return "Gemini"
+        case "claude and gpt models":
+            return "Claude/GPT"
+        default:
+            return trimmed
+        }
+    }
+
+    private static func shortWindowToken(_ window: QuotaWindow) -> String {
+        if window.windowSeconds == 18_000 { return "5h" }
+        if window.windowSeconds == 86_400 { return "1d" }
+        if window.windowSeconds == 604_800 { return "7d" }
+        if let seconds = window.windowSeconds, (2_419_200...2_678_400).contains(seconds) {
+            return "30d"
+        }
+        let cleaned = window.label.trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(cleaned.prefix(12))
+    }
+
+    private static func qualifiedWindowLabel(_ window: QuotaWindow) -> String {
+        let token = shortWindowToken(window)
+        guard let group = shortGroupName(window.group) else { return token }
+        if token.lowercased().hasPrefix(group.lowercased()) {
+            return token
+        }
+        return "\(group) \(token)"
     }
 
     private static func errorLabel(_ code: ErrorCode?) -> String {

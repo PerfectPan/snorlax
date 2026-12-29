@@ -79,6 +79,20 @@ public enum UsageFormat {
         return String(format: "%.\(decimals)f", locale: Locale(identifier: "en_US_POSIX"), tps)
     }
 
+    /// Compact output generation speed for narrow columns (`76.4`, `4119`, `12.5K`, or `"—"`).
+    public static func compactTokensPerSecond(_ tps: Double?) -> String {
+        guard let tps, tps.isFinite else { return "—" }
+        let roundedInt = tps.rounded()
+        if abs(roundedInt) >= 10_000 {
+            return String(format: "%.1fK", locale: Locale(identifier: "en_US_POSIX"), tps / 1_000.0)
+        }
+        let oneDecimal = (tps * 10.0).rounded() / 10.0
+        if abs(oneDecimal) >= 100 {
+            return String(format: "%.0f", locale: Locale(identifier: "en_US_POSIX"), roundedInt)
+        }
+        return String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), oneDecimal)
+    }
+
     /// Compact token text for tight instrument cells (same 1000-based rules as `shortTokens`).
     public static func shortTokensCompact(_ tokens: Int) -> String {
         shortTokens(tokens)

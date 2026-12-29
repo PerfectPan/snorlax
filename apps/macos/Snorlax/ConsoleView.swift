@@ -234,6 +234,8 @@ struct ConsoleView: View {
                 openWindow(id: "settings")
             }
             .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 10, verticalPadding: 4, expands: false))
+            .keyboardShortcut(",", modifiers: .command)
+            .help("Open settings (⌘,)")
 
             if let deck {
                 HStack(spacing: 5) {
@@ -247,6 +249,7 @@ struct ConsoleView: View {
                         .foregroundStyle(deck.isSyncHealthy ? FieldMeterColor.signalGood : FieldMeterColor.accentCost)
                         .lineLimit(1)
                 }
+                .help(deck.statusLine)
             }
         }
         .padding(.leading, 78)
@@ -729,12 +732,12 @@ struct ConsoleView: View {
                 )
                 effDivider
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Output speed*")
+                    Text("Output speed")
                         .font(FieldMeterFont.stamp)
                         .foregroundStyle(FieldMeterColor.inkMuted)
                         .lineLimit(1)
                     HStack(alignment: .firstTextBaseline, spacing: 2) {
-                        Text(UsageFormat.tokensPerSecond(m.tokensPerSecond))
+                        Text(UsageFormat.compactTokensPerSecond(m.tokensPerSecond))
                             .font(FieldMeterFont.efficiencyValue)
                             .tracking(-0.6)
                             .foregroundStyle(FieldMeterColor.inkPrimary)
@@ -756,6 +759,7 @@ struct ConsoleView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 11)
                 .padding(.vertical, 9)
+                .help("Weighted output tokens per second across timed requests")
                 effDivider
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Peak / off-peak")
@@ -989,7 +993,7 @@ struct ConsoleView: View {
                     .tracking(0.35)
                     .foregroundStyle(FieldMeterColor.inkSecondary)
                 Spacer()
-                Text(deck.syncBadgeText)
+                Text("Tok · USD")
                     .font(FieldMeterFont.stampBold)
                     .foregroundStyle(FieldMeterColor.inkMuted)
             }
@@ -1188,7 +1192,8 @@ struct ConsoleView: View {
                 sortHeader("In", .input, alignment: .trailing, width: 50)
                 sortHeader("Hit%", .cacheHit, alignment: .trailing, width: 44)
                 sortHeader("Out", .output, alignment: .trailing, width: 46)
-                sortHeader("T/s*", .tps, alignment: .trailing, width: 44)
+                sortHeader("T/s", .tps, alignment: .trailing, width: 52)
+                    .help("Weighted output tokens per second across timed requests")
                 sortHeader("Req", .requests, alignment: .trailing, width: 54)
                 sortHeader("USD", .cost, alignment: .trailing, width: 62)
             }
@@ -1261,9 +1266,9 @@ struct ConsoleView: View {
                     .frame(width: 44, alignment: .trailing)
                 Text(UsageFormat.shortTokens(total.outputTokens))
                     .frame(width: 46, alignment: .trailing)
-                Text(UsageFormat.tokensPerSecond(total.tokensPerSecond))
+                Text(UsageFormat.compactTokensPerSecond(total.tokensPerSecond))
                     .foregroundStyle(total.tokensPerSecond != nil ? FieldMeterColor.signalGood : FieldMeterColor.inkMuted)
-                    .frame(width: 44, alignment: .trailing)
+                    .frame(width: 52, alignment: .trailing)
                 Text(total.requests.formatted(.number.locale(Locale(identifier: "en_US"))))
                     .frame(width: 54, alignment: .trailing)
                 Text(compactDollar(total))
@@ -1463,12 +1468,12 @@ private struct PatchbayRowView: View {
                 .lineLimit(1)
                 .frame(width: 46, alignment: .trailing)
 
-            Text(UsageFormat.tokensPerSecond(row.metrics.tokensPerSecond))
+            Text(UsageFormat.compactTokensPerSecond(row.metrics.tokensPerSecond))
                 .font(FieldMeterFont.tableRow)
                 .foregroundStyle(row.metrics.tokensPerSecond != nil ? FieldMeterColor.signalGood : FieldMeterColor.inkMuted)
                 .monospacedDigit()
                 .lineLimit(1)
-                .frame(width: 44, alignment: .trailing)
+                .frame(width: 52, alignment: .trailing)
 
             Text(row.metrics.requests.formatted(.number.locale(Locale(identifier: "en_US"))))
                 .font(FieldMeterFont.tableRow)

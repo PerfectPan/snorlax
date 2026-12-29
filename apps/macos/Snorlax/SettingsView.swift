@@ -120,10 +120,15 @@ final class LoginItemModel: ObservableObject {
 struct SettingsView: View {
     @ObservedObject var model: MenuModel
     @ObservedObject var loginItem: LoginItemModel
+    @State private var showingAppGroup = false
 
     init(model: MenuModel) {
         self.model = model
         _loginItem = ObservedObject(wrappedValue: model.loginItem)
+    }
+
+    private var appGroupStatusText: String {
+        model.appGroupDetail.hasPrefix("/") ? "Ready" : "Check"
     }
 
     var body: some View {
@@ -136,15 +141,16 @@ struct SettingsView: View {
                 .disabled(true)
                 if let version = model.collectorVersion {
                     Text("Collector: \(version)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(FieldMeterFont.stamp)
+                        .foregroundStyle(FieldMeterColor.inkMuted)
                 }
                 Text(model.deviceNameNote)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(FieldMeterColor.inkMuted)
                 if let deviceNameError = model.deviceNameError {
                     Text(deviceNameError)
-                        .font(.caption)
+                        .font(FieldMeterFont.stamp)
+                        .foregroundStyle(FieldMeterColor.accentCost)
                         .textSelection(.enabled)
                 }
             }
@@ -156,13 +162,15 @@ struct SettingsView: View {
                     set: { loginItem.setEnabled($0) }
                 ))
                 Text("Snorlax registers this login item; snorlax install and snorlax uninstall refuse while it is registered.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(FieldMeterColor.inkMuted)
                 Text("Login item: \(loginItem.statusText)")
-                    .font(.caption)
+                    .font(FieldMeterFont.stamp)
+                    .foregroundStyle(FieldMeterColor.inkSecondary)
                 if let errorText = loginItem.errorText {
                     Text(errorText)
-                        .font(.caption)
+                        .font(FieldMeterFont.stamp)
+                        .foregroundStyle(FieldMeterColor.accentCost)
                         .textSelection(.enabled)
                 }
                 Button("Open Login Items Settings") {
@@ -173,18 +181,31 @@ struct SettingsView: View {
                 Button("Run diagnostics") {
                     model.runDiagnostics()
                 }
-                // S1 debug info: the App Group id and where the widget copy lives.
-                Text(model.appGroupIdentifier)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                Text(model.appGroupDetail)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
+                DisclosureGroup(isExpanded: $showingAppGroup) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(model.appGroupIdentifier)
+                            .font(FieldMeterFont.stamp)
+                            .foregroundStyle(FieldMeterColor.inkSecondary)
+                            .textSelection(.enabled)
+                        Text(model.appGroupDetail)
+                            .font(FieldMeterFont.stamp)
+                            .foregroundStyle(FieldMeterColor.inkMuted)
+                            .textSelection(.enabled)
+                    }
+                    .padding(.top, 2)
+                } label: {
+                    HStack {
+                        Text("Widget App Group")
+                        Spacer()
+                        Text(appGroupStatusText)
+                            .font(FieldMeterFont.stampBold)
+                            .foregroundStyle(model.appGroupDetail.hasPrefix("/") ? FieldMeterColor.signalGood : FieldMeterColor.accentCost)
+                    }
+                }
                 if let doctor = model.diagnostics {
                     HStack {
                         Text(doctor.healthy ? "Healthy" : "Problems found")
+                            .font(FieldMeterFont.stampBold)
                         Spacer()
                         Button("Copy diagnostics") {
                             let text = doctor.checks
@@ -199,27 +220,32 @@ struct SettingsView: View {
                         HStack(alignment: .top, spacing: 6) {
                             Image(systemName: Self.statusIcon(check.status))
                                 .foregroundStyle(Self.statusColor(check.status))
-                                .font(.caption)
+                                .font(.system(size: 11.5))
                             Text("\(check.id): \(check.status.rawValue) — \(check.detail)")
-                                .font(.caption)
+                                .font(FieldMeterFont.stamp)
                                 .textSelection(.enabled)
                         }
                     }
                 }
                 if let diagnosticsError = model.diagnosticsError {
                     Text(diagnosticsError)
-                        .font(.caption)
+                        .font(FieldMeterFont.stamp)
+                        .foregroundStyle(FieldMeterColor.accentCost)
                         .textSelection(.enabled)
                 }
             }
             Section("Days") {
                 Text(model.timeZoneHelp)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(FieldMeterColor.inkMuted)
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
         .padding(8)
+        .background(SettingsWindowConfigurator())
+        .background(FieldMeterColor.chassisBg)
+        .environment(\.colorScheme, .light)
         .onAppear {
             loginItem.refreshStatus()
             model.loadDeviceName()
@@ -297,15 +323,15 @@ private struct SyncSection: View {
                 SecureField("Admin token", text: $pairing.adminToken)
                     .disabled(pairing.running)
                 Text("The admin token is used only for this pairing. It is not saved. Closing this window, finishing pairing, or unpairing clears it. Minimizing, hiding, or switching apps does not, so close the window when you are done.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(FieldMeterColor.inkMuted)
                 if pairing.running {
                     HStack(spacing: 6) {
                         ProgressView()
                             .controlSize(.small)
                         Text("Pairing can take a couple of minutes: the first sync uploads the whole local history.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(FieldMeterColor.inkMuted)
                     }
                 }
                 Button("Pair") {
@@ -315,7 +341,7 @@ private struct SyncSection: View {
             }
             if let notice = pairing.notice {
                 Text(notice)
-                    .font(.caption)
+                    .font(FieldMeterFont.stamp)
                     .textSelection(.enabled)
             }
         }
@@ -337,31 +363,32 @@ private struct QuotasSection: View {
     }
 
     var body: some View {
-        Section("Quotas") {
+        Section("Quota Sources") {
             Toggle("Codex CLI", isOn: cliBinding(.codex))
                 .disabled(quotas.running)
             Toggle("Antigravity CLI", isOn: cliBinding(.agy))
                 .disabled(quotas.running)
 
-            if !apiTargets.isEmpty {
-                ForEach(Array(apiTargets.enumerated()), id: \.offset) { _, target in
-                    HStack {
-                        let slot = target.slot ?? "default"
-                        let regionText = target.region.map { " (\($0.rawValue))" } ?? ""
-                        let labelText = target.label.map { " · \($0)" } ?? ""
-                        Text("\(QuotaDialBuilder.providerDisplayName(target.provider)) \(slot)\(regionText)\(labelText)")
-                        Spacer()
-                        Text(target.hasKey ? "key available" : "missing")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Button("Remove", role: .destructive) {
-                            Task { await quotas.removeApiAccount(provider: target.provider, slot: slot) }
-                        }
-                        .disabled(quotas.running)
+            ForEach(Array(apiTargets.enumerated()), id: \.offset) { _, target in
+                HStack(spacing: 8) {
+                    let slot = target.slot ?? "default"
+                    let regionText = target.region.map { " (\($0.rawValue))" } ?? ""
+                    let labelText = target.label.map { " · \($0)" } ?? ""
+                    Text("\(QuotaDialBuilder.providerDisplayName(target.provider)) · \(slot)\(regionText)\(labelText)")
+                        .lineLimit(1)
+                    Spacer()
+                    Text(target.hasKey ? "Key stored" : "Key missing")
+                        .font(FieldMeterFont.stampBold)
+                        .foregroundStyle(target.hasKey ? FieldMeterColor.signalGood : FieldMeterColor.accentCost)
+                    Button("Remove", role: .destructive) {
+                        Task { await quotas.removeApiAccount(provider: target.provider, slot: slot) }
                     }
+                    .disabled(quotas.running)
                 }
             }
+        }
 
+        Section("Add or Update Quota API Key") {
             Picker("Provider", selection: $quotas.selectedProvider) {
                 Text("Zhipu").tag(QuotaProvider.zhipu)
                 Text("DeepSeek").tag(QuotaProvider.deepseek)
@@ -388,8 +415,8 @@ private struct QuotasSection: View {
                 .disabled(quotas.running)
 
             Text("API keys are sent over stdin to the OS keychain and cleared immediately from memory when saved, failed, or when this window closes.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.system(size: 11.5))
+                .foregroundStyle(FieldMeterColor.inkMuted)
 
             Button("Save Key") {
                 Task { await quotas.saveApiAccount() }
@@ -398,9 +425,41 @@ private struct QuotasSection: View {
 
             if let notice = quotas.notice {
                 Text(notice)
-                    .font(.caption)
+                    .font(FieldMeterFont.stamp)
                     .textSelection(.enabled)
             }
+        }
+    }
+}
+
+/// Forces light daylight Aqua chrome on the Settings window to match Popover and Console in Dark Mode.
+private struct SettingsWindowConfigurator: NSViewRepresentable {
+    static func configure(_ window: NSWindow) {
+        if window.appearance?.name != .aqua {
+            window.appearance = NSAppearance(named: .aqua)
+        }
+        let targetBg = NSColor(FieldMeterColor.chassisBg)
+        if window.backgroundColor != targetBg {
+            window.backgroundColor = targetBg
+        }
+    }
+
+    final class ConfiguratorView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window {
+                SettingsWindowConfigurator.configure(window)
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> ConfiguratorView {
+        ConfiguratorView()
+    }
+
+    func updateNSView(_ nsView: ConfiguratorView, context: Context) {
+        if let window = nsView.window {
+            Self.configure(window)
         }
     }
 }

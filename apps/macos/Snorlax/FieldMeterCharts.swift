@@ -627,6 +627,7 @@ struct CacheRulerView: View {
                     .fill(FieldMeterColor.inkPrimary)
                     .frame(height: 1)
             }
+            .accessibilityHidden(true)
 
             HStack(spacing: 8) {
                 Text("Read \(String(format: "%.1f%%", hitPercent))")

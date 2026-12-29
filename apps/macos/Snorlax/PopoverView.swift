@@ -361,7 +361,7 @@ struct PopoverView: View {
                     label: "Output",
                     value: UsageFormat.shortTokensCompact(activeMetrics.outputTokens),
                     valueColor: FieldMeterColor.inkPrimary,
-                    sub: activeMetrics.tokensPerSecond.map { "\(UsageFormat.tokensPerSecond($0)) t/s" } ?? "untimed"
+                    sub: activeMetrics.tokensPerSecond.map { "\(UsageFormat.compactTokensPerSecond($0)) t/s" } ?? "untimed"
                 )
                 microDivider
                 microCell(
@@ -485,7 +485,7 @@ struct PopoverView: View {
     private func agentsModule(_ deck: TelemetryDeck) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Agents (30d)")
+                Text("Agents · \(model.popoverWindow.title)")
                     .font(FieldMeterFont.stampBold)
                     .tracking(0.35)
                     .foregroundStyle(FieldMeterColor.inkSecondary)
@@ -495,9 +495,9 @@ struct PopoverView: View {
                     .foregroundStyle(FieldMeterColor.inkMuted)
             }
 
-            let rows = Array(deck.popoverAgents.prefix(4))
+            let rows = Array(deck.channels.prefix(4))
             if rows.isEmpty {
-                Text("No 30d agent usage")
+                Text(model.popoverWindow == .today ? "No agent usage today" : "No agent usage in \(model.popoverWindow.title.lowercased())")
                     .font(FieldMeterFont.stamp)
                     .foregroundStyle(FieldMeterColor.inkMuted)
             } else {
@@ -566,6 +566,8 @@ struct PopoverView: View {
                 }
             }
             .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 6, verticalPadding: 6, expands: true))
+            .keyboardShortcut("r", modifiers: .command)
+            .help("Sync now (⌘R)")
             .disabled(model.refreshing || pricingRebuild.running)
 
             if showRebuild {
@@ -588,6 +590,8 @@ struct PopoverView: View {
                     .lineLimit(1)
             }
             .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 6, verticalPadding: 6, expands: true))
+            .keyboardShortcut(",", modifiers: .command)
+            .help("Open settings (⌘,)")
 
             Button {
                 NSApplication.shared.terminate(nil)
