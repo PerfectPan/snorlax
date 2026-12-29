@@ -127,7 +127,7 @@ export const probeOneTarget = (
     let apiKey: string | undefined;
     if (target.kind === "api") {
       const secretResult = yield* secrets
-        .read(quotaSecretId(deviceId, target.provider as "zhipu" | "deepseek", target.slot))
+        .read(quotaSecretId(deviceId, target.provider, target.slot))
         .pipe(Effect.orElseSucceed(() => undefined));
       if (secretResult === undefined || secretResult === "") {
         return failureQuota(deviceId, target, defaultKey, "error", "unauthenticated", nowMs);

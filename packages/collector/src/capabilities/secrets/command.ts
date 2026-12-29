@@ -1,8 +1,7 @@
 import type { Platform } from "@rivus/agent-kit/platform";
 import { Data, Duration, Effect } from "effect";
-import * as z from "zod/mini";
 
-import { errorMessage } from "../../core/error-message/error-message.ts";
+import { errorMessage, isEnoent } from "../../core/error-message/error-message.ts";
 import { decodeChunks, readAllChunks } from "../../modules/read-text-file/read-text-file.ts";
 
 /**
@@ -23,11 +22,6 @@ export class StoreBinaryMissing extends Data.TaggedError("StoreBinaryMissing")<{
   /** The path that could not be started. The notice names it and does not name a token. */
   readonly command: string;
 }> {}
-
-/** Node's spawn error carries `code`. A hand-written shape check would duplicate this schema. */
-const enoentSchema = z.object({ code: z.literal("ENOENT") });
-
-const isEnoent = (error: unknown): boolean => z.safeParse(enoentSchema, error).success;
 
 const missingBinary = (command: string): StoreBinaryMissing =>
   new StoreBinaryMissing({ command, message: `cannot run ${command}: the program does not exist` });

@@ -18,8 +18,8 @@ export interface D1PreparedStatement {
   /** Returns a new statement with these values bound, leaving the receiver unchanged. */
   bind(...values: D1Value[]): D1PreparedStatement;
   /** The first row, or null when the statement returns none. */
-  first<T = unknown>(): Promise<T | null>;
-  all<T = unknown>(): Promise<D1Result<T>>;
+  first(): Promise<unknown>;
+  all(): Promise<D1Result>;
   run(): Promise<D1Result<never>>;
 }
 
@@ -29,5 +29,5 @@ export interface D1Database {
    * Runs every statement in order as one transaction: all of them commit, or none do. Every statement's
    * result is returned, so reads inside the batch see the writes of the statements before them.
    */
-  batch<T = unknown>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]>;
+  batch(statements: D1PreparedStatement[]): Promise<D1Result[]>;
 }
