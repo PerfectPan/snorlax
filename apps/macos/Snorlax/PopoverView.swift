@@ -17,18 +17,7 @@ struct PopoverView: View {
     }
 
     private var currentDeck: TelemetryDeck? {
-        guard let snapshot = model.snapshot else { return nil }
-        return TelemetryDeckBuilder.build(
-            snapshot: snapshot,
-            window: model.popoverWindow,
-            deviceScope: model.deviceScope,
-            soloAgent: nil,
-            unpricedOnly: false,
-            sortColumn: .cost,
-            sortDirection: .descending,
-            now: referenceNow ?? Date(),
-            timeZone: .current
-        )
+        model.popoverDeck(referenceNow: referenceNow)
     }
 
     var body: some View {

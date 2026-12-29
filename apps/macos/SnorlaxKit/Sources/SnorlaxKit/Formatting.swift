@@ -136,31 +136,89 @@ public enum UsageFormat {
         return negative ? "-\(formatted)" : formatted
     }
 
+    /// Format a signed integer with `,` grouping in `en_US` style without locale lookups.
+    public static func groupedInt(_ value: Int) -> String {
+        if value < 0 {
+            return "-" + grouped(value.magnitude)
+        }
+        return grouped(value.magnitude)
+    }
+
     /// A daily date like `2026-10-22` as the start of that day in `timeZone`
     /// (R8: the snapshot cut its days there). Days whose midnight does not
     /// exist in a DST-switching zone resolve to that zone's first moment of
-    /// the day. nil when unparseable; the date must format back to the input,
-    /// so separators and out-of-range days cannot drift.
+    /// the day. nil when unparseable; parsed components must round-trip back to
+    /// the input, so separators and out-of-range days cannot drift.
     public static func dayDate(_ text: String, timeZone: TimeZone) -> Date? {
-        let parts = text.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
-        guard parts.count == 3,
-              let year = parts[0].count == 4 ? Int(parts[0]) : nil,
-              let month = parts[1].count == 2 ? Int(parts[1]) : nil,
-              let day = parts[2].count == 2 ? Int(parts[2]) : nil
-        else {
+        dayDate(text, calendar: dayCalendar(timeZone))
+    }
+
+    /// Same as `dayDate(_:timeZone:)` reusing an existing Gregorian calendar for tight loops.
+    public static func dayDate(_ text: String, calendar: Calendar) -> Date? {
+        let bytes = Array(text.utf8)
+        guard bytes.count == 10, bytes[4] == 45, bytes[7] == 45 else { return nil }
+        func digit(_ byte: UInt8) -> Int? {
+            guard byte >= 48, byte <= 57 else { return nil }
+            return Int(byte - 48)
+        }
+        guard let y0 = digit(bytes[0]), let y1 = digit(bytes[1]),
+              let y2 = digit(bytes[2]), let y3 = digit(bytes[3]),
+              let m0 = digit(bytes[5]), let m1 = digit(bytes[6]),
+              let d0 = digit(bytes[8]), let d1 = digit(bytes[9]) else {
             return nil
         }
+        let year = y0 * 1000 + y1 * 100 + y2 * 10 + y3
+        let month = m0 * 10 + m1
+        let day = d0 * 10 + d1
+        guard (1...12).contains(month), (1...31).contains(day) else { return nil }
         var components = DateComponents()
         components.year = year
         components.month = month
         components.day = day
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        guard let date = calendar.date(from: components),
-              dayFormatter(timeZone).string(from: date) == text else {
+        guard let date = calendar.date(from: components) else { return nil }
+        let resolved = calendar.dateComponents([.year, .month, .day], from: date)
+        guard resolved.year == year, resolved.month == month, resolved.day == day else {
             return nil
         }
         return date
+    }
+
+    /// Fast zero-padded ASCII `YYYY-MM-DD`, `YYYY-MM`, `MM-DD`, and English `MMM` helpers.
+    static let shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+    static func formatYearMonthDay(year: Int, month: Int, day: Int) -> String {
+        let y0 = UInt8(48 + (year / 1000) % 10)
+        let y1 = UInt8(48 + (year / 100) % 10)
+        let y2 = UInt8(48 + (year / 10) % 10)
+        let y3 = UInt8(48 + year % 10)
+        let m0 = UInt8(48 + (month / 10) % 10)
+        let m1 = UInt8(48 + month % 10)
+        let d0 = UInt8(48 + (day / 10) % 10)
+        let d1 = UInt8(48 + day % 10)
+        return String(decoding: [y0, y1, y2, y3, 45, m0, m1, 45, d0, d1], as: UTF8.self)
+    }
+
+    static func formatYearMonth(year: Int, month: Int) -> String {
+        let y0 = UInt8(48 + (year / 1000) % 10)
+        let y1 = UInt8(48 + (year / 100) % 10)
+        let y2 = UInt8(48 + (year / 10) % 10)
+        let y3 = UInt8(48 + year % 10)
+        let m0 = UInt8(48 + (month / 10) % 10)
+        let m1 = UInt8(48 + month % 10)
+        return String(decoding: [y0, y1, y2, y3, 45, m0, m1], as: UTF8.self)
+    }
+
+    static func formatMonthDay(month: Int, day: Int) -> String {
+        let m0 = UInt8(48 + (month / 10) % 10)
+        let m1 = UInt8(48 + month % 10)
+        let d0 = UInt8(48 + (day / 10) % 10)
+        let d1 = UInt8(48 + day % 10)
+        return String(decoding: [m0, m1, 45, d0, d1], as: UTF8.self)
+    }
+
+    static func shortMonthLabel(_ month: Int) -> String {
+        guard (1...12).contains(month) else { return "" }
+        return shortMonths[month - 1]
     }
 
     /// Chart axis label `M/d`, formatted in the zone the days were parsed in.
@@ -212,14 +270,6 @@ public enum UsageFormat {
         return formatter.string(from: date)
     }
 
-    private static func dayFormatter(_ timeZone: TimeZone) -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter
-    }
-
     private static let fractionalSecondsFormatter: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -254,14 +304,18 @@ public enum UsageFormat {
     }
 
     private static func grouped(_ whole: Int) -> String {
+        grouped(whole.magnitude)
+    }
+
+    private static func grouped(_ whole: UInt) -> String {
         let digits = String(whole)
-        var grouped = ""
+        var result = ""
         for (index, character) in digits.reversed().enumerated() {
             if index != 0, index.isMultiple(of: 3) {
-                grouped.append(",")
+                result.append(",")
             }
-            grouped.append(character)
+            result.append(character)
         }
-        return String(grouped.reversed())
+        return String(result.reversed())
     }
 }

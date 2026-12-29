@@ -668,22 +668,24 @@ struct CacheRulerView: View {
     var body: some View {
         let alloc = tickAllocation
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .bottom, spacing: 2) {
-                ForEach(0..<totalTicks, id: \.self) { index in
+            Canvas { context, size in
+                let spacing: CGFloat = 2
+                let tickWidth = max(1, (size.width - CGFloat(totalTicks - 1) * spacing) / CGFloat(totalTicks))
+                let baselineY = size.height - 1
+                let tickBottom = size.height - 2
+                for index in 0..<totalTicks {
                     let isMajor = index % 4 == 0
-                    RoundedRectangle(cornerRadius: 0.75)
-                        .fill(tickColor(index, alloc: alloc))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: isMajor ? 21 : 11)
+                    let tickHeight: CGFloat = isMajor ? 21 : 11
+                    let x = CGFloat(index) * (tickWidth + spacing)
+                    let rect = CGRect(x: x, y: tickBottom - tickHeight, width: tickWidth, height: tickHeight)
+                    context.fill(Path(roundedRect: rect, cornerRadius: 0.75), with: .color(tickColor(index, alloc: alloc)))
                 }
+                context.fill(
+                    Path(CGRect(x: 0, y: baselineY, width: size.width, height: 1)),
+                    with: .color(FieldMeterColor.inkPrimary)
+                )
             }
-            .frame(height: 26, alignment: .bottom)
-            .padding(.bottom, 2)
-            .overlay(alignment: .bottom) {
-                Rectangle()
-                    .fill(FieldMeterColor.inkPrimary)
-                    .frame(height: 1)
-            }
+            .frame(height: 28)
             .accessibilityHidden(true)
 
             HStack(spacing: 8) {

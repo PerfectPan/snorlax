@@ -261,13 +261,16 @@ struct VUMeterBar: View {
     }
 
     var body: some View {
-        HStack(spacing: spacing) {
-            ForEach(0..<segments, id: \.self) { index in
-                RoundedRectangle(cornerRadius: 1)
-                    .fill(segmentColor(index: index))
-                    .frame(height: height)
+        Canvas { context, size in
+            let count = max(1, segments)
+            let segWidth = max(1, (size.width - CGFloat(max(0, segments - 1)) * spacing) / CGFloat(count))
+            for index in 0..<segments {
+                let x = CGFloat(index) * (segWidth + spacing)
+                let rect = CGRect(x: x, y: 0, width: segWidth, height: size.height)
+                context.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(segmentColor(index: index)))
             }
         }
+        .frame(height: height)
         .accessibilityHidden(true)
     }
 

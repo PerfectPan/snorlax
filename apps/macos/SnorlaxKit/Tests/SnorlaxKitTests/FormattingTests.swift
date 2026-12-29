@@ -41,4 +41,23 @@ final class FormattingTests: XCTestCase {
         XCTAssertEqual(calendar.identifier, .gregorian)
         XCTAssertEqual(calendar.timeZone.identifier, zone.identifier)
     }
+
+    func testGroupedIntFormatsSignedValues() {
+        XCTAssertEqual(UsageFormat.groupedInt(0), "0")
+        XCTAssertEqual(UsageFormat.groupedInt(999), "999")
+        XCTAssertEqual(UsageFormat.groupedInt(1_000), "1,000")
+        XCTAssertEqual(UsageFormat.groupedInt(134_247), "134,247")
+        XCTAssertEqual(UsageFormat.groupedInt(-1_234), "-1,234")
+        XCTAssertEqual(UsageFormat.groupedInt(Int.min), "-9,223,372,036,854,775,808")
+    }
+
+    func testDayDateValidatesStrictASCIIAndCalendarDates() {
+        let zone = TimeZone(identifier: "UTC")!
+        XCTAssertNotNil(UsageFormat.dayDate("2024-02-29", timeZone: zone))
+        XCTAssertNil(UsageFormat.dayDate("2026-02-29", timeZone: zone))
+        XCTAssertNil(UsageFormat.dayDate("2026-13-01", timeZone: zone))
+        XCTAssertNil(UsageFormat.dayDate("2026-00-01", timeZone: zone))
+        XCTAssertNil(UsageFormat.dayDate("2026-1-02", timeZone: zone))
+        XCTAssertNil(UsageFormat.dayDate("2026/10/22", timeZone: zone))
+    }
 }

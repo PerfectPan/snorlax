@@ -1145,18 +1145,6 @@ public enum TelemetryDeckBuilder {
         let neededHistory = days + 6
         guard let historyStart = calendar.date(byAdding: .day, value: -(neededHistory - 1), to: end) else { return [] }
 
-        let keyFormatter = DateFormatter()
-        keyFormatter.locale = Locale(identifier: "en_US_POSIX")
-        keyFormatter.calendar = calendar
-        keyFormatter.timeZone = timeZone
-        keyFormatter.dateFormat = "yyyy-MM-dd"
-
-        let shortFormatter = DateFormatter()
-        shortFormatter.locale = Locale(identifier: "en_US_POSIX")
-        shortFormatter.calendar = calendar
-        shortFormatter.timeZone = timeZone
-        shortFormatter.dateFormat = "MM-dd"
-
         var byDate: [String: Daily] = [:]
         for entry in daily {
             byDate[entry.date] = entry
@@ -1165,11 +1153,14 @@ public enum TelemetryDeckBuilder {
         var history: [(date: String, short: String, tokens: Int, cost: Double, requests: Int?, unpriced: Int?, isMissing: Bool)] = []
         for offset in 0..<neededHistory {
             guard let day = calendar.date(byAdding: .day, value: offset, to: historyStart) else { continue }
-            let key = keyFormatter.string(from: day)
+            let comps = calendar.dateComponents([.year, .month, .day], from: day)
+            guard let y = comps.year, let m = comps.month, let d = comps.day else { continue }
+            let key = UsageFormat.formatYearMonthDay(year: y, month: m, day: d)
+            let short = UsageFormat.formatMonthDay(month: m, day: d)
             if let entry = byDate[key] {
                 history.append((
                     date: key,
-                    short: shortFormatter.string(from: day),
+                    short: short,
                     tokens: entry.tokens,
                     cost: entry.costUsd,
                     requests: entry.requests,
@@ -1179,7 +1170,7 @@ public enum TelemetryDeckBuilder {
             } else {
                 history.append((
                     date: key,
-                    short: shortFormatter.string(from: day),
+                    short: short,
                     tokens: 0,
                     cost: 0,
                     requests: 0,
@@ -1271,27 +1262,9 @@ public enum TelemetryDeckBuilder {
         let end = calendar.startOfDay(for: instant)
         guard let start = calendar.date(byAdding: .day, value: -(dayCount - 1), to: end) else { return nil }
 
-        let keyFormatter = DateFormatter()
-        keyFormatter.locale = Locale(identifier: "en_US_POSIX")
-        keyFormatter.calendar = calendar
-        keyFormatter.timeZone = timeZone
-        keyFormatter.dateFormat = "yyyy-MM-dd"
-
-        let monthFormatter = DateFormatter()
-        monthFormatter.locale = Locale(identifier: "en_US_POSIX")
-        monthFormatter.calendar = calendar
-        monthFormatter.timeZone = timeZone
-        monthFormatter.dateFormat = "MMM"
-
-        let monthKeyFormatter = DateFormatter()
-        monthKeyFormatter.locale = Locale(identifier: "en_US_POSIX")
-        monthKeyFormatter.calendar = calendar
-        monthKeyFormatter.timeZone = timeZone
-        monthKeyFormatter.dateFormat = "yyyy-MM"
-
         var entries: [String: Daily] = [:]
         for entry in daily {
-            guard let day = UsageFormat.dayDate(entry.date, timeZone: timeZone), day >= start, day <= end else { continue }
+            guard let day = UsageFormat.dayDate(entry.date, calendar: calendar), day >= start, day <= end else { continue }
             entries[entry.date] = entry
         }
 
@@ -1341,7 +1314,12 @@ public enum TelemetryDeckBuilder {
                     days.append(UsageHeatmapDay(id: index, date: nil, tokens: nil, costUsd: nil, requests: nil, unpricedRequests: nil, level: 0))
                     continue
                 }
-                let date = keyFormatter.string(from: day)
+                let comps = calendar.dateComponents([.year, .month, .day], from: day)
+                guard let y = comps.year, let m = comps.month, let d = comps.day else {
+                    days.append(UsageHeatmapDay(id: index, date: nil, tokens: nil, costUsd: nil, requests: nil, unpricedRequests: nil, level: 0))
+                    continue
+                }
+                let date = UsageFormat.formatYearMonthDay(year: y, month: m, day: d)
                 let entry = entries[date]
                 if entry == nil {
                     hasMissingDays = true
@@ -1356,10 +1334,9 @@ public enum TelemetryDeckBuilder {
                         totalHasUnknownPricing = true
                     }
                 }
-                let month = calendar.component(.month, from: day)
-                if (offset == 0 || calendar.component(.day, from: day) == 1), month != lastLabeledMonth {
-                    monthLabel = monthFormatter.string(from: day)
-                    lastLabeledMonth = month
+                if (offset == 0 || d == 1), m != lastLabeledMonth {
+                    monthLabel = UsageFormat.shortMonthLabel(m)
+                    lastLabeledMonth = m
                 }
                 let dayLevel = entry.map { level(for: $0.tokens) } ?? 0
                 days.append(UsageHeatmapDay(
@@ -1380,10 +1357,14 @@ public enum TelemetryDeckBuilder {
             weeks[labeled[0]].monthLabel = nil
         }
 
+        let startComps = calendar.dateComponents([.year, .month, .day], from: start)
+        let endComps = calendar.dateComponents([.year, .month, .day], from: end)
+        let startStr = UsageFormat.formatYearMonthDay(year: startComps.year ?? 0, month: startComps.month ?? 1, day: startComps.day ?? 1)
+        let endStr = UsageFormat.formatYearMonthDay(year: endComps.year ?? 0, month: endComps.month ?? 1, day: endComps.day ?? 1)
         let heatmap = UsageHeatmap(
             weeks: weeks,
-            startDate: keyFormatter.string(from: start),
-            endDate: keyFormatter.string(from: end),
+            startDate: startStr,
+            endDate: endStr,
             hasMissingDays: hasMissingDays
         )
 
@@ -1400,8 +1381,7 @@ public enum TelemetryDeckBuilder {
         }
         var monthTotals: [String: MonthAccumulator] = [:]
         for entry in entries.values {
-            guard let day = UsageFormat.dayDate(entry.date, timeZone: timeZone) else { continue }
-            let key = monthKeyFormatter.string(from: day)
+            let key = String(entry.date.prefix(7))
             var current = monthTotals[key, default: MonthAccumulator()]
             current.observedDays += 1
             current.tokens += entry.tokens
@@ -1418,8 +1398,10 @@ public enum TelemetryDeckBuilder {
         var rollup: [MonthlyRollup] = []
         for back in stride(from: 5, through: 0, by: -1) {
             guard let monthDate = calendar.date(byAdding: .month, value: -back, to: endMonthStart) else { continue }
-            let key = monthKeyFormatter.string(from: monthDate)
-            let label = monthFormatter.string(from: monthDate).uppercased()
+            let comps = calendar.dateComponents([.year, .month], from: monthDate)
+            guard let y = comps.year, let m = comps.month else { continue }
+            let key = UsageFormat.formatYearMonth(year: y, month: m)
+            let label = UsageFormat.shortMonthLabel(m).uppercased()
             let bucket = monthTotals[key] ?? MonthAccumulator()
             rollup.append(MonthlyRollup(
                 id: key,

@@ -44,10 +44,27 @@ final class MenuModel: ObservableObject {
     private let watcher: SnapshotWatcher
     private let reloader: WidgetCenterReloader
     private var publisher: AppGroupSnapshotPublisher?
+    private var snapshotRevision: UInt64 = 0
+    private var cachedConsoleDeck: (key: DeckCacheKey, deck: TelemetryDeck)?
+    private var cachedPopoverDeck: (key: DeckCacheKey, deck: TelemetryDeck)?
     let pairing: PairingModel
     let pricingRebuild: PricingRebuildModel
     let quotaSettings: QuotaSettingsModel
     let loginItem: LoginItemModel
+
+    struct DeckCacheKey: Equatable {
+        let modelId: ObjectIdentifier
+        let snapshotRevision: UInt64
+        let window: TelemetryWindowKey
+        let deviceScope: DeviceScope
+        let soloAgent: String?
+        let unpricedOnly: Bool
+        let sortColumn: ModelSortColumn
+        let sortDirection: SortDirection
+        let exactNow: Date?
+        let timeBucket: Int64
+        let timeZoneId: String
+    }
 
     init(enableHostEffects: Bool = true) {
         self.enableHostEffects = enableHostEffects
@@ -81,7 +98,11 @@ final class MenuModel: ObservableObject {
         quotaSettings.onDidMutate = { [weak self] in
             self?.reloadSnapshot()
         }
-        Task { bootstrap() }
+        if enableHostEffects {
+            Task { bootstrap() }
+        } else {
+            reloadSnapshot()
+        }
     }
 
     func reloadSnapshot() {
@@ -89,6 +110,9 @@ final class MenuModel: ObservableObject {
         let url = SnapshotFile.url(in: dataDirectory)
         guard FileManager.default.fileExists(atPath: url.path) else {
             snapshot = nil
+            snapshotRevision &+= 1
+            cachedConsoleDeck = nil
+            cachedPopoverDeck = nil
             summary = nil
             menuTitle = "Snorlax"
             loadError = nil
@@ -104,6 +128,9 @@ final class MenuModel: ObservableObject {
             let decoded = try SnapshotLoader.load(data)
             let next = UsageSummaryBuilder.make(decoded)
             snapshot = decoded
+            snapshotRevision &+= 1
+            cachedConsoleDeck = nil
+            cachedPopoverDeck = nil
             summary = next
             menuTitle = next.menuTitle
             loadError = nil
@@ -112,6 +139,9 @@ final class MenuModel: ObservableObject {
             publish(data)
         } catch {
             snapshot = nil
+            snapshotRevision &+= 1
+            cachedConsoleDeck = nil
+            cachedPopoverDeck = nil
             summary = nil
             menuTitle = "Snorlax"
             loadError = Self.loadErrorMessage(error)
@@ -121,6 +151,77 @@ final class MenuModel: ObservableObject {
             patchbayFilter.agentId = nil
             noteContainer()
         }
+    }
+
+    func consoleDeckEntry(referenceNow: Date?) -> (key: DeckCacheKey, deck: TelemetryDeck)? {
+        guard let snapshot else { return nil }
+        let now = referenceNow ?? Date()
+        let timeZone = TimeZone.current
+        let key = DeckCacheKey(
+            modelId: ObjectIdentifier(self),
+            snapshotRevision: snapshotRevision,
+            window: consoleWindow,
+            deviceScope: deviceScope,
+            soloAgent: soloAgent,
+            unpricedOnly: unpricedOnly,
+            sortColumn: sortColumn,
+            sortDirection: sortDirection,
+            exactNow: referenceNow,
+            timeBucket: referenceNow == nil ? Int64(now.timeIntervalSince1970 / 30) : 0,
+            timeZoneId: timeZone.identifier
+        )
+        if let cached = cachedConsoleDeck, cached.key == key {
+            return cached
+        }
+        let deck = TelemetryDeckBuilder.build(
+            snapshot: snapshot,
+            window: consoleWindow,
+            deviceScope: deviceScope,
+            soloAgent: soloAgent,
+            unpricedOnly: unpricedOnly,
+            sortColumn: sortColumn,
+            sortDirection: sortDirection,
+            now: now,
+            timeZone: timeZone
+        )
+        let entry = (key: key, deck: deck)
+        cachedConsoleDeck = entry
+        return entry
+    }
+
+    func popoverDeck(referenceNow: Date?) -> TelemetryDeck? {
+        guard let snapshot else { return nil }
+        let now = referenceNow ?? Date()
+        let timeZone = TimeZone.current
+        let key = DeckCacheKey(
+            modelId: ObjectIdentifier(self),
+            snapshotRevision: snapshotRevision,
+            window: popoverWindow,
+            deviceScope: deviceScope,
+            soloAgent: nil,
+            unpricedOnly: false,
+            sortColumn: .cost,
+            sortDirection: .descending,
+            exactNow: referenceNow,
+            timeBucket: referenceNow == nil ? Int64(now.timeIntervalSince1970 / 30) : 0,
+            timeZoneId: timeZone.identifier
+        )
+        if let cached = cachedPopoverDeck, cached.key == key {
+            return cached.deck
+        }
+        let deck = TelemetryDeckBuilder.build(
+            snapshot: snapshot,
+            window: popoverWindow,
+            deviceScope: deviceScope,
+            soloAgent: nil,
+            unpricedOnly: false,
+            sortColumn: .cost,
+            sortDirection: .descending,
+            now: now,
+            timeZone: timeZone
+        )
+        cachedPopoverDeck = (key, deck)
+        return deck
     }
 
     func toggleSort(_ column: ModelSortColumn) {
