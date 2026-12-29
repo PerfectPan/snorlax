@@ -24,11 +24,12 @@ enum FieldMeterColor {
     static let inkMuted = Color(hex: 0x56574F)
     static let inkGithubMuted = Color(hex: 0x57606A)
 
-    static let accentCost = Color(hex: 0xE04600)
+    static let accentCost = Color(hex: 0x9E2F00)
     static let accentSignal = Color(hex: 0xFF4F00)
     static let accentSignalLip = Color(hex: 0xB83800)
+    static let inkOnAccent = Color(hex: 0x111210)
 
-    static let signalGood = Color(hex: 0x1A7F37)
+    static let signalGood = Color(hex: 0x116329)
     static let barLit = Color(hex: 0x2DA44E)
     static let barWrite = Color(hex: 0x94A3B8)
 
@@ -177,7 +178,7 @@ struct FieldMeterCapButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let fill = primary ? FieldMeterColor.accentSignal : FieldMeterColor.capBg
         let border = primary ? FieldMeterColor.accentSignalLip : FieldMeterColor.capLip
-        let ink = primary ? Color.white : FieldMeterColor.inkPrimary
+        let ink = primary ? FieldMeterColor.inkOnAccent : FieldMeterColor.inkPrimary
         let lipHeight: CGFloat = configuration.isPressed ? 1 : 3
 
         return configuration.label
@@ -217,7 +218,7 @@ struct FieldMeterToggleCap: View {
         Button(action: action) {
             Text(label)
                 .font(FieldMeterFont.stampBold)
-                .foregroundStyle(isActive ? Color.white : FieldMeterColor.inkPrimary)
+                .foregroundStyle(isActive ? FieldMeterColor.inkOnAccent : FieldMeterColor.inkPrimary)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 9)

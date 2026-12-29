@@ -56,12 +56,24 @@ struct UsageProvider: TimelineProvider {
 }
 
 private enum WidgetPalette {
-    static let costOrange = Color(.sRGB, red: 0xE0 / 255.0, green: 0x46 / 255.0, blue: 0x00 / 255.0, opacity: 1.0)
-    static let cacheGreen = Color(.sRGB, red: 0x1A / 255.0, green: 0x7F / 255.0, blue: 0x37 / 255.0, opacity: 1.0)
+    static func costOrange(for colorScheme: ColorScheme) -> Color {
+        if colorScheme == .dark {
+            return Color(.sRGB, red: 0xFF / 255.0, green: 0x8A / 255.0, blue: 0x50 / 255.0, opacity: 1.0)
+        }
+        return Color(.sRGB, red: 0x9E / 255.0, green: 0x2F / 255.0, blue: 0x00 / 255.0, opacity: 1.0)
+    }
+
+    static func cacheGreen(for colorScheme: ColorScheme) -> Color {
+        if colorScheme == .dark {
+            return Color(.sRGB, red: 0x56 / 255.0, green: 0xD3 / 255.0, blue: 0x64 / 255.0, opacity: 1.0)
+        }
+        return Color(.sRGB, red: 0x11 / 255.0, green: 0x63 / 255.0, blue: 0x29 / 255.0, opacity: 1.0)
+    }
 }
 
 struct UsageWidgetView: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.colorScheme) private var colorScheme
     let entry: UsageEntry
 
     var body: some View {
@@ -112,12 +124,12 @@ struct UsageWidgetView: View {
                 .minimumScaleFactor(0.75)
             Text(usage.isToday ? today?.costLabel ?? "—" : "—")
                 .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                .foregroundStyle(WidgetPalette.costOrange)
+                .foregroundStyle(WidgetPalette.costOrange(for: colorScheme))
                 .monospacedDigit()
             if usage.isToday, let hit = entry.todayCacheHitPercent {
                 Text("Hit \(String(format: "%.1f%%", hit))")
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(WidgetPalette.cacheGreen)
+                    .foregroundStyle(WidgetPalette.cacheGreen(for: colorScheme))
                     .monospacedDigit()
             }
             if let caption = usage.asOfCaption {
@@ -173,12 +185,12 @@ struct UsageWidgetView: View {
             HStack(spacing: 6) {
                 Text(window?.costLabel ?? "—")
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(WidgetPalette.costOrange)
+                    .foregroundStyle(WidgetPalette.costOrange(for: colorScheme))
                     .monospacedDigit()
                 if let cacheHit {
                     Text("Hit \(String(format: "%.0f%%", cacheHit))")
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(WidgetPalette.cacheGreen)
+                        .foregroundStyle(WidgetPalette.cacheGreen(for: colorScheme))
                         .monospacedDigit()
                 }
             }

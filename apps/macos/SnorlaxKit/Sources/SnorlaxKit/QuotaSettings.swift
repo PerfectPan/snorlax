@@ -5,6 +5,9 @@ import Foundation
 @MainActor
 public final class QuotaSettingsModel: ObservableObject {
     @Published public private(set) var targets: [QuotaTarget] = []
+    @Published public private(set) var loaded = false
+    @Published public private(set) var loading = false
+    @Published public private(set) var loadError: String?
     @Published public var selectedProvider: QuotaProvider = .zhipu
     @Published public var selectedRegion: Region = .cn
     @Published public var slotDraft = "default"
@@ -22,7 +25,9 @@ public final class QuotaSettingsModel: ObservableObject {
     }
 
     public var canSaveApiKey: Bool {
-        !running
+        loaded
+            && !loading
+            && !running
             && (selectedProvider == .zhipu || selectedProvider == .deepseek)
             && !slotDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -36,6 +41,9 @@ public final class QuotaSettingsModel: ObservableObject {
         do {
             let result = try await client.run(args, stdin: stdin, as: QuotaResult.self)
             targets = result.targets
+            loaded = true
+            loadError = nil
+            notice = nil
             onDidMutate?()
             return true
         } catch {
@@ -57,12 +65,18 @@ public final class QuotaSettingsModel: ObservableObject {
     }
 
     public func load() async {
+        loading = true
+        defer { loading = false }
         do {
             let result = try await client.run(["quota", "list"], as: QuotaResult.self)
             targets = result.targets
+            loaded = true
+            loadError = nil
             notice = nil
         } catch {
-            notice = Self.errorText(error)
+            targets = []
+            loaded = false
+            loadError = Self.errorText(error)
         }
     }
 

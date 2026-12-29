@@ -79,18 +79,37 @@ public enum UsageFormat {
         return String(format: "%.\(decimals)f", locale: Locale(identifier: "en_US_POSIX"), tps)
     }
 
-    /// Compact output generation speed for narrow columns (`76.4`, `4119`, `12.5K`, or `"—"`).
+    /// Compact output generation speed for narrow columns (`76.4`, `4119`, `12.5K`, `100K`, `1.2M`, or `"—"`).
     public static func compactTokensPerSecond(_ tps: Double?) -> String {
         guard let tps, tps.isFinite else { return "—" }
-        let roundedInt = tps.rounded()
-        if abs(roundedInt) >= 10_000 {
-            return String(format: "%.1fK", locale: Locale(identifier: "en_US_POSIX"), tps / 1_000.0)
+        let sign = tps < 0 ? "-" : ""
+        let mag = abs(tps)
+        let locale = Locale(identifier: "en_US_POSIX")
+        if mag < 99.95 {
+            return sign + String(format: "%.1f", locale: locale, mag)
         }
-        let oneDecimal = (tps * 10.0).rounded() / 10.0
-        if abs(oneDecimal) >= 100 {
-            return String(format: "%.0f", locale: Locale(identifier: "en_US_POSIX"), roundedInt)
+        if mag < 9_999.5 {
+            return sign + String(format: "%.0f", locale: locale, mag)
         }
-        return String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), oneDecimal)
+        if mag < 99_950 {
+            return sign + String(format: "%.1fK", locale: locale, mag / 1_000.0)
+        }
+        if mag < 999_500 {
+            return sign + String(format: "%.0fK", locale: locale, mag / 1_000.0)
+        }
+        if mag < 9_950_000 {
+            return sign + String(format: "%.1fM", locale: locale, mag / 1_000_000.0)
+        }
+        if mag < 999_500_000 {
+            return sign + String(format: "%.0fM", locale: locale, mag / 1_000_000.0)
+        }
+        if mag < 9_950_000_000 {
+            return sign + String(format: "%.1fB", locale: locale, mag / 1_000_000_000.0)
+        }
+        if mag < 999_500_000_000 {
+            return sign + String(format: "%.0fB", locale: locale, mag / 1_000_000_000.0)
+        }
+        return sign + ">999B"
     }
 
     /// Compact token text for tight instrument cells (same 1000-based rules as `shortTokens`).

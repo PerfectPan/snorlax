@@ -64,24 +64,30 @@ struct PopoverTrendChart: View {
         case .last7d:
             if let idx = hoveredIndex, deck.recent7dBars.indices.contains(idx) {
                 let bar = deck.recent7dBars[idx]
-                return "\(bar.shortLabel) · \(bar.costLabel)"
+                return bar.isMissing ? "\(bar.shortLabel) · no data" : "\(bar.shortLabel) · \(bar.costLabel)"
             }
-            if deck.recent7dBars.contains(where: { $0.requests == nil || $0.unpricedRequests == nil }) {
-                return "Total cost n/a"
+            let hasMissing = deck.recent7dBars.contains(where: \.isMissing)
+            let prefix = hasMissing ? "Observed " : ""
+            if deck.recent7dBars.contains(where: { !$0.isMissing && ($0.requests == nil || $0.unpricedRequests == nil) }) {
+                return "\(prefix)cost n/a"
             }
-            let totalCost = deck.recent7dBars.reduce(0.0) { $0 + $1.costUsd }
-            let totalReqs = deck.recent7dBars.reduce(0) { $0 + ($1.requests ?? 0) }
-            let totalUnp = deck.recent7dBars.reduce(0) { $0 + ($1.unpricedRequests ?? 0) }
+            let observedBars = deck.recent7dBars.filter { !$0.isMissing }
+            if observedBars.isEmpty {
+                return "No data"
+            }
+            let totalCost = observedBars.reduce(0.0) { $0 + $1.costUsd }
+            let totalReqs = observedBars.reduce(0) { $0 + ($1.requests ?? 0) }
+            let totalUnp = observedBars.reduce(0) { $0 + ($1.unpricedRequests ?? 0) }
             let label = UsageFormat.costLabel(
                 costText: UsageFormat.cost(totalCost),
                 requests: totalReqs,
                 unpricedRequests: totalUnp
             )
-            return label == "unpriced" ? "unpriced" : "Total \(label)"
+            return label == "unpriced" ? (hasMissing ? "Observed unpriced" : "unpriced") : "\(hasMissing ? "Observed " : "Total ")\(label)"
         case .last30d, .last180d:
             if let idx = hoveredIndex, deck.recent30dBars.indices.contains(idx) {
                 let bar = deck.recent30dBars[idx]
-                return "\(bar.shortLabel) · \(bar.costLabel) (avg \(bar.avg7dCostText))"
+                return bar.isMissing ? "\(bar.shortLabel) · no data" : "\(bar.shortLabel) · \(bar.costLabel) (avg \(bar.avg7dCostText))"
             }
             if let peak = deck.recent30dBars.first(where: \.isPeak) {
                 return "Peak \(peak.shortLabel) · \(peak.costLabel)"
@@ -185,6 +191,7 @@ struct PopoverTrendChart: View {
                 let plotHeight = size.height - 6
 
                 var avgPath = Path()
+                var avgStarted = false
                 for (index, bar) in bars.enumerated() {
                     let ratio: Double = useTokensFallback
                         ? Double(bar.tokens) / Double(maxTokens)
@@ -200,19 +207,24 @@ struct PopoverTrendChart: View {
                             Path(roundedRect: barRect, cornerRadius: 1.5),
                             with: .color(color.opacity(opacity))
                         )
-                    } else {
+                    } else if !bar.isMissing {
                         let stub = CGRect(x: x, y: size.height - 3.5, width: barWidth, height: 1.5)
                         context.fill(Path(stub), with: .color(FieldMeterColor.chartGrid))
                     }
 
                     if showAvgLine && !useTokensFallback {
-                        let avgRatio = min(1.0, max(0.0, bar.avg7dCostUsd / maxValue))
-                        let px = x + barWidth / 2
-                        let py = size.height - 2 - CGFloat(avgRatio) * (plotHeight - 2)
-                        if index == 0 {
-                            avgPath.move(to: CGPoint(x: px, y: py))
+                        if bar.isMissing || bar.rollingObservedDays == 0 {
+                            avgStarted = false
                         } else {
-                            avgPath.addLine(to: CGPoint(x: px, y: py))
+                            let avgRatio = min(1.0, max(0.0, bar.avg7dCostUsd / maxValue))
+                            let px = x + barWidth / 2
+                            let py = size.height - 2 - CGFloat(avgRatio) * (plotHeight - 2)
+                            if !avgStarted {
+                                avgPath.move(to: CGPoint(x: px, y: py))
+                                avgStarted = true
+                            } else {
+                                avgPath.addLine(to: CGPoint(x: px, y: py))
+                            }
                         }
                     }
                 }
@@ -282,16 +294,12 @@ struct PopoverTrendChart: View {
     }
 
     private func dailyAxis(bars: [TrendBar], ticks: [Int]) -> some View {
-        HStack(spacing: 0) {
-            ForEach(Array(ticks.enumerated()), id: \.offset) { pos, idx in
-                if pos > 0 { Spacer(minLength: 4) }
-                let text = bars.indices.contains(idx) ? bars[idx].shortLabel : ""
-                Text(text)
-                    .font(FieldMeterFont.stamp)
-                    .foregroundStyle(FieldMeterColor.inkMuted)
-                    .monospacedDigit()
-            }
-        }
+        DailyBarAxisView(
+            bars: bars,
+            tickIndices: ticks,
+            gap: bars.count <= 10 ? 5 : 2,
+            minBarWidth: 2
+        )
         .padding(.top, 2)
     }
 
@@ -321,7 +329,44 @@ struct PopoverTrendChart: View {
     }
 }
 
-// MARK: - Console 30-day Spend + 7d Avg Chart (116pt plot)
+// MARK: - Shared Daily Bar Axis
+
+private struct DailyBarAxisView: View {
+    let bars: [TrendBar]
+    let tickIndices: [Int]
+    let gap: CGFloat
+    let minBarWidth: CGFloat
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let count = bars.count
+            let barWidth = count > 0 ? max(minBarWidth, (w - CGFloat(count - 1) * gap) / CGFloat(count)) : 0
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(tickIndices.enumerated()), id: \.offset) { _, idx in
+                    if bars.indices.contains(idx) {
+                        let label = Text(bars[idx].shortLabel)
+                            .font(FieldMeterFont.stamp)
+                            .foregroundStyle(FieldMeterColor.inkMuted)
+                            .monospacedDigit()
+                            .fixedSize()
+                        if idx == 0 {
+                            label.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        } else if idx == count - 1 {
+                            label.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                        } else {
+                            let centerX = CGFloat(idx) * (barWidth + gap) + barWidth / 2
+                            label.position(x: min(w - 18, max(18, centerX)), y: 7.5)
+                        }
+                    }
+                }
+            }
+        }
+        .frame(height: 15)
+    }
+}
+
+// MARK: - Console 30-day Spend + 7d Avg Chart (90pt+ adaptive plot)
 
 struct ConsoleDailyChart: View {
     let bars: [TrendBar]
@@ -354,6 +399,7 @@ struct ConsoleDailyChart: View {
                         let plotHeight = plotBottom - plotTop
 
                         var avgPath = Path()
+                        var avgStarted = false
                         for (index, bar) in bars.enumerated() {
                             let val = useTokensFallback ? Double(bar.tokens) : bar.costUsd
                             let ratio = min(1.0, max(0.0, val / maxAxisValue))
@@ -376,19 +422,24 @@ struct ConsoleDailyChart: View {
                                         lineWidth: 1
                                     )
                                 }
-                            } else {
+                            } else if !bar.isMissing {
                                 let stub = CGRect(x: x, y: plotBottom - 1.5, width: barWidth, height: 1.5)
                                 context.fill(Path(stub), with: .color(FieldMeterColor.chartGrid))
                             }
 
                             if !useTokensFallback {
-                                let avgRatio = min(1.0, max(0.0, bar.avg7dCostUsd / maxAxisValue))
-                                let px = x + barWidth / 2
-                                let py = plotBottom - CGFloat(avgRatio) * plotHeight
-                                if index == 0 {
-                                    avgPath.move(to: CGPoint(x: px, y: py))
+                                if bar.isMissing || bar.rollingObservedDays == 0 {
+                                    avgStarted = false
                                 } else {
-                                    avgPath.addLine(to: CGPoint(x: px, y: py))
+                                    let avgRatio = min(1.0, max(0.0, bar.avg7dCostUsd / maxAxisValue))
+                                    let px = x + barWidth / 2
+                                    let py = plotBottom - CGFloat(avgRatio) * plotHeight
+                                    if !avgStarted {
+                                        avgPath.move(to: CGPoint(x: px, y: py))
+                                        avgStarted = true
+                                    } else {
+                                        avgPath.addLine(to: CGPoint(x: px, y: py))
+                                    }
                                 }
                             }
                         }
@@ -412,7 +463,7 @@ struct ConsoleDailyChart: View {
                         }
                     }
                 }
-                .frame(minHeight: 116, idealHeight: 116, maxHeight: .infinity)
+                .frame(minHeight: 90, idealHeight: 94, maxHeight: .infinity)
 
                 // Right-hand axis labels
                 VStack(alignment: .trailing, spacing: 0) {
@@ -426,19 +477,15 @@ struct ConsoleDailyChart: View {
                 .foregroundStyle(FieldMeterColor.inkMuted)
                 .monospacedDigit()
                 .frame(width: 44, alignment: .trailing)
-                .frame(minHeight: 116, idealHeight: 116, maxHeight: .infinity)
+                .frame(minHeight: 90, idealHeight: 94, maxHeight: .infinity)
             }
 
-            HStack(spacing: 0) {
-                let tickIndices = [0, 9, 19, max(0, bars.count - 1)]
-                ForEach(Array(tickIndices.enumerated()), id: \.offset) { pos, idx in
-                    if pos > 0 { Spacer(minLength: 4) }
-                    Text(bars.indices.contains(idx) ? bars[idx].shortLabel : "")
-                        .font(FieldMeterFont.stamp)
-                        .foregroundStyle(FieldMeterColor.inkMuted)
-                        .monospacedDigit()
-                }
-            }
+            DailyBarAxisView(
+                bars: bars,
+                tickIndices: [0, 9, 19, max(0, bars.count - 1)],
+                gap: 3,
+                minBarWidth: 3
+            )
             .padding(.trailing, 50)
         }
     }
@@ -583,7 +630,6 @@ struct CacheRulerView: View {
     let hitPercent: Double
     let writePercent: Double
     let missPercent: Double
-    let effCostPerMillionText: String
 
     private let totalTicks = 40
 
@@ -635,10 +681,16 @@ struct CacheRulerView: View {
                     .foregroundStyle(FieldMeterColor.signalGood)
                     .monospacedDigit()
                 Spacer(minLength: 4)
-                Text("Eff \(effCostPerMillionText)")
-                    .font(FieldMeterFont.stamp)
-                    .foregroundStyle(FieldMeterColor.inkMuted)
-                    .monospacedDigit()
+                HStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .fill(FieldMeterColor.barWrite)
+                        .frame(width: 7, height: 7)
+                    Text("Write \(String(format: "%.1f%%", writePercent))")
+                        .font(FieldMeterFont.stampBold)
+                        .foregroundStyle(FieldMeterColor.inkSecondary)
+                        .monospacedDigit()
+                }
+                .accessibilityElement(children: .combine)
                 Spacer(minLength: 4)
                 Text("Live \(String(format: "%.1f%%", missPercent))")
                     .font(FieldMeterFont.stampBold)
