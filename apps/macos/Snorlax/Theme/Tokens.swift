@@ -38,7 +38,6 @@ enum FieldMeterNSColor {
 /// floating glass capsules over calm obsidian dark or porcelain-silver light data planes.
 enum FieldMeterColor {
     static let chassisBg = Color.adaptive(light: 0xEEF1F6, dark: 0x13151B)
-    static let topbarBg = Color.adaptive(light: 0xEEF1F6, dark: 0x13151B)
     static let chassisBorder = Color.adaptive(light: 0xD2D8E2, dark: 0x262B38)
 
     static let plateBg = Color.adaptive(light: 0xFFFFFF, dark: 0x1E222C)
@@ -46,22 +45,17 @@ enum FieldMeterColor {
     static let plateBorder = Color.adaptive(light: 0xD8DEE8, dark: 0x2D3240)
     static let plateHairline = Color.adaptive(light: 0xE5E9F1, dark: 0x282D3A)
 
-    static let moduleBg = Color.adaptive(light: 0xFAFBFD, dark: 0x1B1F28)
     static let moduleBorder = Color.adaptive(light: 0xDCE1EA, dark: 0x292E3B)
     static let moduleDivider = Color.adaptive(light: 0xE5E9F1, dark: 0x262B37)
     static let subtleDivider = Color.adaptive(light: 0x0F172A, lightAlpha: 0.055, dark: 0xFFFFFF, darkAlpha: 0.06)
     static let strongDivider = Color.adaptive(light: 0x0F172A, lightAlpha: 0.13, dark: 0xFFFFFF, darkAlpha: 0.14)
 
-    static let wellBg = Color.adaptive(light: 0xEDF0F5, dark: 0x12151C)
     static let wellBorder = Color.adaptive(light: 0xD5DBE5, dark: 0x252A36)
     static let inputWellBorder = Color.adaptive(light: 0xCDD4E0, dark: 0x2E3443)
-    static let chartGrid = Color.adaptive(light: 0x0F172A, lightAlpha: 0.07, dark: 0xFFFFFF, darkAlpha: 0.07)
-    static let chartHatch = Color.adaptive(light: 0x0F172A, lightAlpha: 0.055, dark: 0xFFFFFF, darkAlpha: 0.055)
 
     static let inkPrimary = Color.adaptive(light: 0x111827, dark: 0xF4F6FA)
     static let inkSecondary = Color.adaptive(light: 0x334155, dark: 0xB8BFCB)
     static let inkMuted = Color.adaptive(light: 0x526071, dark: 0x8C95A6)
-    static let inkGithubMuted = Color.adaptive(light: 0x526071, dark: 0x8C95A6)
 
     static let accentCost = Color.adaptive(light: 0xC2410C, dark: 0xFF9852)
     static let accentSignal = Color.adaptive(light: 0xEA580C, dark: 0xFF692E)
@@ -70,13 +64,7 @@ enum FieldMeterColor {
     static let inkOnAccent = Color.white
 
     static let signalGood = Color.adaptive(light: 0x15803D, dark: 0x32D74B)
-    static let barLit = Color.adaptive(light: 0x16A34A, dark: 0x30D158)
     static let barWrite = Color.adaptive(light: 0x64748B, dark: 0x7E8CA4)
-    static let barMuted = Color.adaptive(light: 0x94A3B8, dark: 0x566177)
-
-    static let vuUnlit = Color.adaptive(light: 0xE2E6EE, dark: 0x262B38)
-    static let vuLow = Color.adaptive(light: 0x475569, dark: 0x64748B)
-    static let tickInactive = Color.adaptive(light: 0xCBD2DE, dark: 0x383F50)
 
     static let heatmapStroke = Color.adaptive(light: 0x1B1F23, lightAlpha: 0.05, dark: 0xFFFFFF, darkAlpha: 0.04)
 

@@ -74,12 +74,12 @@ struct UsageHeatmapView: View {
             HStack(spacing: 4) {
                 Text("\(heatmap.startDate) – \(heatmap.endDate)")
                     .font(FieldMeterFont.stamp)
-                    .foregroundStyle(FieldMeterColor.inkGithubMuted)
+                    .foregroundStyle(FieldMeterColor.inkMuted)
                     .monospacedDigit()
                 Spacer(minLength: 4)
                 Text("Less")
                     .font(FieldMeterFont.stamp)
-                    .foregroundStyle(FieldMeterColor.inkGithubMuted)
+                    .foregroundStyle(FieldMeterColor.inkMuted)
                 HStack(spacing: 3) {
                     ForEach(0..<5, id: \.self) { level in
                         RoundedRectangle(cornerRadius: 2)
@@ -93,7 +93,7 @@ struct UsageHeatmapView: View {
                 }
                 Text("More")
                     .font(FieldMeterFont.stamp)
-                    .foregroundStyle(FieldMeterColor.inkGithubMuted)
+                    .foregroundStyle(FieldMeterColor.inkMuted)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(heatmap.startDate) through \(heatmap.endDate). Stronger green intensity means more tokens.")
@@ -108,27 +108,8 @@ struct UsageHeatmapView: View {
                 monthStrip
             }
         }
-        .padding(EdgeInsets(top: 9, leading: FieldMeterGrid.cardInset, bottom: 8, trailing: FieldMeterGrid.cardInset))
-        .background(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(FieldMeterGradient.module(for: colorScheme))
-                .shadow(
-                    color: colorScheme == .dark ? .black.opacity(0.26) : Color(hex: 0x0F172A, opacity: 0.04),
-                    radius: 4,
-                    x: 0,
-                    y: 1.5
-                )
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(FieldMeterGradient.specularRim(for: colorScheme), lineWidth: 1)
-                .padding(1)
-                .allowsHitTesting(false)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .strokeBorder(FieldMeterColor.wellBorder, lineWidth: 1)
-                .allowsHitTesting(false)
+        .fieldMeterModule(
+            padding: EdgeInsets(top: 9, leading: FieldMeterGrid.cardInset, bottom: 8, trailing: FieldMeterGrid.cardInset)
         )
     }
 
@@ -138,7 +119,7 @@ struct UsageHeatmapView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(item.label)
                         .font(FieldMeterFont.stampBold)
-                        .foregroundStyle(FieldMeterColor.inkGithubMuted)
+                        .foregroundStyle(FieldMeterColor.inkMuted)
                     Text(item.costLabel)
                         .font(FieldMeterFont.popoverMicroValue)
                         .foregroundStyle(item.hasData ? FieldMeterColor.inkPrimary : FieldMeterColor.inkMuted)

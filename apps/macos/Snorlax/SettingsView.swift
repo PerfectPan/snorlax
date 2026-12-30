@@ -157,33 +157,16 @@ struct SettingsView: View {
             detailColumn
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .ignoresSafeArea(.container, edges: .top)
-        .modifier(LivePreferredColorSchemeModifier(enabled: !isOffscreenRender, colorScheme: model.resolvedColorScheme))
-        .background(
-            HiddenTitlebarWindowConfigurator(
-                toolbarIdentifier: NSToolbar.Identifier("snorlax-settings"),
-                backgroundColor: FieldMeterNSColor.chassisBg,
-                colorScheme: model.resolvedColorScheme,
-                applyAppearance: !isOffscreenRender,
-                onWindowChange: { window in
-                    if windowBox.window !== window {
-                        windowBox.window = window
-                    }
+        .hiddenTitlebarWindowChrome(
+            toolbarId: "snorlax-settings",
+            colorScheme: model.resolvedColorScheme,
+            isLive: !isOffscreenRender,
+            onWindowChange: { window in
+                if windowBox.window !== window {
+                    windowBox.window = window
                 }
-            )
-        )
-        .background {
-            if !isOffscreenRender {
-                ZStack {
-                    WindowBackdropView(material: .underWindowBackground)
-                    FieldMeterColor.chassisBg.opacity(0.76)
-                }
-                .ignoresSafeArea()
-            } else {
-                FieldMeterColor.chassisBg
-                    .ignoresSafeArea()
             }
-        }
+        )
         .onAppear {
             loginItem.refreshStatus()
             model.loadDeviceName()
@@ -273,15 +256,7 @@ struct SettingsView: View {
                 .allowsHitTesting(false)
         )
 
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            cardContent.glassEffect(.regular, in: shape)
-        } else {
-            cardContent
-        }
-        #else
-        cardContent
-        #endif
+        cardContent.optionalGlassEffect(in: shape)
     }
 
     private func sidebarRow(_ pane: SettingsPane) -> some View {
@@ -535,18 +510,12 @@ private struct GeneralSettingsPane: View {
 
             SettingsRowDivider()
 
-            HStack(spacing: 12) {
-                Text("Bundled Collector")
-                    .font(FieldMeterFont.display(13, weight: .medium))
-                    .foregroundStyle(FieldMeterColor.inkPrimary)
-                Spacer(minLength: 8)
+            SettingsRow(title: "Bundled Collector") {
                 Text(collectorVersionText)
                     .font(FieldMeterFont.codeRow)
                     .foregroundStyle(FieldMeterColor.inkSecondary)
                     .monospacedDigit()
             }
-            .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
-            .padding(.vertical, SettingsMetrics.rowVerticalPadding)
         }
     }
 
@@ -749,11 +718,7 @@ private struct SyncSettingsPane: View {
         Group {
             if pairing.paired {
                 LiquidGlassSettingsGroup(title: "Sync Status") {
-                    HStack(spacing: 12) {
-                        Text("Status")
-                            .font(FieldMeterFont.display(13, weight: .medium))
-                            .foregroundStyle(FieldMeterColor.inkPrimary)
-                        Spacer(minLength: 8)
+                    SettingsRow(title: "Status") {
                         HStack(spacing: 6) {
                             FieldMeterLED(color: FieldMeterColor.signalGood, size: 6.5, glowing: false)
                             Text("Paired")
@@ -761,37 +726,23 @@ private struct SyncSettingsPane: View {
                                 .foregroundStyle(FieldMeterColor.signalGood)
                         }
                     }
-                    .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
-                    .padding(.vertical, SettingsMetrics.rowVerticalPadding)
 
                     SettingsRowDivider()
 
-                    HStack(spacing: 12) {
-                        Text("Sync State")
-                            .font(FieldMeterFont.display(13, weight: .medium))
-                            .foregroundStyle(FieldMeterColor.inkPrimary)
-                        Spacer(minLength: 8)
+                    SettingsRow(title: "Sync State") {
                         Text(pairing.syncStateText)
                             .font(FieldMeterFont.codeRow)
                             .foregroundStyle(FieldMeterColor.inkSecondary)
                     }
-                    .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
-                    .padding(.vertical, SettingsMetrics.rowVerticalPadding)
 
                     SettingsRowDivider()
 
-                    HStack(spacing: 12) {
-                        Text("Last Sync")
-                            .font(FieldMeterFont.display(13, weight: .medium))
-                            .foregroundStyle(FieldMeterColor.inkPrimary)
-                        Spacer(minLength: 8)
+                    SettingsRow(title: "Last Sync") {
                         Text(pairing.lastSyncText)
                             .font(FieldMeterFont.codeRow)
                             .foregroundStyle(FieldMeterColor.inkSecondary)
                             .monospacedDigit()
                     }
-                    .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
-                    .padding(.vertical, SettingsMetrics.rowVerticalPadding)
                 }
 
                 LiquidGlassSettingsGroup {
@@ -1026,11 +977,7 @@ private struct QuotasSettingsPane: View {
                 title: "Add or Update API Key",
                 footer: "API keys are sent over stdin to the OS keychain and cleared immediately from memory when saved, on failure, when leaving Quotas, or when Settings closes."
             ) {
-                HStack(spacing: 12) {
-                    Text("Provider")
-                        .font(FieldMeterFont.display(13, weight: .medium))
-                        .foregroundStyle(FieldMeterColor.inkPrimary)
-                    Spacer(minLength: 8)
+                SettingsRow(title: "Provider") {
                     FieldMeterKeyGroup(
                         items: [
                             FieldMeterKeyGroupItem(value: QuotaProvider.zhipu, label: "Zhipu"),
@@ -1042,17 +989,11 @@ private struct QuotasSettingsPane: View {
                         fixedHeight: 26
                     )
                 }
-                .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
-                .padding(.vertical, SettingsMetrics.rowVerticalPadding)
                 .disabled(controlsDisabled)
 
                 if quotas.selectedProvider == .zhipu {
                     SettingsRowDivider()
-                    HStack(spacing: 12) {
-                        Text("Region")
-                            .font(FieldMeterFont.display(13, weight: .medium))
-                            .foregroundStyle(FieldMeterColor.inkPrimary)
-                        Spacer(minLength: 8)
+                    SettingsRow(title: "Region") {
                         FieldMeterKeyGroup(
                             items: [
                                 FieldMeterKeyGroupItem(value: Region.cn, label: "CN (bigmodel.cn)"),
@@ -1064,8 +1005,6 @@ private struct QuotasSettingsPane: View {
                             fixedHeight: 26
                         )
                     }
-                    .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
-                    .padding(.vertical, SettingsMetrics.rowVerticalPadding)
                     .disabled(controlsDisabled)
                 }
 
@@ -1162,16 +1101,9 @@ private struct QuotasSettingsPane: View {
     }
 
     private func cliRow(provider: QuotaProvider, title: String) -> some View {
-        HStack(spacing: 10) {
-            FieldMeterKeycapBadge.forProvider(provider, size: 22)
-            Text(title)
-                .font(FieldMeterFont.display(13, weight: .medium))
-                .foregroundStyle(FieldMeterColor.inkPrimary)
-            Spacer(minLength: 8)
+        SettingsRow(title: title, icon: .forProvider(provider, size: 22)) {
             LiquidGlassSwitch(isOn: cliBinding(provider), accessibilityLabel: title)
         }
-        .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
-        .padding(.vertical, SettingsMetrics.rowVerticalPadding)
     }
 }
 
@@ -1268,11 +1200,7 @@ private struct DiagnosticsSettingsPane: View {
         }
 
         LiquidGlassSettingsGroup(title: "Desktop Widget") {
-            HStack(spacing: 12) {
-                Text("Widget App Group")
-                    .font(FieldMeterFont.display(13, weight: .medium))
-                    .foregroundStyle(FieldMeterColor.inkPrimary)
-                Spacer(minLength: 8)
+            SettingsRow(title: "Widget App Group") {
                 HStack(spacing: 6) {
                     FieldMeterLED(
                         color: appGroupReady ? FieldMeterColor.signalGood : FieldMeterColor.accentSignal,
@@ -1284,17 +1212,10 @@ private struct DiagnosticsSettingsPane: View {
                         .foregroundStyle(appGroupReady ? FieldMeterColor.signalGood : FieldMeterColor.accentCost)
                 }
             }
-            .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
-            .padding(.vertical, SettingsMetrics.rowVerticalPadding)
 
             SettingsRowDivider()
 
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text("Group ID")
-                    .font(FieldMeterFont.display(13, weight: .medium))
-                    .foregroundStyle(FieldMeterColor.inkPrimary)
-                    .fixedSize(horizontal: true, vertical: false)
-                Spacer(minLength: 8)
+            SettingsRow(title: "Group ID", alignment: .firstTextBaseline) {
                 Text(model.appGroupIdentifier)
                     .font(FieldMeterFont.codeRow)
                     .foregroundStyle(FieldMeterColor.inkSecondary)
@@ -1303,8 +1224,6 @@ private struct DiagnosticsSettingsPane: View {
                     .help(model.appGroupIdentifier)
                     .textSelection(.enabled)
             }
-            .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
-            .padding(.vertical, SettingsMetrics.rowVerticalPadding)
 
             SettingsRowDivider()
 

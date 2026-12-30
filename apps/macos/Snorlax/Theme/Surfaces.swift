@@ -48,18 +48,28 @@ private struct LiquidGlassCapsuleModifier: ViewModifier {
                     y: 1
                 )
         )
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            // Why: apply .glassEffect to the labeled view itself (never on a child shape inside .background,
-            // which GlassEffectContainer hoists over foreground text) and avoid Glass.tint (which blanks
-            // sibling layers in AppKit offscreen cacheDisplay).
-            backing.glassEffect(.regular.interactive(interactive), in: Capsule())
-        } else {
-            backing
+        // Why: apply .glassEffect to the labeled view itself (never on a child shape inside .background,
+        // which GlassEffectContainer hoists over foreground text) and avoid Glass.tint (which blanks
+        // sibling layers in AppKit offscreen cacheDisplay).
+        backing.optionalGlassEffect(in: Capsule(), interactive: interactive)
+    }
+}
+
+/// Floating Liquid Glass brand capsule shared by Popover and Console topbars.
+struct FieldMeterBrandPill: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            FieldMeterKeycapBadge.brand(size: 20)
+            Text("Snorlax")
+                .font(FieldMeterFont.brand)
+                .foregroundStyle(FieldMeterColor.inkPrimary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
-        #else
-        backing
-        #endif
+        .padding(.leading, 4)
+        .padding(.trailing, 10)
+        .frame(height: 28)
+        .liquidGlassCapsule(prominent: false, interactive: false)
     }
 }
 
@@ -364,6 +374,23 @@ private struct FieldMeterWellModifier: ViewModifier {
 }
 
 extension View {
+    @ViewBuilder
+    func optionalGlassEffect<S: Shape>(in shape: S, interactive: Bool? = nil) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            if let interactive {
+                glassEffect(.regular.interactive(interactive), in: shape)
+            } else {
+                glassEffect(.regular, in: shape)
+            }
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+
     func liquidGlassCapsule(prominent: Bool = false, interactive: Bool = true) -> some View {
         modifier(LiquidGlassCapsuleModifier(prominent: prominent, interactive: interactive))
     }

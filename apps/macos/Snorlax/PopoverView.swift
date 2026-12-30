@@ -27,7 +27,7 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 0) {
             topbar(deck)
             VStack(alignment: .leading, spacing: 10) {
-                operationalBanners
+                OperationalBannersView(model: model, pricingRebuild: pricingRebuild, compact: true)
 
                 if let deck {
                     deckContent(deck)
@@ -61,15 +61,7 @@ struct PopoverView: View {
         }
         .modifier(OffscreenPopoverFrame(enabled: referenceNow != nil))
         .modifier(LiveAppearanceModifier(enabled: referenceNow == nil, colorScheme: model.resolvedColorScheme))
-        .alert("Rebuild the last 180 days?", isPresented: $confirmingRebuild) {
-            Button("Cancel", role: .cancel) {}
-            Button("Rebuild") {
-                guard !model.refreshing else { return }
-                Task { await pricingRebuild.rebuild() }
-            }
-        } message: {
-            Text("This rescans logs still on this Mac from the last 180 days and recalculates their costs. Hours whose logs were deleted keep their recorded usage, while rescanned hours replace local totals (and synced totals on other devices if paired). This can take several minutes. Closing the menu does not stop it.")
-        }
+        .pricingRebuildAlert(isPresented: $confirmingRebuild, model: model, pricingRebuild: pricingRebuild)
         .onAppear {
             model.reloadSnapshot()
             model.loadDeviceName()
@@ -81,19 +73,7 @@ struct PopoverView: View {
     private func topbar(_ deck: TelemetryDeck?) -> some View {
         GlassGroupContainer(spacing: 6) {
             HStack(spacing: 6) {
-                // Floating Liquid Glass brand capsule pill
-                HStack(spacing: 6) {
-                    FieldMeterKeycapBadge.brand(size: 20)
-                    Text("Snorlax")
-                        .font(FieldMeterFont.brand)
-                        .foregroundStyle(FieldMeterColor.inkPrimary)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-                .padding(.leading, 4)
-                .padding(.trailing, 10)
-                .frame(height: 28)
-                .liquidGlassCapsule(prominent: false, interactive: false)
+                FieldMeterBrandPill()
 
                 if let deck {
                     HStack(spacing: 4) {
@@ -150,25 +130,13 @@ struct PopoverView: View {
                 return "All (\(devices.count))"
             }()
             Menu {
-                Button {
+                FieldMeterMenuCheckItem(title: "All (\(devices.count))", isSelected: model.deviceScope == .all) {
                     model.deviceScope = .all
-                } label: {
-                    if model.deviceScope == .all {
-                        Label("All (\(devices.count))", systemImage: "checkmark")
-                    } else {
-                        Text("All (\(devices.count))")
-                    }
                 }
                 Divider()
                 ForEach(devices) { dev in
-                    Button {
+                    FieldMeterMenuCheckItem(title: dev.name, isSelected: model.deviceScope == .device(dev.deviceId)) {
                         model.deviceScope = .device(dev.deviceId)
-                    } label: {
-                        if model.deviceScope == .device(dev.deviceId) {
-                            Label(dev.name, systemImage: "checkmark")
-                        } else {
-                            Text(dev.name)
-                        }
                     }
                 }
             } label: {
@@ -191,80 +159,7 @@ struct PopoverView: View {
         TelemetryDeckBuilder.shortDeviceLabel(name, maxLength: 10)
     }
 
-    // MARK: - Banners
-
-    @ViewBuilder
-    private var operationalBanners: some View {
-        if let nodeHint = model.nodeHint {
-            noticeBanner(icon: "exclamationmark.triangle.fill", tint: FieldMeterColor.accentCost) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(nodeHint)
-                        .font(FieldMeterFont.stampBold)
-                        .foregroundStyle(FieldMeterColor.inkPrimary)
-                    Button(model.discoveringNode ? "Checking…" : "Try again") {
-                        model.retryNodeDiscovery()
-                    }
-                    .buttonStyle(FieldMeterCapButtonStyle(expands: false))
-                    .disabled(model.discoveringNode)
-                }
-            }
-        }
-
-        if let loadError = model.loadError {
-            noticeBanner(icon: "xmark.octagon.fill", tint: FieldMeterColor.accentCost) {
-                Text(loadError)
-                    .font(FieldMeterFont.stamp)
-                    .foregroundStyle(FieldMeterColor.inkPrimary)
-                    .textSelection(.enabled)
-            }
-        }
-
-        if let notice = model.pricingNotice {
-            noticeBanner(icon: "exclamationmark.triangle.fill", tint: FieldMeterColor.accentCost) {
-                Text("Pricing changed. Rebuild to update existing costs.")
-                    .font(FieldMeterFont.stampBold)
-                    .foregroundStyle(FieldMeterColor.inkPrimary)
-                    .help(notice)
-                    .textSelection(.enabled)
-            }
-        }
-
-        if let notice = pricingRebuild.notice {
-            noticeBanner(icon: "info.circle.fill", tint: FieldMeterColor.signalGood) {
-                Text(notice)
-                    .font(FieldMeterFont.stamp)
-                    .foregroundStyle(FieldMeterColor.inkPrimary)
-                    .textSelection(.enabled)
-            }
-        }
-
-        if let refreshError = model.refreshError {
-            noticeBanner(icon: "exclamationmark.circle.fill", tint: FieldMeterColor.accentCost) {
-                Text(refreshError)
-                    .font(FieldMeterFont.stamp)
-                    .foregroundStyle(FieldMeterColor.inkPrimary)
-                    .textSelection(.enabled)
-            }
-        }
-    }
-
-    private func noticeBanner<Content: View>(
-        icon: String,
-        tint: Color,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: icon)
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(tint)
-                .padding(.top, 1)
-            content()
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, FieldMeterGrid.cardInset)
-        .padding(.vertical, 8)
-        .fieldMeterPlate(background: FieldMeterColor.plateBg)
-    }
+    // MARK: - Empty State
 
     private var emptyPlate: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -367,7 +262,7 @@ struct PopoverView: View {
         let subText: String = {
             switch row.key {
             case .today:
-                return "\(row.metrics.requests.formatted(.number.locale(Locale(identifier: "en_US")))) req"
+                return "\(UsageFormat.groupedInt(row.metrics.requests)) req"
             case .last7d:
                 let dailyLabel = UsageFormat.costLabel(
                     costText: UsageFormat.cost(row.metrics.costUsd / 7.0),
@@ -396,7 +291,7 @@ struct PopoverView: View {
                         .foregroundStyle(FieldMeterColor.inkMuted)
                         .lineLimit(1)
                     Spacer(minLength: 2)
-                    Text(compactHeaderCost(row.metrics))
+                    Text(UsageFormat.compactDollar(row.metrics))
                         .font(FieldMeterFont.tableRowBold)
                         .foregroundStyle(FieldMeterColor.accentCost)
                         .monospacedDigit()
@@ -440,17 +335,6 @@ struct PopoverView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    private func compactHeaderCost(_ metrics: WindowMetrics) -> String {
-        if metrics.requests > 0 && metrics.unpricedRequests >= metrics.requests {
-            return "unp"
-        }
-        if metrics.costUsd >= 100 {
-            let whole = "$\(Int(metrics.costUsd.rounded()).formatted(.number.locale(Locale(identifier: "en_US"))))"
-            return metrics.unpricedRequests > 0 ? "≥\(whole)" : whole
-        }
-        return metrics.costLabel
     }
 
     private func microCell(label: String, value: String, valueColor: Color, sub: String, showDivider: Bool) -> some View {
@@ -524,7 +408,7 @@ struct PopoverView: View {
                                 .monospacedDigit()
                                 .frame(width: 52, alignment: .trailing)
                                 .lineLimit(1)
-                            Text(compactCost(row.metrics))
+                            Text(UsageFormat.compactDollar(row.metrics, abbreviateThousands: true))
                                 .font(FieldMeterFont.tableRowBold)
                                 .foregroundStyle(FieldMeterColor.inkPrimary)
                                 .monospacedDigit()
@@ -613,20 +497,6 @@ struct PopoverView: View {
                 .help("Quit Snorlax")
             }
         }
-    }
-
-    private func compactCost(_ metrics: WindowMetrics) -> String {
-        if metrics.requests > 0 && metrics.unpricedRequests >= metrics.requests {
-            return "unp"
-        }
-        let prefix = metrics.unpricedRequests > 0 ? "≥" : ""
-        if metrics.costUsd >= 1000 {
-            return "\(prefix)$\(String(format: "%.1fK", locale: Locale(identifier: "en_US_POSIX"), metrics.costUsd / 1000.0))"
-        }
-        if metrics.costUsd >= 100 {
-            return "\(prefix)$\(Int(metrics.costUsd.rounded()))"
-        }
-        return "\(prefix)\(UsageFormat.cost(metrics.costUsd))"
     }
 }
 

@@ -24,9 +24,9 @@ Four macOS constraints dictate this split:
 | --- | --- | --- |
 | Spec | `DESIGN.md` | YAML tokens (color, type, radius, spacing), Z-plane rules, `>= 4.5:1` contrast bar, and Do/Don't guardrails read before any UI edit. |
 | Tokens | `Theme/Tokens.swift` | Dynamic `NSColor` / `Color`, `resolved(for:)` colors and gradients, shadow colors, spacing rails, and `SF Pro` / `SF Mono` font constructors with `11pt` floor. Primary home for raw hex literals. |
-| Surfaces | `Theme/Surfaces.swift` | `GlassGroupContainer` and glass surface modifiers (keep `#if compiler(>=6.2)` / `#available(macOS 26.0, *)` Liquid Glass guards inside `Theme/` primitives), `.liquidGlassCapsule`, `.surfacePlate`, `.surfaceModule`, `.surfaceWell`, `HairlineRule`, and layout helpers. Keep modifier structs `private`. |
+| Surfaces | `Theme/Surfaces.swift` | `GlassGroupContainer`, `.optionalGlassEffect` (single home for `#if compiler(>=6.2)` / `#available(macOS 26.0, *)` `.glassEffect` guards), `.liquidGlassCapsule`, `.surfacePlate`, `.surfaceModule`, `.surfaceWell`, `HairlineRule`, and layout helpers. Keep modifier structs `private`. |
 | Controls | `Theme/Controls.swift` | `CapsuleButtonStyle` (neutral / primary / destructive), segmented capsule picker, recessed input well with focus ring, custom capsule switch, and inset-grouped Settings row primitives. |
-| Window chrome | `Theme/WindowChrome.swift` | `WindowBackdropView`, `LivePreferredColorSchemeModifier`, `LiveAppearanceModifier`, `HiddenTitlebarWindowConfigurator`, and blank-space `WindowDragHandle`. |
+| Window chrome | `Theme/WindowChrome.swift` | `.hiddenTitlebarWindowChrome`, `WindowBackdropView`, `LiveAppearanceModifier`, and blank-space `WindowDragHandle`. |
 | Verification | `verify-ui.sh` + `verify-ui.swift` | Headless `@2x` synthetic worst-case renders with pixel-rail assertions, plus `--live` silent `CGWindowID` captures via `screencapture -l`. |
 
 ## 2. Known macOS 26/27 SwiftUI & AppKit Pitfalls

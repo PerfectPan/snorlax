@@ -64,43 +64,18 @@ struct ConsoleView: View {
                 updateOuterScroll(availableHeight: bodyHeight, hasDeck: hasDeck)
             }
         }
-        .ignoresSafeArea(.container, edges: .top)
-        .modifier(LivePreferredColorSchemeModifier(enabled: referenceNow == nil, colorScheme: model.resolvedColorScheme))
-        .background(
-            HiddenTitlebarWindowConfigurator(
-                toolbarIdentifier: NSToolbar.Identifier("snorlax-console"),
-                backgroundColor: FieldMeterNSColor.chassisBg,
-                colorScheme: model.resolvedColorScheme,
-                applyAppearance: referenceNow == nil
-            )
+        .hiddenTitlebarWindowChrome(
+            toolbarId: "snorlax-console",
+            colorScheme: model.resolvedColorScheme,
+            isLive: referenceNow == nil
         )
-        .background {
-            if referenceNow == nil {
-                ZStack {
-                    WindowBackdropView(material: .underWindowBackground)
-                    FieldMeterColor.chassisBg.opacity(0.76)
-                }
-                .ignoresSafeArea()
-            } else {
-                FieldMeterColor.chassisBg
-                    .ignoresSafeArea()
-            }
-        }
         .onReceive(NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)) { _ in
             let next = Self.currentLegacyScrollerWidth()
             if abs(next - legacyScrollerWidth) > 0.5 {
                 legacyScrollerWidth = next
             }
         }
-        .alert("Rebuild the last 180 days?", isPresented: $confirmingRebuild) {
-            Button("Cancel", role: .cancel) {}
-            Button("Rebuild") {
-                guard !model.refreshing else { return }
-                Task { await pricingRebuild.rebuild() }
-            }
-        } message: {
-            Text("This rescans logs still on this Mac from the last 180 days and recalculates their costs. Hours whose logs were deleted keep their recorded usage, while rescanned hours replace local totals (and synced totals on other devices if paired). This can take several minutes. Closing the menu does not stop it.")
-        }
+        .pricingRebuildAlert(isPresented: $confirmingRebuild, model: model, pricingRebuild: pricingRebuild)
         .onAppear {
             model.reloadSnapshot()
             model.loadDeviceName()
@@ -127,7 +102,7 @@ struct ConsoleView: View {
                 let baseCell: CGFloat = deck.quotaDials.isEmpty ? 17.5 : 13.5
                 let maxHeatmapCellHeight = (baseCell + max(0, bodyHeight - 776) * 0.075).rounded()
                 VStack(alignment: .leading, spacing: 8) {
-                    operationalBanners
+                    OperationalBannersView(model: model, pricingRebuild: pricingRebuild, compact: false)
                         .fixedSize(horizontal: false, vertical: true)
                     ConsoleRow1View(
                         deckKey: deckEntry.key,
@@ -168,7 +143,7 @@ struct ConsoleView: View {
                         alignment: .top
                     )
             } else {
-                operationalBanners
+                OperationalBannersView(model: model, pricingRebuild: pricingRebuild, compact: false)
                     .fixedSize(horizontal: false, vertical: true)
                 if model.loadError == nil {
                     emptyState
@@ -185,19 +160,7 @@ struct ConsoleView: View {
     private func topbar(_ deck: TelemetryDeck?, topbarWidth: CGFloat) -> some View {
         GlassGroupContainer(spacing: 8) {
             HStack(spacing: 8) {
-                // Floating Liquid Glass brand capsule pill
-                HStack(spacing: 6) {
-                    FieldMeterKeycapBadge.brand(size: 20)
-                    Text("Snorlax")
-                        .font(FieldMeterFont.brand)
-                        .foregroundStyle(FieldMeterColor.inkPrimary)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-                .padding(.leading, 4)
-                .padding(.trailing, 10)
-                .frame(height: 28)
-                .liquidGlassCapsule(prominent: false, interactive: false)
+                FieldMeterBrandPill()
 
                 // Range keys: Today | 7D | 30D | 180D
                 FieldMeterKeyGroup(
@@ -362,17 +325,6 @@ struct ConsoleView: View {
     }
 
     @ViewBuilder
-    private func deviceMenuItem(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            if isSelected {
-                Label(title, systemImage: "checkmark")
-            } else {
-                Text(title)
-            }
-        }
-    }
-
-    @ViewBuilder
     private func deviceFilterControl(_ deck: TelemetryDeck, topbarWidth: CGFloat) -> some View {
         let devices = deck.allDeviceOptions
         let maxInline = inlineDeviceCount(devices, budget: deviceChipBudget(deck, topbarWidth: topbarWidth))
@@ -385,12 +337,12 @@ struct ConsoleView: View {
                 return "All (\(devices.count))"
             }()
             Menu {
-                deviceMenuItem(title: "All (\(devices.count))", isSelected: model.deviceScope == .all) {
+                FieldMeterMenuCheckItem(title: "All (\(devices.count))", isSelected: model.deviceScope == .all) {
                     model.deviceScope = .all
                 }
                 Divider()
                 ForEach(devices) { dev in
-                    deviceMenuItem(title: dev.name, isSelected: model.deviceScope == .device(dev.deviceId)) {
+                    FieldMeterMenuCheckItem(title: dev.name, isSelected: model.deviceScope == .device(dev.deviceId)) {
                         model.deviceScope = .device(dev.deviceId)
                     }
                 }
@@ -436,7 +388,7 @@ struct ConsoleView: View {
                     }()
                     Menu {
                         ForEach(overflow) { dev in
-                            deviceMenuItem(title: dev.name, isSelected: model.deviceScope == .device(dev.deviceId)) {
+                            FieldMeterMenuCheckItem(title: dev.name, isSelected: model.deviceScope == .device(dev.deviceId)) {
                                 model.deviceScope = .device(dev.deviceId)
                             }
                         }
@@ -465,79 +417,7 @@ struct ConsoleView: View {
         return deck.syncBadgeText
     }
 
-    // MARK: - Operational Banners
-
-    @ViewBuilder
-    private var operationalBanners: some View {
-        if let nodeHint = model.nodeHint {
-            banner(icon: "exclamationmark.triangle.fill", tint: FieldMeterColor.accentCost) {
-                HStack(spacing: 10) {
-                    Text(nodeHint)
-                        .font(FieldMeterFont.stampBold)
-                        .foregroundStyle(FieldMeterColor.inkPrimary)
-                    Spacer()
-                    Button(model.discoveringNode ? "Checking…" : "Try again") {
-                        model.retryNodeDiscovery()
-                    }
-                    .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 10, verticalPadding: 4, expands: false))
-                    .disabled(model.discoveringNode)
-                }
-            }
-        }
-
-        if let loadError = model.loadError {
-            banner(icon: "xmark.octagon.fill", tint: FieldMeterColor.accentCost) {
-                Text(loadError)
-                    .font(FieldMeterFont.stamp)
-                    .foregroundStyle(FieldMeterColor.inkPrimary)
-                    .textSelection(.enabled)
-            }
-        }
-
-        if let notice = model.pricingNotice {
-            banner(icon: "exclamationmark.triangle.fill", tint: FieldMeterColor.accentCost) {
-                Text("Pricing changed. Rebuild to update existing costs. \(notice)")
-                    .font(FieldMeterFont.stamp)
-                    .foregroundStyle(FieldMeterColor.inkPrimary)
-                    .textSelection(.enabled)
-            }
-        }
-
-        if let notice = pricingRebuild.notice {
-            banner(icon: "info.circle.fill", tint: FieldMeterColor.signalGood) {
-                Text(notice)
-                    .font(FieldMeterFont.stamp)
-                    .foregroundStyle(FieldMeterColor.inkPrimary)
-                    .textSelection(.enabled)
-            }
-        }
-
-        if let refreshError = model.refreshError {
-            banner(icon: "exclamationmark.circle.fill", tint: FieldMeterColor.accentCost) {
-                Text(refreshError)
-                    .font(FieldMeterFont.stamp)
-                    .foregroundStyle(FieldMeterColor.inkPrimary)
-                    .textSelection(.enabled)
-            }
-        }
-    }
-
-    private func banner<Content: View>(
-        icon: String,
-        tint: Color,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(tint)
-            content()
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, FieldMeterGrid.cardInset)
-        .padding(.vertical, 8)
-        .fieldMeterPlate()
-    }
+    // MARK: - Empty State
 
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -762,7 +642,7 @@ struct ConsoleView: View {
                     .frame(width: columns.tpsWidth, alignment: .trailing)
                 Text(UsageFormat.groupedInt(total.requests))
                     .frame(width: columns.reqWidth, alignment: .trailing)
-                Text(ConsoleFormat.compactDollar(total))
+                Text(UsageFormat.compactDollar(total))
                     .foregroundStyle(FieldMeterColor.accentCost)
                     .frame(width: columns.usdWidth, alignment: .trailing)
             }
@@ -790,12 +670,12 @@ struct ConsoleView: View {
         let isActive = activeId != nil
         let labelText = activeId.map { TelemetryDeckBuilder.agentDisplayName($0) } ?? "Agent"
         Menu {
-            deviceMenuItem(title: "All agents", isSelected: activeId == nil) {
+            FieldMeterMenuCheckItem(title: "All agents", isSelected: activeId == nil) {
                 model.patchbayFilter.agentId = nil
             }
             Divider()
             ForEach(channels) { channel in
-                deviceMenuItem(title: channel.displayName, isSelected: activeId == channel.agentId) {
+                FieldMeterMenuCheckItem(title: channel.displayName, isSelected: activeId == channel.agentId) {
                     model.patchbayFilter.agentId = channel.agentId
                 }
             }
@@ -849,19 +729,6 @@ struct ConsoleView: View {
 
 private final class ConsoleLayoutBox {
     var upperContentHeight: CGFloat = 390
-}
-
-private enum ConsoleFormat {
-    static func compactDollar(_ metrics: WindowMetrics) -> String {
-        if metrics.requests > 0 && metrics.unpricedRequests >= metrics.requests {
-            return "unp"
-        }
-        let prefix = metrics.unpricedRequests > 0 ? "≥" : ""
-        if metrics.costUsd >= 100 {
-            return "\(prefix)$\(UsageFormat.groupedInt(Int(metrics.costUsd.rounded())))"
-        }
-        return "\(prefix)\(UsageFormat.cost(metrics.costUsd))"
-    }
 }
 
 private struct ConsoleRow1View: View, Equatable {
@@ -959,7 +826,7 @@ private struct ConsoleRow1View: View, Equatable {
                                 .foregroundStyle(FieldMeterColor.inkPrimary)
                                 .monospacedDigit()
                                 .frame(width: 48, alignment: .trailing)
-                            Text(ConsoleFormat.compactDollar(row.metrics))
+                            Text(UsageFormat.compactDollar(row.metrics))
                                 .font(FieldMeterFont.stampBold)
                                 .foregroundStyle(FieldMeterColor.accentCost)
                                 .monospacedDigit()
@@ -1312,7 +1179,7 @@ private struct ConsoleLeftRackView: View, Equatable {
                                         .monospacedDigit()
                                         .lineLimit(1)
                                         .frame(width: 48, alignment: .trailing)
-                                    Text(ConsoleFormat.compactDollar(row.metrics))
+                                    Text(UsageFormat.compactDollar(row.metrics))
                                         .font(FieldMeterFont.tableRowBold)
                                         .foregroundStyle(FieldMeterColor.inkPrimary)
                                         .monospacedDigit()
@@ -1413,7 +1280,7 @@ private struct ConsoleLeftRackView: View, Equatable {
                                     .lineLimit(1)
                                     .frame(width: 46, alignment: .trailing)
 
-                                Text(dev.metrics.tokens > 0 || dev.metrics.costUsd > 0 ? ConsoleFormat.compactDollar(dev.metrics) : "—")
+                                Text(dev.metrics.tokens > 0 || dev.metrics.costUsd > 0 ? UsageFormat.compactDollar(dev.metrics) : "—")
                                     .font(FieldMeterFont.tableRowBold)
                                     .foregroundStyle(FieldMeterColor.inkPrimary)
                                     .monospacedDigit()
@@ -1482,7 +1349,7 @@ private struct PatchbayTableRowsView: View, Equatable {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     PatchbayRowView(
                         row: row,
-                        compactDollar: ConsoleFormat.compactDollar(row.metrics),
+                        compactDollar: UsageFormat.compactDollar(row.metrics),
                         columns: columns
                     )
                     if index < rows.count - 1 {

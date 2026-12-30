@@ -58,15 +58,7 @@ struct FieldMeterKeyGroup<Value: Hashable>: View {
         )
         .opacity(isEnabled ? 1.0 : 0.5)
 
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            track.glassEffect(.regular.interactive(isEnabled), in: Capsule())
-        } else {
-            track
-        }
-        #else
-        track
-        #endif
+        track.optionalGlassEffect(in: Capsule(), interactive: isEnabled)
     }
 
     private var activeThumb: some View {
@@ -219,25 +211,51 @@ struct LiquidGlassSettingsGroup<Content: View>: View {
     }
 }
 
+struct FieldMeterMenuCheckItem: View {
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            if isSelected {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
+    }
+}
+
 struct SettingsRow<Accessory: View>: View {
     let title: String
     var subtitle: String? = nil
+    var icon: FieldMeterKeycapBadge? = nil
+    var alignment: VerticalAlignment = .center
     @ViewBuilder let accessory: () -> Accessory
 
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(FieldMeterFont.display(13, weight: .medium))
-                    .foregroundStyle(FieldMeterColor.inkPrimary)
-                if let subtitle {
+        HStack(alignment: alignment, spacing: icon == nil ? 12 : 10) {
+            if let icon {
+                icon
+            }
+            if let subtitle {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(FieldMeterFont.display(13, weight: .medium))
+                        .foregroundStyle(FieldMeterColor.inkPrimary)
                     Text(subtitle)
                         .font(.system(size: 11.5))
                         .foregroundStyle(FieldMeterColor.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+            } else {
+                Text(title)
+                    .font(FieldMeterFont.display(13, weight: .medium))
+                    .foregroundStyle(FieldMeterColor.inkPrimary)
+                    .fixedSize(horizontal: true, vertical: false)
             }
-            Spacer(minLength: 10)
+            Spacer(minLength: subtitle == nil ? 8 : 10)
             accessory()
         }
         .padding(.horizontal, FieldMeterGrid.settingsRowHorizontalPadding)
@@ -314,15 +332,7 @@ struct LiquidGlassSwitch: View {
         let button = Button {
             isOn.toggle()
         } label: {
-            #if compiler(>=6.2)
-            if #available(macOS 26.0, *) {
-                switchBody.glassEffect(.regular.interactive(isEnabled), in: Capsule())
-            } else {
-                switchBody
-            }
-            #else
-            switchBody
-            #endif
+            switchBody.optionalGlassEffect(in: Capsule(), interactive: isEnabled)
         }
         .buttonStyle(.plain)
         .animation(.easeOut(duration: 0.14), value: isOn)

@@ -67,7 +67,7 @@ private struct WindowAppearanceConfigurator: NSViewRepresentable {
     }
 }
 
-struct LivePreferredColorSchemeModifier: ViewModifier {
+private struct LivePreferredColorSchemeModifier: ViewModifier {
     let enabled: Bool
     let colorScheme: ColorScheme
 
@@ -96,9 +96,8 @@ struct LiveAppearanceModifier: ViewModifier {
 }
 
 /// Configures a hidden-titlebar `NSWindow` with unified compact toolbar chrome and per-window appearance.
-struct HiddenTitlebarWindowConfigurator: NSViewRepresentable {
+private struct HiddenTitlebarWindowConfigurator: NSViewRepresentable {
     let toolbarIdentifier: NSToolbar.Identifier
-    let backgroundColor: NSColor
     let colorScheme: ColorScheme
     let applyAppearance: Bool
     var onWindowChange: ((NSWindow) -> Void)? = nil
@@ -139,7 +138,7 @@ struct HiddenTitlebarWindowConfigurator: NSViewRepresentable {
         }
         let targetBg = config.applyAppearance
             ? FieldMeterNSColor.resolvedChassisBg(for: config.colorScheme)
-            : config.backgroundColor
+            : FieldMeterNSColor.chassisBg
         if window.backgroundColor != targetBg {
             window.backgroundColor = targetBg
         }
@@ -166,6 +165,38 @@ struct HiddenTitlebarWindowConfigurator: NSViewRepresentable {
                 config.onWindowChange?(window)
             }
         }
+    }
+}
+
+extension View {
+    func hiddenTitlebarWindowChrome(
+        toolbarId: String,
+        colorScheme: ColorScheme,
+        isLive: Bool,
+        onWindowChange: ((NSWindow) -> Void)? = nil
+    ) -> some View {
+        ignoresSafeArea(.container, edges: .top)
+            .modifier(LivePreferredColorSchemeModifier(enabled: isLive, colorScheme: colorScheme))
+            .background(
+                HiddenTitlebarWindowConfigurator(
+                    toolbarIdentifier: NSToolbar.Identifier(toolbarId),
+                    colorScheme: colorScheme,
+                    applyAppearance: isLive,
+                    onWindowChange: onWindowChange
+                )
+            )
+            .background {
+                if isLive {
+                    ZStack {
+                        WindowBackdropView(material: .underWindowBackground)
+                        FieldMeterColor.chassisBg.opacity(0.76)
+                    }
+                    .ignoresSafeArea()
+                } else {
+                    FieldMeterColor.chassisBg
+                        .ignoresSafeArea()
+                }
+            }
     }
 }
 
