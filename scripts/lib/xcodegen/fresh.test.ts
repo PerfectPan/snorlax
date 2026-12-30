@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { collectDiskSwiftSources, parsePbxprojSwiftSources } from "./xcodegen-fresh.ts";
+import { collectDiskSwiftSources, parsePbxprojSwiftSources } from "./fresh.ts";
 
 const tempDirs: string[] = [];
 
@@ -160,7 +160,7 @@ describe("xcodegen-fresh unit", () => {
     expect(parsePbxprojSwiftSources(JSON.stringify(inheritedUnknownSwiftDoc), root)).toBeUndefined();
   });
 
-  it("skips opaque package directories (including symlinked bundles) while traversing ordinary symlinked source dirs and handling loops", () => {
+  it("matches XcodeGen 2.49.1 directory rules including opaque .playground/.bundle and traversed .orig/.DS_Store/.swiftpm/.rkassets", () => {
     const parent = makeTempDir();
     const root = path.join(parent, "project");
     const externalBundle = path.join(parent, "templates-dir");
@@ -169,7 +169,13 @@ describe("xcodegen-fresh unit", () => {
     writeFiles(root, [
       "Snorlax/Main.swift",
       "Snorlax/Assets.xcassets/Ignored.swift",
-      "Snorlax/Demo.playground/Contents.swift"
+      "Snorlax/Docs.docc/Ignored.swift",
+      "Snorlax/Demo.playground/Contents.swift",
+      "Snorlax/Sub.xcodeproj/Ignored.swift",
+      "Snorlax/Backup.orig/Helper.swift",
+      "Snorlax/.DS_Store/Hidden.swift",
+      "Snorlax/Sample.swiftpm/Added.swift",
+      "Snorlax/Scene.rkassets/Helper.swift"
     ]);
     writeFiles(externalBundle, ["Example.swift"]);
     writeFiles(externalShared, ["Helper.swift"]);
@@ -178,7 +184,100 @@ describe("xcodegen-fresh unit", () => {
     symlinkSync(externalShared, path.join(root, "Snorlax/Shared"));
     symlinkSync("..", path.join(root, "Snorlax/Loop"));
 
-    expect(collectDiskSwiftSources(root)).toEqual(["Snorlax/Main.swift", "Snorlax/Shared/Helper.swift"]);
+    expect(collectDiskSwiftSources(root)).toEqual([
+      "Snorlax/.DS_Store/Hidden.swift",
+      "Snorlax/Backup.orig/Helper.swift",
+      "Snorlax/Main.swift",
+      "Snorlax/Sample.swiftpm/Added.swift",
+      "Snorlax/Scene.rkassets/Helper.swift",
+      "Snorlax/Shared/Helper.swift"
+    ]);
+  });
+
+  it("recognizes PBXFileSystemSynchronizedRootGroup (including root path and explicitFolders) and PBXReferenceProxy children", () => {
+    const root = makeTempDir();
+    writeFiles(root, [
+      "Snorlax/Main.swift",
+      "Assets/Readme.txt",
+      "Snorlax/Synced/Helper.swift",
+      "Snorlax/Synced/Sub/Ignored.swift"
+    ]);
+
+    const doc = makeBaseDoc(
+      {
+        F_MAIN: { isa: "PBXFileReference", path: "Snorlax/Main.swift", sourceTree: "<group>" },
+        SYNC_ASSETS: {
+          isa: "PBXFileSystemSynchronizedRootGroup",
+          path: "Assets",
+          sourceTree: "<group>"
+        },
+        SYNC_SWIFT: {
+          isa: "PBXFileSystemSynchronizedRootGroup",
+          path: "Snorlax/Synced",
+          sourceTree: "<group>",
+          explicitFolders: ["Sub"],
+          exceptions: ["EX_1", "EX_2"]
+        },
+        EX_1: {
+          isa: "PBXFileSystemSynchronizedBuildFileExceptionSet",
+          membershipExceptions: []
+        },
+        EX_2: {
+          isa: "PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet",
+          membershipExceptions: []
+        },
+        PROXY_1: {
+          isa: "PBXReferenceProxy",
+          path: "Sub.framework",
+          sourceTree: "BUILT_PRODUCTS_DIR"
+        }
+      },
+      ["F_MAIN", "SYNC_ASSETS", "SYNC_SWIFT", "PROXY_1"]
+    );
+    expect(parsePbxprojSwiftSources(JSON.stringify(doc), root)).toEqual([
+      "Snorlax/Main.swift",
+      "Snorlax/Synced/Helper.swift"
+    ]);
+
+    const rootSyncDoc = makeBaseDoc(
+      {
+        SYNC_ROOT: {
+          isa: "PBXFileSystemSynchronizedRootGroup",
+          sourceTree: "<group>"
+        }
+      },
+      ["SYNC_ROOT"]
+    );
+    expect(parsePbxprojSwiftSources(JSON.stringify(rootSyncDoc), root)).toEqual([
+      "Snorlax/Main.swift",
+      "Snorlax/Synced/Helper.swift",
+      "Snorlax/Synced/Sub/Ignored.swift"
+    ]);
+
+    const missingSyncDirDoc = makeBaseDoc(
+      {
+        SYNC_MISSING: {
+          isa: "PBXFileSystemSynchronizedRootGroup",
+          path: "MissingAssets",
+          sourceTree: "<group>"
+        }
+      },
+      ["SYNC_MISSING"]
+    );
+    expect(parsePbxprojSwiftSources(JSON.stringify(missingSyncDirDoc), root)).toBeUndefined();
+
+    const danglingExceptionDoc = makeBaseDoc(
+      {
+        SYNC_BAD: {
+          isa: "PBXFileSystemSynchronizedRootGroup",
+          path: "Assets",
+          sourceTree: "<group>",
+          exceptions: ["MISSING_EX"]
+        }
+      },
+      ["SYNC_BAD"]
+    );
+    expect(parsePbxprojSwiftSources(JSON.stringify(danglingExceptionDoc), root)).toBeUndefined();
   });
 
   it("normalizes <absolute> Swift references (including symlinked project roots) and rejects relative ones", () => {

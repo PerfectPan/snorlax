@@ -27,7 +27,9 @@ const config: KnipConfig = {
     },
     scripts: {
       // Ad-hoc measurement entry point, run directly with Node.
-      entry: ['measure-scan.ts']
+      entry: ['measure-scan.ts'],
+      // xcodegen is a Homebrew CLI invoked optionally in macOS integration tests.
+      ignoreBinaries: ['xcodegen']
     }
   }
 };

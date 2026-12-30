@@ -1,6 +1,6 @@
 import process from "node:process";
 
-import { STALE_EXIT_CODE, checkXcodeprojFreshness } from "./lib/xcodegen-fresh.ts";
+import { STALE_EXIT_CODE, checkXcodeprojFreshness } from "./lib/xcodegen/fresh.ts";
 
 function main(): void {
   const projectDir = process.argv[2];
