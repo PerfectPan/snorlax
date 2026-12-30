@@ -117,42 +117,56 @@ final class LoginItemModel: ObservableObject {
     }
 }
 
-/// 2-column Setup deck hosted inside the unified Console window (`Telemetry | Setup`).
+private enum SettingsMetrics {
+    static let sidebarWidth: CGFloat = 196
+    static let outerPadding: CGFloat = 10
+    static let headerHeight: CGFloat = 48
+    static let detailHorizontalPadding: CGFloat = 14
+    static let detailMaxWidth: CGFloat = 640
+    static let rowHorizontalPadding: CGFloat = FieldMeterGrid.settingsRowHorizontalPadding
+    static let rowVerticalPadding: CGFloat = FieldMeterGrid.settingsRowVerticalPadding
+}
+
+// MARK: - Standalone Liquid Glass Settings Window
+
+/// Standalone Settings window matching macOS System Settings navigation while sharing
+/// Snorlax's Liquid Glass surfaces, capsules, typography, and adaptive theme with Console.
 struct SettingsView: View {
     @ObservedObject var model: MenuModel
     @ObservedObject var loginItem: LoginItemModel
-    @State private var showingAppGroup = false
+    @ObservedObject private var quotas: QuotaSettingsModel
+    @ObservedObject private var pairing: PairingModel
+    var isOffscreenRender: Bool = false
+    @State private var windowBox = SettingsWindowBox()
+    @Environment(\.colorScheme) private var colorScheme
 
-    init(model: MenuModel) {
+    init(model: MenuModel, isOffscreenRender: Bool = false) {
         self.model = model
+        self.isOffscreenRender = isOffscreenRender
         _loginItem = ObservedObject(wrappedValue: model.loginItem)
-    }
-
-    private var appGroupReady: Bool {
-        model.appGroupDetail.hasPrefix("/")
+        _quotas = ObservedObject(wrappedValue: model.quotaSettings)
+        _pairing = ObservedObject(wrappedValue: model.pairing)
     }
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: true) {
-            ProportionalHStack(ratios: [1.0, 1.18], spacing: 10) {
-                VStack(alignment: .leading, spacing: 10) {
-                    deviceModule
-                    SyncSection(pairing: model.pairing)
-                    launchAtLoginModule
-                    dayBoundariesModule
-                }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
+        HStack(spacing: 0) {
+            sidebarColumn
+                .frame(width: SettingsMetrics.sidebarWidth + SettingsMetrics.outerPadding)
+                .frame(maxHeight: .infinity)
 
-                VStack(alignment: .leading, spacing: 10) {
-                    QuotasSection(quotas: model.quotaSettings, deviceNameError: model.deviceNameError)
-                    diagnosticsModule
-                }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-            }
-            .padding(FieldMeterGrid.consoleOuterPadding)
-            .frame(maxWidth: .infinity, alignment: .top)
+            detailColumn
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Color.clear)
+        .hiddenTitlebarWindowChrome(
+            toolbarId: "snorlax-settings",
+            colorScheme: model.resolvedColorScheme,
+            isLive: !isOffscreenRender,
+            onWindowChange: { window in
+                if windowBox.window !== window {
+                    windowBox.window = window
+                }
+            }
+        )
         .onAppear {
             loginItem.refreshStatus()
             model.loadDeviceName()
@@ -163,289 +177,533 @@ struct SettingsView: View {
         .onChange(of: model.snapshotStatus) { _, status in
             model.pairing.apply(status: status)
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
+            guard let closed = note.object as? NSWindow, closed === windowBox.window else { return }
+            model.pairing.settingsDisappeared()
+            model.quotaSettings.settingsDisappeared()
+        }
         .onDisappear {
             model.pairing.settingsDisappeared()
             model.quotaSettings.settingsDisappeared()
         }
     }
 
-    // MARK: - Left Column Modules
+    // MARK: - Left Floating Liquid Glass Sidebar
 
-    private var deviceModule: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text("Device & collector")
-                    .font(FieldMeterFont.sectionHeader)
-                    .foregroundStyle(FieldMeterColor.inkSecondary)
-                Spacer(minLength: 4)
-                if let version = model.collectorVersion, !version.isEmpty {
-                    HStack(spacing: 5) {
-                        FieldMeterLED(color: FieldMeterColor.signalGood, size: 6, glowing: false)
-                        Text("v\(version)")
-                            .font(FieldMeterFont.stampBold)
-                            .foregroundStyle(FieldMeterColor.signalGood)
-                            .monospacedDigit()
-                    }
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .liquidGlassCapsule(prominent: false, interactive: false)
-                }
-            }
+    private var sidebarColumn: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Clearance for traffic lights inside the hidden-titlebar window.
+            Color.clear
+                .frame(height: SettingsMetrics.headerHeight)
+                .frame(maxWidth: .infinity)
+                .background(WindowDragHandle())
 
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Device name")
-                        .font(FieldMeterFont.stamp)
-                        .foregroundStyle(FieldMeterColor.inkMuted)
-                    Text(model.deviceName)
-                        .font(FieldMeterFont.tableRowBold)
-                        .foregroundStyle(FieldMeterColor.inkPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
-                }
-                Spacer(minLength: 6)
-                Text("Read-only")
-                    .font(FieldMeterFont.stampBold)
-                    .foregroundStyle(FieldMeterColor.inkMuted)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(
-                        Capsule()
-                            .fill(FieldMeterColor.moduleBg)
-                            .overlay(
-                                Capsule()
-                                    .strokeBorder(FieldMeterColor.wellBorder, lineWidth: 1)
-                            )
-                    )
-            }
-            .fieldMeterWell(padding: EdgeInsets(top: 7, leading: 9, bottom: 7, trailing: 9))
-
-            Text(model.deviceNameNote)
-                .font(.system(size: 11.5))
-                .foregroundStyle(FieldMeterColor.inkMuted)
-
-            if let deviceNameError = model.deviceNameError {
-                Text(deviceNameError)
-                    .font(FieldMeterFont.stamp)
-                    .foregroundStyle(FieldMeterColor.accentCost)
-                    .textSelection(.enabled)
-            }
+            floatingSidebarCard
+                .frame(width: SettingsMetrics.sidebarWidth)
+                .frame(maxHeight: .infinity)
+                .padding(.leading, SettingsMetrics.outerPadding)
+                .padding(.bottom, SettingsMetrics.outerPadding)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .fieldMeterModule(padding: EdgeInsets(top: 10, leading: FieldMeterGrid.cardInset, bottom: 10, trailing: FieldMeterGrid.cardInset))
     }
 
-    private var launchAtLoginModule: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Launch at login")
-                        .font(FieldMeterFont.sectionHeader)
-                        .foregroundStyle(FieldMeterColor.inkSecondary)
-                    Text("Runs the bundled refresh agent automatically in the background.")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(FieldMeterColor.inkMuted)
+    @ViewBuilder
+    private var floatingSidebarCard: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let cardContent = VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 7) {
+                FieldMeterKeycapBadge.brand(size: 18)
+                Text("Snorlax Settings")
+                    .font(FieldMeterFont.stampBold)
+                    .foregroundStyle(FieldMeterColor.inkMuted)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+
+            DashedRule()
+                .padding(.horizontal, 6)
+                .padding(.bottom, 2)
+
+            ForEach(SettingsPane.allCases) { pane in
+                sidebarRow(pane)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .clipShape(shape)
+        .background(
+            shape
+                .fill(FieldMeterGradient.plate(for: colorScheme))
+                .opacity(isOffscreenRender ? 1.0 : 0.68)
+                .shadow(
+                    color: colorScheme == .dark ? .black.opacity(0.30) : Color(hex: 0x0F172A, opacity: 0.05),
+                    radius: 6,
+                    x: 0,
+                    y: 2
+                )
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .strokeBorder(FieldMeterGradient.specularRim(for: colorScheme), lineWidth: 1)
+                .padding(1)
+                .allowsHitTesting(false)
+        )
+        .overlay(
+            shape
+                .strokeBorder(FieldMeterColor.plateBorder, lineWidth: 1)
+                .allowsHitTesting(false)
+        )
+
+        cardContent.optionalGlassEffect(in: shape)
+    }
+
+    private func sidebarRow(_ pane: SettingsPane) -> some View {
+        let isSelected = model.settingsPane == pane
+        let rowShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return Button {
+            model.settingsPane = pane
+        } label: {
+            HStack(spacing: 9) {
+                FieldMeterKeycapBadge.forSettingsPane(pane, size: 22)
+                Text(pane.title)
+                    .font(FieldMeterFont.display(13, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? FieldMeterColor.inkPrimary : FieldMeterColor.inkSecondary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if isSelected {
+                    FieldMeterLED(color: FieldMeterColor.accentSignal, size: 5.5, glowing: false)
                 }
-                Spacer(minLength: 6)
-                FieldMeterSwitch(
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 7)
+            .background {
+                if isSelected {
+                    rowShape
+                        .fill(FieldMeterGradient.activePill(for: colorScheme))
+                        .overlay(
+                            rowShape
+                                .strokeBorder(FieldMeterGradient.glassRim(for: colorScheme), lineWidth: 0.75)
+                                .allowsHitTesting(false)
+                        )
+                        .shadow(
+                            color: colorScheme == .dark ? .black.opacity(0.32) : Color(hex: 0x0F172A, opacity: 0.08),
+                            radius: 3,
+                            x: 0,
+                            y: 1
+                        )
+                }
+            }
+            .contentShape(rowShape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    // MARK: - Right Detail Column
+
+    private var detailColumn: some View {
+        VStack(spacing: 0) {
+            GlassGroupContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    HStack(spacing: 6) {
+                        FieldMeterKeycapBadge.forSettingsPane(model.settingsPane, size: 20)
+                        Text(model.settingsPane.title)
+                            .font(FieldMeterFont.brand)
+                            .foregroundStyle(FieldMeterColor.inkPrimary)
+                            .lineLimit(1)
+                    }
+                    .padding(.leading, 4)
+                    .padding(.trailing, 11)
+                    .frame(height: 28)
+                    .liquidGlassCapsule(prominent: false, interactive: false)
+
+                    Spacer(minLength: 8)
+
+                    contextStatusCapsule
+                }
+                .frame(maxWidth: SettingsMetrics.detailMaxWidth)
+                .frame(maxWidth: .infinity)
+            }
+            .padding(.horizontal, SettingsMetrics.detailHorizontalPadding)
+            .frame(height: SettingsMetrics.headerHeight)
+            .background(WindowDragHandle())
+
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 14) {
+                    switch model.settingsPane {
+                    case .general:
+                        GeneralSettingsPane(model: model, loginItem: loginItem)
+                    case .sync:
+                        SyncSettingsPane(pairing: pairing)
+                    case .quotas:
+                        QuotasSettingsPane(
+                            quotas: quotas,
+                            deviceNameError: model.deviceNameError
+                        )
+                    case .diagnostics:
+                        DiagnosticsSettingsPane(model: model)
+                    }
+                }
+                .frame(maxWidth: SettingsMetrics.detailMaxWidth, alignment: .leading)
+                .padding(.horizontal, SettingsMetrics.detailHorizontalPadding)
+                .padding(.top, 2)
+                .padding(.bottom, 18)
+                .frame(maxWidth: .infinity, alignment: .top)
+            }
+        }
+    }
+
+    private var contextStatusInfo: (text: String, color: Color, textColor: Color) {
+        switch model.settingsPane {
+        case .general:
+            if let version = model.collectorVersion, !version.isEmpty {
+                return ("v\(version)", FieldMeterColor.signalGood, FieldMeterColor.signalGood)
+            }
+            if model.deviceNameError == nil {
+                return ("Checking…", FieldMeterColor.inkMuted.opacity(0.65), FieldMeterColor.inkMuted)
+            }
+            return ("Collector unavailable", FieldMeterColor.accentSignal, FieldMeterColor.accentCost)
+        case .sync:
+            return pairing.paired
+                ? ("Paired", FieldMeterColor.signalGood, FieldMeterColor.signalGood)
+                : ("Unpaired", FieldMeterColor.inkMuted.opacity(0.65), FieldMeterColor.inkMuted)
+        case .quotas:
+            if quotas.loaded {
+                let count = quotas.targets.filter { $0.kind == .api }.count
+                return ("\(count) API slot\(count == 1 ? "" : "s")", FieldMeterColor.signalGood, FieldMeterColor.inkSecondary)
+            }
+            if quotas.loading {
+                return ("Loading…", FieldMeterColor.inkMuted.opacity(0.65), FieldMeterColor.inkMuted)
+            }
+            return ("Unavailable", FieldMeterColor.accentSignal, FieldMeterColor.accentCost)
+        case .diagnostics:
+            if let doctor = model.diagnostics {
+                return doctor.healthy
+                    ? ("Healthy", FieldMeterColor.signalGood, FieldMeterColor.signalGood)
+                    : ("Problems found", FieldMeterColor.accentSignal, FieldMeterColor.accentCost)
+            }
+            let ready = model.appGroupDetail.hasPrefix("/")
+            return ready
+                ? ("Widget Ready", FieldMeterColor.signalGood, FieldMeterColor.signalGood)
+                : ("Widget Check", FieldMeterColor.accentSignal, FieldMeterColor.accentCost)
+        }
+    }
+
+    private var contextStatusCapsule: some View {
+        let info = contextStatusInfo
+        return HStack(spacing: 5) {
+            FieldMeterLED(color: info.color, size: 6, glowing: false)
+            Text(info.text)
+                .font(FieldMeterFont.stampBold)
+                .foregroundStyle(info.textColor)
+                .monospacedDigit()
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 28)
+        .liquidGlassCapsule(prominent: false, interactive: false)
+    }
+}
+
+// MARK: - Pane 1: General
+
+private struct GeneralSettingsPane: View {
+    @ObservedObject var model: MenuModel
+    @ObservedObject var loginItem: LoginItemModel
+
+    var body: some View {
+        LiquidGlassSettingsGroup {
+            AppearancePickerRow(
+                selection: Binding(
+                    get: { model.appearance },
+                    set: { model.setAppearance($0) }
+                )
+            )
+            .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
+            .padding(.vertical, 13)
+        }
+
+        LiquidGlassSettingsGroup(
+            title: "Startup",
+            footer: "Snorlax registers this login item; snorlax install and snorlax uninstall refuse while it is registered."
+        ) {
+            SettingsRow(
+                title: "Open at Login",
+                subtitle: "Runs the bundled refresh agent automatically in the background."
+            ) {
+                LiquidGlassSwitch(
                     isOn: Binding(
                         get: { loginItem.enabled },
                         set: { loginItem.setEnabled($0) }
                     ),
-                    accessibilityLabel: "Launch at login"
+                    accessibilityLabel: "Open at Login"
                 )
             }
 
-            HStack(spacing: 6) {
-                FieldMeterLED(
-                    color: loginItem.enabled ? FieldMeterColor.signalGood : FieldMeterColor.inkMuted.opacity(0.55),
-                    size: 6,
-                    glowing: false
-                )
-                Text("Login item: \(loginItem.statusText)")
-                    .font(FieldMeterFont.stampBold)
-                    .foregroundStyle(FieldMeterColor.inkSecondary)
-                Spacer(minLength: 0)
-            }
-            .fieldMeterWell(padding: EdgeInsets(top: 6, leading: 9, bottom: 6, trailing: 9))
+            SettingsRowDivider()
 
-            Text("Snorlax registers this login item; snorlax install and snorlax uninstall refuse while it is registered.")
-                .font(.system(size: 11.5))
-                .foregroundStyle(FieldMeterColor.inkMuted)
-
-            if let errorText = loginItem.errorText {
-                Text(errorText)
-                    .font(FieldMeterFont.stamp)
-                    .foregroundStyle(FieldMeterColor.accentCost)
-                    .textSelection(.enabled)
-            }
-
-            Button("Open Login Items Settings") {
-                loginItem.openSettings()
-            }
-            .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 10, verticalPadding: 5, expands: false))
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .fieldMeterModule(padding: EdgeInsets(top: 10, leading: FieldMeterGrid.cardInset, bottom: 10, trailing: FieldMeterGrid.cardInset))
-    }
-
-    private var dayBoundariesModule: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Day boundaries")
-                .font(FieldMeterFont.sectionHeader)
-                .foregroundStyle(FieldMeterColor.inkSecondary)
-            Text(model.timeZoneHelp)
-                .font(.system(size: 11.5))
-                .foregroundStyle(FieldMeterColor.inkMuted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .fieldMeterModule(padding: EdgeInsets(top: 10, leading: FieldMeterGrid.cardInset, bottom: 10, trailing: FieldMeterGrid.cardInset))
-    }
-
-    // MARK: - Right Column Diagnostics Module
-
-    private var diagnosticsModule: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 8) {
-                Text("Diagnostics")
-                    .font(FieldMeterFont.sectionHeader)
-                    .foregroundStyle(FieldMeterColor.inkSecondary)
-                Spacer(minLength: 4)
-                Button("Run diagnostics") {
-                    model.runDiagnostics()
-                }
-                .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 10, verticalPadding: 4, expands: false))
-            }
-
-            // Collapsible Widget App Group recessed well
             VStack(alignment: .leading, spacing: 6) {
-                Button {
-                    withAnimation(.easeOut(duration: 0.15)) {
-                        showingAppGroup.toggle()
-                    }
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: showingAppGroup ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(FieldMeterColor.inkMuted)
-                            .frame(width: 12)
-                        Text("Widget App Group")
-                            .font(FieldMeterFont.tableRowBold)
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Background Item")
+                            .font(FieldMeterFont.display(13, weight: .medium))
                             .foregroundStyle(FieldMeterColor.inkPrimary)
-                        Spacer(minLength: 4)
-                        HStack(spacing: 5) {
+                        HStack(spacing: 6) {
                             FieldMeterLED(
-                                color: appGroupReady ? FieldMeterColor.signalGood : FieldMeterColor.accentSignal,
+                                color: loginItem.enabled ? FieldMeterColor.signalGood : FieldMeterColor.inkMuted.opacity(0.6),
                                 size: 6,
                                 glowing: false
                             )
-                            Text(appGroupReady ? "Ready" : "Check")
-                                .font(FieldMeterFont.stampBold)
-                                .foregroundStyle(appGroupReady ? FieldMeterColor.signalGood : FieldMeterColor.accentCost)
+                            Text(loginItem.statusText)
+                                .font(FieldMeterFont.stamp)
+                                .foregroundStyle(FieldMeterColor.inkMuted)
+                                .lineLimit(2)
                         }
                     }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                if showingAppGroup {
-                    DashedRule()
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(model.appGroupIdentifier)
-                            .font(FieldMeterFont.codeRow)
-                            .foregroundStyle(FieldMeterColor.inkSecondary)
-                            .textSelection(.enabled)
-                        Text(model.appGroupDetail)
-                            .font(FieldMeterFont.codeRow)
-                            .foregroundStyle(FieldMeterColor.inkMuted)
-                            .textSelection(.enabled)
+                    Spacer(minLength: 8)
+                    Button("Open Login Items…") {
+                        loginItem.openSettings()
                     }
+                    .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 12, verticalPadding: 5.5, expands: false))
+                }
+
+                if let errorText = loginItem.errorText {
+                    Text(errorText)
+                        .font(FieldMeterFont.stamp)
+                        .foregroundStyle(FieldMeterColor.accentCost)
+                        .textSelection(.enabled)
                 }
             }
-            .fieldMeterWell(padding: EdgeInsets(top: 7, leading: 9, bottom: 7, trailing: 9))
-
-            if let doctor = model.diagnostics {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 8) {
-                        FieldMeterLED(
-                            color: doctor.healthy ? FieldMeterColor.signalGood : FieldMeterColor.accentSignal,
-                            size: 6,
-                            glowing: false
-                        )
-                        Text(doctor.healthy ? "Healthy" : "Problems found")
-                            .font(FieldMeterFont.stampBold)
-                            .foregroundStyle(doctor.healthy ? FieldMeterColor.signalGood : FieldMeterColor.accentCost)
-                        Spacer(minLength: 4)
-                        Button("Copy diagnostics") {
-                            let text = doctor.checks
-                                .map { "\($0.id): \($0.status.rawValue) — \($0.detail)" }
-                                .joined(separator: "\n")
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(text, forType: .string)
-                        }
-                        .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 8, verticalPadding: 3, expands: false))
-                    }
-
-                    ForEach(Array(doctor.checks.enumerated()), id: \.offset) { index, check in
-                        VStack(alignment: .leading, spacing: 5) {
-                            HStack(alignment: .top, spacing: 6) {
-                                Image(systemName: Self.statusIcon(check.status))
-                                    .foregroundStyle(Self.statusColor(check.status))
-                                    .font(.system(size: 11.5))
-                                    .padding(.top, 1)
-                                Text("\(check.id): \(check.status.rawValue) — \(check.detail)")
-                                    .font(FieldMeterFont.codeRow)
-                                    .foregroundStyle(FieldMeterColor.inkPrimary)
-                                    .textSelection(.enabled)
-                            }
-                            if index < doctor.checks.count - 1 {
-                                DashedRule()
-                            }
-                        }
-                    }
-                }
-                .padding(.top, 2)
-            }
-
-            if let diagnosticsError = model.diagnosticsError {
-                Text(diagnosticsError)
-                    .font(FieldMeterFont.stamp)
-                    .foregroundStyle(FieldMeterColor.accentCost)
-                    .textSelection(.enabled)
-            }
+            .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
+            .padding(.vertical, SettingsMetrics.rowVerticalPadding)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .fieldMeterModule(padding: EdgeInsets(top: 10, leading: FieldMeterGrid.cardInset, bottom: 10, trailing: FieldMeterGrid.cardInset))
-    }
 
-    private static func statusIcon(_ status: CheckStatus) -> String {
-        switch status {
-        case .ok:
-            return "checkmark.circle.fill"
-        case .warn:
-            return "exclamationmark.triangle.fill"
-        case .error:
-            return "xmark.octagon.fill"
+        LiquidGlassSettingsGroup(
+            title: "Device & Time Zone",
+            footer: "\(model.deviceNameNote)\n\(model.timeZoneHelp)"
+        ) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 12) {
+                    Text("Device Name")
+                        .font(FieldMeterFont.display(13, weight: .medium))
+                        .foregroundStyle(FieldMeterColor.inkPrimary)
+                    Spacer(minLength: 8)
+                    Text(model.deviceName)
+                        .font(FieldMeterFont.display(13, weight: .regular))
+                        .foregroundStyle(FieldMeterColor.inkSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                }
+
+                if let deviceNameError = model.deviceNameError {
+                    Text(deviceNameError)
+                        .font(FieldMeterFont.stamp)
+                        .foregroundStyle(FieldMeterColor.accentCost)
+                        .textSelection(.enabled)
+                }
+            }
+            .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
+            .padding(.vertical, SettingsMetrics.rowVerticalPadding)
+
+            SettingsRowDivider()
+
+            SettingsRow(title: "Bundled Collector") {
+                Text(collectorVersionText)
+                    .font(FieldMeterFont.codeRow)
+                    .foregroundStyle(FieldMeterColor.inkSecondary)
+                    .monospacedDigit()
+            }
         }
     }
 
-    private static func statusColor(_ status: CheckStatus) -> Color {
-        switch status {
-        case .ok:
-            return FieldMeterColor.signalGood
-        case .warn:
-            return FieldMeterColor.accentSignal
-        case .error:
-            return FieldMeterColor.accentCost
+    private var collectorVersionText: String {
+        if let version = model.collectorVersion, !version.isEmpty {
+            return "v\(version)"
+        }
+        return "Unavailable"
+    }
+}
+
+/// Visual thumbnail selector depicting Snorlax's own Liquid Glass windows in Light, Dark, and Auto.
+private struct AppearancePickerRow: View {
+    @Binding var selection: AppAppearance
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Appearance")
+                    .font(FieldMeterFont.display(13, weight: .medium))
+                    .foregroundStyle(FieldMeterColor.inkPrimary)
+                Text("Applies to Popover, Console, and Settings.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(FieldMeterColor.inkMuted)
+            }
+            Spacer(minLength: 10)
+            HStack(spacing: 12) {
+                ForEach(AppAppearance.allCases, id: \.self) { option in
+                    AppearanceThumbnailOption(
+                        appearance: option,
+                        isSelected: selection == option
+                    ) {
+                        selection = option
+                    }
+                }
+            }
         }
     }
 }
 
-/// Backend URL, admin token, and pair or unpair. The fields and the buttons bind
-/// to `PairingModel`; this view does not run the collector itself.
-private struct SyncSection: View {
+private struct AppearanceOptionButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .contentShape(Rectangle())
+            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+private struct AppearanceThumbnailOption: View {
+    let appearance: AppAppearance
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                thumbnailPreview
+                    .frame(width: 70, height: 46)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(
+                                isSelected ? FieldMeterColor.accentSignal : FieldMeterColor.plateBorder,
+                                lineWidth: isSelected ? 2 : 1
+                            )
+                    )
+                    .padding(2.5)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10.5, style: .continuous)
+                            .strokeBorder(
+                                isSelected ? FieldMeterColor.accentSignal.opacity(0.24) : Color.clear,
+                                lineWidth: 2.5
+                            )
+                    )
+
+                Text(appearance.title)
+                    .font(isSelected ? FieldMeterFont.stampBold : FieldMeterFont.stamp)
+                    .foregroundStyle(isSelected ? FieldMeterColor.inkPrimary : FieldMeterColor.inkMuted)
+                    .lineLimit(1)
+            }
+        }
+        .buttonStyle(AppearanceOptionButtonStyle())
+        .accessibilityLabel("\(appearance.title) appearance")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var thumbnailPreview: some View {
+        switch appearance {
+        case .light:
+            miniSnorlaxWindow(isDark: false)
+        case .dark:
+            miniSnorlaxWindow(isDark: true)
+        case .auto:
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    miniSnorlaxWindow(isDark: true)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                    miniSnorlaxWindow(isDark: false)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .mask(
+                            HStack(spacing: 0) {
+                                Rectangle().frame(width: geo.size.width / 2)
+                                Spacer(minLength: 0)
+                            }
+                        )
+                    Rectangle()
+                        .fill(Color.white.opacity(0.35))
+                        .frame(width: 1, height: geo.size.height)
+                        .offset(x: geo.size.width / 2 - 0.5)
+                }
+            }
+        }
+    }
+
+    private func miniSnorlaxWindow(isDark: Bool) -> some View {
+        let chassis = isDark ? Color(hex: 0x13151B) : Color(hex: 0xEEF1F6)
+        let plateTop = isDark ? Color(hex: 0x242936) : Color(hex: 0xFFFFFF)
+        let plateBottom = isDark ? Color(hex: 0x1B1F29) : Color(hex: 0xF5F7FB)
+        let plateBorder = isDark ? Color.white.opacity(0.14) : Color(hex: 0xCBD5E1)
+        let green = isDark ? Color(hex: 0x30D158) : Color(hex: 0x16A34A)
+        let orange = isDark ? Color(hex: 0xFF692E) : Color(hex: 0xEA580C)
+        let ink = isDark ? Color.white.opacity(0.28) : Color(hex: 0x334155).opacity(0.26)
+
+        return ZStack {
+            chassis
+
+            VStack(spacing: 4) {
+                // Mini floating glass header pills
+                HStack(spacing: 3) {
+                    Circle().fill(Color(hex: 0xFF5F57)).frame(width: 3.5, height: 3.5)
+                    Circle().fill(Color(hex: 0xFEBC2E)).frame(width: 3.5, height: 3.5)
+                    Circle().fill(Color(hex: 0x28C840)).frame(width: 3.5, height: 3.5)
+                    Capsule()
+                        .fill(plateTop.opacity(isDark ? 0.85 : 0.95))
+                        .frame(width: 18, height: 4.5)
+                        .overlay(Capsule().strokeBorder(plateBorder, lineWidth: 0.4))
+                    Spacer(minLength: 0)
+                    Capsule()
+                        .fill(orange.opacity(0.85))
+                        .frame(width: 9, height: 4.5)
+                }
+
+                // Mini telemetry plates with emerald / vermilion meter bars
+                HStack(spacing: 4) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Capsule().fill(ink).frame(width: 18, height: 2.5)
+                        HStack(alignment: .bottom, spacing: 2) {
+                            RoundedRectangle(cornerRadius: 0.8).fill(green).frame(width: 4, height: 10)
+                            RoundedRectangle(cornerRadius: 0.8).fill(green).frame(width: 4, height: 14)
+                            RoundedRectangle(cornerRadius: 0.8).fill(orange).frame(width: 4, height: 17)
+                            RoundedRectangle(cornerRadius: 0.8).fill(green.opacity(0.75)).frame(width: 4, height: 8)
+                        }
+                    }
+                    .padding(4)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(LinearGradient(colors: [plateTop, plateBottom], startPoint: .top, endPoint: .bottom))
+                            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(plateBorder, lineWidth: 0.5))
+                    )
+
+                    VStack(alignment: .leading, spacing: 3.5) {
+                        Capsule().fill(green).frame(width: 14, height: 3)
+                        Capsule().fill(ink).frame(width: 16, height: 2.2)
+                        Capsule().fill(ink).frame(width: 12, height: 2.2)
+                        Spacer(minLength: 0)
+                        Capsule().fill(orange).frame(width: 15, height: 2.5)
+                    }
+                    .padding(4)
+                    .frame(width: 24)
+                    .frame(maxHeight: .infinity, alignment: .topLeading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(LinearGradient(colors: [plateTop, plateBottom], startPoint: .top, endPoint: .bottom))
+                            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(plateBorder, lineWidth: 0.5))
+                    )
+                }
+            }
+            .padding(5)
+        }
+    }
+}
+
+// MARK: - Pane 2: Cloud Sync
+
+private struct SyncSettingsPane: View {
     @ObservedObject var pairing: PairingModel
     @State private var confirmingUnpair = false
     @FocusState private var focusedField: PairingField?
@@ -457,78 +715,78 @@ private struct SyncSection: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Text("Cloud sync")
-                    .font(FieldMeterFont.sectionHeader)
-                    .foregroundStyle(FieldMeterColor.inkSecondary)
-                Spacer(minLength: 4)
-                HStack(spacing: 5) {
-                    FieldMeterLED(
-                        color: pairing.paired ? FieldMeterColor.signalGood : FieldMeterColor.inkMuted.opacity(0.55),
-                        size: 6,
-                        glowing: false
-                    )
-                    Text(pairing.paired ? "Paired" : "Unpaired")
-                        .font(FieldMeterFont.stampBold)
-                        .foregroundStyle(pairing.paired ? FieldMeterColor.signalGood : FieldMeterColor.inkMuted)
-                }
-            }
-            .padding(.horizontal, FieldMeterGrid.cardInset)
-            .padding(.vertical, 8)
-            .overlay(alignment: .bottom) {
-                Rectangle()
-                    .fill(FieldMeterColor.plateHairline)
-                    .frame(height: 1)
-            }
-
+        Group {
             if pairing.paired {
-                HStack(spacing: 0) {
-                    syncReadoutCell(label: "Status", value: "Paired", valueColor: FieldMeterColor.signalGood, showDivider: true)
-                    syncReadoutCell(label: "Sync", value: pairing.syncStateText, valueColor: FieldMeterColor.inkPrimary, showDivider: true)
-                    syncReadoutCell(label: "Last sync", value: pairing.lastSyncText, valueColor: FieldMeterColor.inkPrimary, showDivider: false)
-                }
-                .overlay(alignment: .bottom) {
-                    Rectangle()
-                        .fill(FieldMeterColor.plateHairline)
-                        .frame(height: 1)
+                LiquidGlassSettingsGroup(title: "Sync Status") {
+                    SettingsRow(title: "Status") {
+                        HStack(spacing: 6) {
+                            FieldMeterLED(color: FieldMeterColor.signalGood, size: 6.5, glowing: false)
+                            Text("Paired")
+                                .font(FieldMeterFont.display(13, weight: .semibold))
+                                .foregroundStyle(FieldMeterColor.signalGood)
+                        }
+                    }
+
+                    SettingsRowDivider()
+
+                    SettingsRow(title: "Sync State") {
+                        Text(pairing.syncStateText)
+                            .font(FieldMeterFont.codeRow)
+                            .foregroundStyle(FieldMeterColor.inkSecondary)
+                    }
+
+                    SettingsRowDivider()
+
+                    SettingsRow(title: "Last Sync") {
+                        Text(pairing.lastSyncText)
+                            .font(FieldMeterFont.codeRow)
+                            .foregroundStyle(FieldMeterColor.inkSecondary)
+                            .monospacedDigit()
+                    }
                 }
 
-                HStack(spacing: 10) {
-                    if let notice = pairing.notice {
-                        Text(notice)
-                            .font(FieldMeterFont.stamp)
-                            .foregroundStyle(FieldMeterColor.inkSecondary)
-                            .textSelection(.enabled)
-                    } else {
-                        Text("Uploads sanitized hourly buckets and quota snapshots only.")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(FieldMeterColor.inkMuted)
-                    }
-                    Spacer(minLength: 8)
-                    Button("Unpair", role: .destructive) {
-                        confirmingUnpair = true
-                    }
-                    .buttonStyle(FieldMeterCapButtonStyle(destructive: true, horizontalPadding: 12, verticalPadding: 5, expands: false))
-                    .disabled(pairing.running)
-                    .confirmationDialog(
-                        "Unpair this device?",
-                        isPresented: $confirmingUnpair,
-                        titleVisibility: .visible
-                    ) {
-                        Button("Unpair", role: .destructive) {
-                            Task { await pairing.unpair() }
+                LiquidGlassSettingsGroup {
+                    GlassGroupContainer(spacing: 8) {
+                        HStack(spacing: 12) {
+                            if let notice = pairing.notice {
+                                Text(notice)
+                                    .font(FieldMeterFont.stamp)
+                                    .foregroundStyle(FieldMeterColor.inkSecondary)
+                                    .textSelection(.enabled)
+                            } else {
+                                Text("Uploads sanitized hourly buckets and quota snapshots only.")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(FieldMeterColor.inkMuted)
+                            }
+                            Spacer(minLength: 8)
+                            Button("Unpair…", role: .destructive) {
+                                confirmingUnpair = true
+                            }
+                            .buttonStyle(FieldMeterCapButtonStyle(destructive: true, horizontalPadding: 12, verticalPadding: 5.5, expands: false))
+                            .disabled(pairing.running)
+                            .confirmationDialog(
+                                "Unpair this device?",
+                                isPresented: $confirmingUnpair,
+                                titleVisibility: .visible
+                            ) {
+                                Button("Unpair", role: .destructive) {
+                                    Task { await pairing.unpair() }
+                                }
+                                Button("Cancel", role: .cancel) {}
+                            } message: {
+                                Text("Sync stops; the local data is kept.")
+                            }
                         }
-                        Button("Cancel", role: .cancel) {}
-                    } message: {
-                        Text("Sync stops; the local data is kept.")
                     }
+                    .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
+                    .padding(.vertical, SettingsMetrics.rowVerticalPadding)
                 }
-                .padding(.horizontal, FieldMeterGrid.cardInset)
-                .padding(.vertical, 9)
             } else {
-                VStack(alignment: .leading, spacing: 9) {
-                    labeledInput("Backend URL", isFocused: focusedField == .backendURL) {
+                LiquidGlassSettingsGroup(
+                    title: "Pair with Worker",
+                    footer: "The admin token is used only for this pairing and is never saved. Leaving Cloud Sync, closing Settings, finishing pairing, or unpairing clears it from memory."
+                ) {
+                    SettingsLabeledInputRow(label: "Backend URL", isFocused: focusedField == .backendURL) {
                         TextField("Backend URL", text: $pairing.backendURL, prompt: Text("https://snorlax.example.com"))
                             .font(FieldMeterFont.codeRow)
                             .foregroundStyle(FieldMeterColor.inkPrimary)
@@ -538,8 +796,10 @@ private struct SyncSection: View {
                             .focused($focusedField, equals: .backendURL)
                     }
 
-                    labeledInput("Device name", isFocused: focusedField == .deviceName) {
-                        TextField("Device name", text: $pairing.deviceName, prompt: Text("my-mac"))
+                    SettingsRowDivider()
+
+                    SettingsLabeledInputRow(label: "Device Name", isFocused: focusedField == .deviceName) {
+                        TextField("Device Name", text: $pairing.deviceName, prompt: Text("my-mac"))
                             .font(FieldMeterFont.codeRow)
                             .foregroundStyle(FieldMeterColor.inkPrimary)
                             .textFieldStyle(.plain)
@@ -548,8 +808,10 @@ private struct SyncSection: View {
                             .focused($focusedField, equals: .deviceName)
                     }
 
-                    labeledInput("Admin token", isFocused: focusedField == .adminToken) {
-                        SecureField("Admin token", text: $pairing.adminToken, prompt: Text("Paste admin token"))
+                    SettingsRowDivider()
+
+                    SettingsLabeledInputRow(label: "Admin Token", isFocused: focusedField == .adminToken) {
+                        SecureField("Admin Token", text: $pairing.adminToken, prompt: Text("Paste admin token"))
                             .font(FieldMeterFont.codeRow)
                             .foregroundStyle(FieldMeterColor.inkPrimary)
                             .textFieldStyle(.plain)
@@ -557,83 +819,50 @@ private struct SyncSection: View {
                             .focused($focusedField, equals: .adminToken)
                     }
 
-                    Text("The admin token is used only for this pairing and is never saved. Leaving Setup, closing this window, finishing pairing, or unpairing clears it from memory.")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(FieldMeterColor.inkMuted)
-                        .fixedSize(horizontal: false, vertical: true)
+                    SettingsRowDivider()
 
-                    if pairing.running {
-                        HStack(spacing: 6) {
-                            ProgressView()
-                                .controlSize(.small)
-                            Text("Pairing can take a couple of minutes: the first sync uploads the whole local history.")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(FieldMeterColor.inkMuted)
+                    GlassGroupContainer(spacing: 8) {
+                        HStack(spacing: 10) {
+                            if pairing.running {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text("Pairing can take a couple of minutes: the first sync uploads local history.")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(FieldMeterColor.inkMuted)
+                            } else if let notice = pairing.notice {
+                                Text(notice)
+                                    .font(FieldMeterFont.stamp)
+                                    .foregroundStyle(FieldMeterColor.inkSecondary)
+                                    .textSelection(.enabled)
+                            } else {
+                                Text("Status: Unpaired")
+                                    .font(FieldMeterFont.stamp)
+                                    .foregroundStyle(FieldMeterColor.inkMuted)
+                            }
+
+                            Spacer(minLength: 8)
+
+                            Button("Pair") {
+                                Task { await pairing.pair() }
+                            }
+                            .buttonStyle(FieldMeterCapButtonStyle(primary: true, horizontalPadding: 14, verticalPadding: 5.5, expands: false))
+                            .disabled(!pairing.canPair)
                         }
                     }
-
-                    HStack(spacing: 10) {
-                        Button("Pair") {
-                            Task { await pairing.pair() }
-                        }
-                        .buttonStyle(FieldMeterCapButtonStyle(primary: true, horizontalPadding: 14, verticalPadding: 6, expands: false))
-                        .disabled(!pairing.canPair)
-
-                        if let notice = pairing.notice {
-                            Text(notice)
-                                .font(FieldMeterFont.stamp)
-                                .foregroundStyle(FieldMeterColor.inkSecondary)
-                                .textSelection(.enabled)
-                        }
-                    }
+                    .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
+                    .padding(.vertical, SettingsMetrics.rowVerticalPadding)
                 }
-                .padding(FieldMeterGrid.cardInset)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .fieldMeterPlate()
-    }
-
-    private func syncReadoutCell(label: String, value: String, valueColor: Color, showDivider: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label)
-                .font(FieldMeterFont.stamp)
-                .foregroundStyle(FieldMeterColor.inkMuted)
-                .lineLimit(1)
-            Text(value)
-                .font(FieldMeterFont.tableRowBold)
-                .foregroundStyle(valueColor)
-                .monospacedDigit()
-                .lineLimit(1)
-                .truncationMode(.tail)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, FieldMeterGrid.cardInset)
-        .padding(.vertical, 8)
-        .overlay(alignment: .trailing) {
-            if showDivider {
-                Rectangle()
-                    .fill(FieldMeterColor.plateHairline)
-                    .frame(width: 1)
-            }
-        }
-    }
-
-    private func labeledInput<Content: View>(
-        _ title: String,
-        isFocused: Bool,
-        @ViewBuilder content: @escaping () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(FieldMeterFont.stampBold)
-                .foregroundStyle(FieldMeterColor.inkSecondary)
-            FieldMeterInputWell(isFocused: isFocused, content: content)
+        .onDisappear {
+            pairing.settingsDisappeared()
         }
     }
 }
 
-private struct QuotasSection: View {
+// MARK: - Pane 3: Quotas
+
+private struct QuotasSettingsPane: View {
     @ObservedObject var quotas: QuotaSettingsModel
     let deviceNameError: String?
     @State private var pendingRemoval: (provider: QuotaProvider, slot: String, fullTitle: String)?
@@ -664,30 +893,7 @@ private struct QuotasSection: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            // Header bar
-            HStack(spacing: 8) {
-                Text("Quota sources")
-                    .font(FieldMeterFont.sectionHeader)
-                    .foregroundStyle(FieldMeterColor.inkSecondary)
-                Spacer(minLength: 4)
-                if quotas.loading {
-                    ProgressView().controlSize(.mini)
-                } else {
-                    Text(quotas.loaded ? "\(apiTargets.count) API slot\(apiTargets.count == 1 ? "" : "s")" : "Unavailable")
-                        .font(FieldMeterFont.stampBold)
-                        .foregroundStyle(quotas.loaded ? FieldMeterColor.inkMuted : FieldMeterColor.accentCost)
-                        .monospacedDigit()
-                }
-            }
-            .padding(.horizontal, FieldMeterGrid.cardInset)
-            .padding(.vertical, 8)
-            .overlay(alignment: .bottom) {
-                Rectangle()
-                    .fill(FieldMeterColor.plateHairline)
-                    .frame(height: 1)
-            }
-
+        Group {
             if let loadError = quotas.loadError {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -695,200 +901,188 @@ private struct QuotasSection: View {
                         .foregroundStyle(FieldMeterColor.accentCost)
                         .padding(.top, 1)
                     Text(loadError == deviceNameError ? "Unavailable until the bundled collector is reachable." : loadError)
-                        .font(FieldMeterFont.stamp)
-                        .foregroundStyle(FieldMeterColor.accentCost)
+                        .font(FieldMeterFont.stampBold)
+                        .foregroundStyle(FieldMeterColor.inkPrimary)
                         .textSelection(.enabled)
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, FieldMeterGrid.cardInset)
-                .padding(.vertical, 8)
-                .background(FieldMeterColor.peakBandWash)
-                .overlay(alignment: .bottom) {
-                    Rectangle()
-                        .fill(FieldMeterColor.plateHairline)
-                        .frame(height: 1)
-                }
+                .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
+                .padding(.vertical, 9)
+                .fieldMeterPlate(background: FieldMeterColor.peakBandWash)
             }
 
-            // 2-column CLI toggles
-            HStack(spacing: 0) {
-                cliToggleCell(provider: .codex, title: "Codex CLI", showDivider: true)
-                cliToggleCell(provider: .agy, title: "Antigravity CLI", showDivider: false)
+            LiquidGlassSettingsGroup(title: "CLI Sources") {
+                cliRow(provider: .codex, title: "Codex CLI")
+                SettingsRowDivider()
+                cliRow(provider: .agy, title: "Antigravity CLI")
             }
             .disabled(controlsDisabled)
-            .overlay(alignment: .bottom) {
-                Rectangle()
-                    .fill(FieldMeterColor.plateHairline)
-                    .frame(height: 1)
-            }
 
-            // Configured API key slots
-            if !apiTargets.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Configured API accounts")
-                        .font(FieldMeterFont.stampBold)
-                        .foregroundStyle(FieldMeterColor.inkMuted)
+            LiquidGlassSettingsGroup(title: "API Accounts") {
+                if apiTargets.isEmpty {
+                    HStack {
+                        Text(
+                            quotas.loading
+                                ? "Loading quota accounts…"
+                                : (quotas.loaded ? "No API keys configured" : "Quota accounts unavailable")
+                        )
+                            .font(FieldMeterFont.display(13, weight: .regular))
+                            .foregroundStyle(FieldMeterColor.inkMuted)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
+                    .padding(.vertical, SettingsMetrics.rowVerticalPadding)
+                } else {
                     ForEach(Array(apiTargets.enumerated()), id: \.offset) { index, target in
                         let slot = target.slot ?? "default"
                         let regionText = target.region.map { " (\($0.rawValue))" } ?? ""
                         let labelText = target.label.map { " · \($0)" } ?? ""
                         let fullTitle = "\(QuotaDialBuilder.providerDisplayName(target.provider)) · \(slot)\(regionText)\(labelText)"
-                        VStack(spacing: 6) {
-                            HStack(spacing: 8) {
-                                FieldMeterKeycapBadge.forProvider(target.provider, size: 19)
-                                Text(fullTitle)
-                                    .font(FieldMeterFont.tableRow)
-                                    .foregroundStyle(FieldMeterColor.inkPrimary)
+
+                        HStack(spacing: 10) {
+                            FieldMeterKeycapBadge.forProvider(target.provider, size: 20)
+                            Text(fullTitle)
+                                .font(FieldMeterFont.display(12.5, weight: .medium))
+                                .foregroundStyle(FieldMeterColor.inkPrimary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .help(fullTitle)
+                            Spacer(minLength: 6)
+                            HStack(spacing: 5) {
+                                FieldMeterLED(
+                                    color: target.hasKey ? FieldMeterColor.signalGood : FieldMeterColor.accentSignal,
+                                    size: 6,
+                                    glowing: false
+                                )
+                                Text(target.hasKey ? "Key stored" : "Key missing")
+                                    .font(FieldMeterFont.stampBold)
+                                    .foregroundStyle(target.hasKey ? FieldMeterColor.signalGood : FieldMeterColor.accentCost)
                                     .lineLimit(1)
-                                    .truncationMode(.middle)
-                                    .help(fullTitle)
-                                Spacer(minLength: 4)
-                                HStack(spacing: 5) {
-                                    FieldMeterLED(
-                                        color: target.hasKey ? FieldMeterColor.signalGood : FieldMeterColor.accentSignal,
-                                        size: 6,
-                                        glowing: false
-                                    )
-                                    Text(target.hasKey ? "Key stored" : "Key missing")
-                                        .font(FieldMeterFont.stampBold)
-                                        .foregroundStyle(target.hasKey ? FieldMeterColor.signalGood : FieldMeterColor.accentCost)
-                                }
-                                Button("Remove", role: .destructive) {
-                                    pendingRemoval = (provider: target.provider, slot: slot, fullTitle: fullTitle)
-                                }
-                                .buttonStyle(FieldMeterCapButtonStyle(destructive: true, horizontalPadding: 8, verticalPadding: 3, expands: false))
-                                .accessibilityLabel("Remove \(fullTitle)")
-                                .disabled(controlsDisabled)
+                                    .fixedSize(horizontal: true, vertical: false)
                             }
-                            if index < apiTargets.count - 1 {
-                                DashedRule()
+                            Button("Remove…", role: .destructive) {
+                                pendingRemoval = (provider: target.provider, slot: slot, fullTitle: fullTitle)
                             }
+                            .buttonStyle(FieldMeterCapButtonStyle(destructive: true, horizontalPadding: 11, verticalPadding: 4.5, expands: false))
+                            .accessibilityLabel("Remove \(fullTitle)")
+                            .disabled(controlsDisabled)
+                        }
+                        .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
+                        .padding(.vertical, SettingsMetrics.rowVerticalPadding)
+
+                        if index < apiTargets.count - 1 {
+                            SettingsRowDivider()
                         }
                     }
                 }
-                .padding(.horizontal, FieldMeterGrid.cardInset)
-                .padding(.vertical, 9)
-                .overlay(alignment: .bottom) {
-                    Rectangle()
-                        .fill(FieldMeterColor.plateHairline)
-                        .frame(height: 1)
-                }
             }
 
-            // Add or update API key sub-section
-            VStack(alignment: .leading, spacing: 9) {
-                Text("Add or update quota API key")
-                    .font(FieldMeterFont.sectionHeader)
-                    .foregroundStyle(FieldMeterColor.inkSecondary)
+            LiquidGlassSettingsGroup(
+                title: "Add or Update API Key",
+                footer: "API keys are sent over stdin to the OS keychain and cleared immediately from memory when saved, on failure, when leaving Quotas, or when Settings closes."
+            ) {
+                SettingsRow(title: "Provider") {
+                    FieldMeterKeyGroup(
+                        items: [
+                            FieldMeterKeyGroupItem(value: QuotaProvider.zhipu, label: "Zhipu"),
+                            FieldMeterKeyGroupItem(value: QuotaProvider.deepseek, label: "DeepSeek"),
+                        ],
+                        selection: $quotas.selectedProvider,
+                        horizontalPadding: 10,
+                        verticalPadding: 3,
+                        fixedHeight: 26
+                    )
+                }
+                .disabled(controlsDisabled)
 
-                HStack(alignment: .bottom, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Provider")
-                            .font(FieldMeterFont.stampBold)
-                            .foregroundStyle(FieldMeterColor.inkMuted)
+                if quotas.selectedProvider == .zhipu {
+                    SettingsRowDivider()
+                    SettingsRow(title: "Region") {
                         FieldMeterKeyGroup(
                             items: [
-                                FieldMeterKeyGroupItem(value: QuotaProvider.zhipu, label: "Zhipu"),
-                                FieldMeterKeyGroupItem(value: QuotaProvider.deepseek, label: "DeepSeek"),
+                                FieldMeterKeyGroupItem(value: Region.cn, label: "CN (bigmodel.cn)"),
+                                FieldMeterKeyGroupItem(value: Region.global, label: "Global (z.ai)"),
                             ],
-                            selection: $quotas.selectedProvider,
-                            horizontalPadding: 10,
+                            selection: $quotas.selectedRegion,
+                            horizontalPadding: 9,
                             verticalPadding: 3,
                             fixedHeight: 26
                         )
                     }
+                    .disabled(controlsDisabled)
+                }
 
-                    if quotas.selectedProvider == .zhipu {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Region")
-                                .font(FieldMeterFont.stampBold)
+                SettingsRowDivider()
+
+                SettingsLabeledInputRow(label: "Slot", isFocused: focusedField == .slot) {
+                    TextField("Slot", text: $quotas.slotDraft, prompt: Text("default"))
+                        .font(FieldMeterFont.codeRow)
+                        .foregroundStyle(FieldMeterColor.inkPrimary)
+                        .textFieldStyle(.plain)
+                        .autocorrectionDisabled()
+                        .disabled(controlsDisabled)
+                        .focused($focusedField, equals: .slot)
+                }
+
+                SettingsRowDivider()
+
+                SettingsLabeledInputRow(label: "Label", isFocused: focusedField == .label) {
+                    TextField("Label", text: $quotas.labelDraft, prompt: Text("Optional (Personal / Work)"))
+                        .font(FieldMeterFont.tableRow)
+                        .foregroundStyle(FieldMeterColor.inkPrimary)
+                        .textFieldStyle(.plain)
+                        .autocorrectionDisabled()
+                        .disabled(controlsDisabled)
+                        .focused($focusedField, equals: .label)
+                }
+
+                SettingsRowDivider()
+
+                SettingsLabeledInputRow(label: "API Key", isFocused: focusedField == .apiKey) {
+                    SecureField("API Key", text: $quotas.apiKeyDraft, prompt: Text("Paste API key"))
+                        .font(FieldMeterFont.codeRow)
+                        .foregroundStyle(FieldMeterColor.inkPrimary)
+                        .textFieldStyle(.plain)
+                        .disabled(controlsDisabled)
+                        .focused($focusedField, equals: .apiKey)
+                }
+
+                SettingsRowDivider()
+
+                GlassGroupContainer(spacing: 8) {
+                    HStack(spacing: 10) {
+                        if let notice = quotas.notice {
+                            Text(notice)
+                                .font(FieldMeterFont.stamp)
+                                .foregroundStyle(FieldMeterColor.inkSecondary)
+                                .textSelection(.enabled)
+                        } else if quotas.loading {
+                            ProgressView().controlSize(.mini)
+                            Text("Loading quota configuration…")
+                                .font(FieldMeterFont.stamp)
                                 .foregroundStyle(FieldMeterColor.inkMuted)
-                            FieldMeterKeyGroup(
-                                items: [
-                                    FieldMeterKeyGroupItem(value: Region.cn, label: "CN (bigmodel.cn)"),
-                                    FieldMeterKeyGroupItem(value: Region.global, label: "Global (z.ai)"),
-                                ],
-                                selection: $quotas.selectedRegion,
-                                horizontalPadding: 9,
-                                verticalPadding: 3,
-                                fixedHeight: 26
-                            )
+                        } else if !quotas.loaded {
+                            Text("Quota configuration unavailable")
+                                .font(FieldMeterFont.stamp)
+                                .foregroundStyle(FieldMeterColor.inkMuted)
+                        } else {
+                            Text("\(apiTargets.count) API slot\(apiTargets.count == 1 ? "" : "s") configured")
+                                .font(FieldMeterFont.stamp)
+                                .foregroundStyle(FieldMeterColor.inkMuted)
+                                .monospacedDigit()
                         }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .disabled(controlsDisabled)
-
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Slot")
-                            .font(FieldMeterFont.stampBold)
-                            .foregroundStyle(FieldMeterColor.inkMuted)
-                        FieldMeterInputWell(isFocused: focusedField == .slot) {
-                            TextField("Slot", text: $quotas.slotDraft, prompt: Text("default"))
-                                .font(FieldMeterFont.codeRow)
-                                .foregroundStyle(FieldMeterColor.inkPrimary)
-                                .textFieldStyle(.plain)
-                                .autocorrectionDisabled()
-                                .disabled(controlsDisabled)
-                                .focused($focusedField, equals: .slot)
+                        Spacer(minLength: 8)
+                        Button("Save Key") {
+                            Task { await quotas.saveApiAccount() }
                         }
-                    }
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Label (optional)")
-                            .font(FieldMeterFont.stampBold)
-                            .foregroundStyle(FieldMeterColor.inkMuted)
-                        FieldMeterInputWell(isFocused: focusedField == .label) {
-                            TextField("Label (optional)", text: $quotas.labelDraft, prompt: Text("Personal / Work"))
-                                .font(FieldMeterFont.tableRow)
-                                .foregroundStyle(FieldMeterColor.inkPrimary)
-                                .textFieldStyle(.plain)
-                                .autocorrectionDisabled()
-                                .disabled(controlsDisabled)
-                                .focused($focusedField, equals: .label)
-                        }
+                        .buttonStyle(FieldMeterCapButtonStyle(primary: true, horizontalPadding: 14, verticalPadding: 5.5, expands: false))
+                        .disabled(!quotas.canSaveApiKey)
                     }
                 }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("API Key")
-                        .font(FieldMeterFont.stampBold)
-                        .foregroundStyle(FieldMeterColor.inkMuted)
-                    FieldMeterInputWell(isFocused: focusedField == .apiKey) {
-                        SecureField("API Key", text: $quotas.apiKeyDraft, prompt: Text("Paste API key"))
-                            .font(FieldMeterFont.codeRow)
-                            .foregroundStyle(FieldMeterColor.inkPrimary)
-                            .textFieldStyle(.plain)
-                            .disabled(controlsDisabled)
-                            .focused($focusedField, equals: .apiKey)
-                    }
-                }
-
-                Text("API keys are sent over stdin to the OS keychain and cleared immediately from memory when saved, on failure, when leaving Setup, or when this window closes.")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(FieldMeterColor.inkMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                HStack(spacing: 10) {
-                    Button("Save Key") {
-                        Task { await quotas.saveApiAccount() }
-                    }
-                    .buttonStyle(FieldMeterCapButtonStyle(primary: true, horizontalPadding: 14, verticalPadding: 6, expands: false))
-                    .disabled(!quotas.canSaveApiKey)
-
-                    if let notice = quotas.notice {
-                        Text(notice)
-                            .font(FieldMeterFont.stamp)
-                            .foregroundStyle(FieldMeterColor.inkSecondary)
-                            .textSelection(.enabled)
-                    }
-                }
+                .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
+                .padding(.vertical, SettingsMetrics.rowVerticalPadding)
             }
-            .padding(FieldMeterGrid.cardInset)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .fieldMeterPlate()
         .confirmationDialog(
             pendingRemoval.map { "Remove API key for \($0.fullTitle)?" } ?? "Remove API key?",
             isPresented: Binding(
@@ -909,27 +1103,172 @@ private struct QuotasSection: View {
         } message: {
             Text("The stored key will be removed from the OS keychain.")
         }
+        .onDisappear {
+            quotas.settingsDisappeared()
+        }
     }
 
-    private func cliToggleCell(provider: QuotaProvider, title: String, showDivider: Bool) -> some View {
-        HStack(spacing: 8) {
-            FieldMeterKeycapBadge.forProvider(provider, size: 20)
-            Text(title)
-                .font(FieldMeterFont.tableRowBold)
-                .foregroundStyle(FieldMeterColor.inkPrimary)
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            FieldMeterSwitch(isOn: cliBinding(provider), accessibilityLabel: title)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, FieldMeterGrid.cardInset)
-        .padding(.vertical, 9)
-        .overlay(alignment: .trailing) {
-            if showDivider {
-                Rectangle()
-                    .fill(FieldMeterColor.plateHairline)
-                    .frame(width: 1)
-            }
+    private func cliRow(provider: QuotaProvider, title: String) -> some View {
+        SettingsRow(title: title, icon: .forProvider(provider, size: 22)) {
+            LiquidGlassSwitch(isOn: cliBinding(provider), accessibilityLabel: title)
         }
     }
+}
+
+// MARK: - Pane 4: Diagnostics
+
+private struct DiagnosticsSettingsPane: View {
+    @ObservedObject var model: MenuModel
+
+    private var appGroupReady: Bool {
+        model.appGroupDetail.hasPrefix("/")
+    }
+
+    var body: some View {
+        LiquidGlassSettingsGroup(title: "Collector Health") {
+            GlassGroupContainer(spacing: 8) {
+                HStack(spacing: 10) {
+                    if let doctor = model.diagnostics {
+                        FieldMeterLED(
+                            color: doctor.healthy ? FieldMeterColor.signalGood : FieldMeterColor.accentSignal,
+                            size: 7,
+                            glowing: false
+                        )
+                        Text(doctor.healthy ? "Healthy" : "Problems Found")
+                            .font(FieldMeterFont.display(13, weight: .semibold))
+                            .foregroundStyle(doctor.healthy ? FieldMeterColor.signalGood : FieldMeterColor.accentCost)
+                    } else {
+                        Text("Collector Doctor")
+                            .font(FieldMeterFont.display(13, weight: .medium))
+                            .foregroundStyle(FieldMeterColor.inkPrimary)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    if let doctor = model.diagnostics {
+                        Button("Copy") {
+                            let text = doctor.checks
+                                .map { "\($0.id): \($0.status.rawValue) — \($0.detail)" }
+                                .joined(separator: "\n")
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(text, forType: .string)
+                        }
+                        .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 12, verticalPadding: 5.5, expands: false))
+                    }
+
+                    Button("Run Diagnostics") {
+                        model.runDiagnostics()
+                    }
+                    .buttonStyle(FieldMeterCapButtonStyle(primary: true, horizontalPadding: 14, verticalPadding: 5.5, expands: false))
+                }
+            }
+            .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
+            .padding(.vertical, SettingsMetrics.rowVerticalPadding)
+
+            if let diagnosticsError = model.diagnosticsError {
+                SettingsRowDivider()
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "xmark.octagon.fill")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(FieldMeterColor.accentCost)
+                        .padding(.top, 1)
+                    Text(diagnosticsError)
+                        .font(FieldMeterFont.stamp)
+                        .foregroundStyle(FieldMeterColor.accentCost)
+                        .textSelection(.enabled)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
+                .padding(.vertical, SettingsMetrics.rowVerticalPadding)
+            }
+
+            if let doctor = model.diagnostics {
+                ForEach(Array(doctor.checks.enumerated()), id: \.offset) { _, check in
+                    SettingsRowDivider()
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: Self.statusIcon(check.status))
+                            .foregroundStyle(Self.statusColor(check.status))
+                            .font(.system(size: 12.5))
+                            .padding(.top, 1)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(check.id)
+                                .font(FieldMeterFont.codeRow)
+                                .foregroundStyle(FieldMeterColor.inkPrimary)
+                            Text("\(check.status.rawValue) — \(check.detail)")
+                                .font(FieldMeterFont.stamp)
+                                .foregroundStyle(FieldMeterColor.inkMuted)
+                                .textSelection(.enabled)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
+                    .padding(.vertical, 9)
+                }
+            }
+        }
+
+        LiquidGlassSettingsGroup(title: "Desktop Widget") {
+            SettingsRow(title: "Widget App Group") {
+                HStack(spacing: 6) {
+                    FieldMeterLED(
+                        color: appGroupReady ? FieldMeterColor.signalGood : FieldMeterColor.accentSignal,
+                        size: 6.5,
+                        glowing: false
+                    )
+                    Text(appGroupReady ? "Ready" : "Check")
+                        .font(FieldMeterFont.stampBold)
+                        .foregroundStyle(appGroupReady ? FieldMeterColor.signalGood : FieldMeterColor.accentCost)
+                }
+            }
+
+            SettingsRowDivider()
+
+            SettingsRow(title: "Group ID", alignment: .firstTextBaseline) {
+                Text(model.appGroupIdentifier)
+                    .font(FieldMeterFont.codeRow)
+                    .foregroundStyle(FieldMeterColor.inkSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(model.appGroupIdentifier)
+                    .textSelection(.enabled)
+            }
+
+            SettingsRowDivider()
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Container")
+                    .font(FieldMeterFont.display(13, weight: .medium))
+                    .foregroundStyle(FieldMeterColor.inkPrimary)
+                Text(model.appGroupDetail)
+                    .font(FieldMeterFont.codeRow)
+                    .foregroundStyle(FieldMeterColor.inkMuted)
+                    .textSelection(.enabled)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
+            .padding(.vertical, SettingsMetrics.rowVerticalPadding)
+        }
+    }
+
+    private static func statusIcon(_ status: CheckStatus) -> String {
+        switch status {
+        case .ok: return "checkmark.circle.fill"
+        case .warn: return "exclamationmark.triangle.fill"
+        case .error: return "xmark.octagon.fill"
+        }
+    }
+
+    private static func statusColor(_ status: CheckStatus) -> Color {
+        switch status {
+        case .ok: return FieldMeterColor.signalGood
+        case .warn: return FieldMeterColor.accentSignal
+        case .error: return FieldMeterColor.accentCost
+        }
+    }
+}
+
+// MARK: - Window Configuration
+
+private final class SettingsWindowBox {
+    weak var window: NSWindow?
 }

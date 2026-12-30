@@ -73,7 +73,7 @@ swiftc -emit-module -emit-library -static -module-name SnorlaxKit -target "${ARC
   -o "$WORK/libSnorlaxKit.a"
 
 set --
-for f in "$SCRIPT_DIR"/Snorlax/*.swift; do
+for f in "$SCRIPT_DIR"/Snorlax/*.swift "$SCRIPT_DIR"/Snorlax/Theme/*.swift; do
   case "$f" in
     */SnorlaxApp.swift) continue ;;
     *) set -- "$@" "$f" ;;

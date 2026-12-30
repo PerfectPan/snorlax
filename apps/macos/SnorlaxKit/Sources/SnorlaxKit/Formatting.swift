@@ -40,6 +40,21 @@ public enum UsageFormat {
         return negative ? "-\(text)" : text
     }
 
+    /// Compact USD total for tight table columns and window cards (`unp`, `≥$12.34`, `$312`, `≥$1,583`, or `$1.6K` when `abbreviateThousands == true`).
+    public static func compactDollar(_ metrics: WindowMetrics, abbreviateThousands: Bool = false) -> String {
+        if metrics.requests > 0, metrics.unpricedRequests >= metrics.requests {
+            return "unp"
+        }
+        let prefix = metrics.unpricedRequests > 0 ? "≥" : ""
+        if abbreviateThousands, metrics.costUsd >= 999.5 {
+            return "\(prefix)$\(String(format: "%.1fK", locale: Locale(identifier: "en_US_POSIX"), metrics.costUsd / 1000.0))"
+        }
+        if metrics.costUsd >= 99.995 {
+            return "\(prefix)$\(groupedInt(Int(metrics.costUsd.rounded())))"
+        }
+        return "\(prefix)\(cost(metrics.costUsd))"
+    }
+
     /// Cost plus the unpriced marker. When every request in the window
     /// is unpriced the amount says nothing, so the label is just `unpriced`;
     /// when some are, the shown total is a lower bound: `≥ $x.xx`.

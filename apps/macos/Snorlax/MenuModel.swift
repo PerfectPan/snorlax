@@ -1,10 +1,33 @@
+import AppKit
 import SnorlaxKit
 import SwiftUI
 import WidgetKit
 
-enum ConsoleSection: String, CaseIterable, Hashable {
-    case telemetry
-    case setup
+enum SettingsPane: String, CaseIterable, Hashable, Identifiable {
+    case general
+    case sync
+    case quotas
+    case diagnostics
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .general: return "General"
+        case .sync: return "Cloud Sync"
+        case .quotas: return "Quotas"
+        case .diagnostics: return "Diagnostics"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .general: return "gearshape.fill"
+        case .sync: return "icloud.fill"
+        case .quotas: return "gauge.with.dots.needle.67percent"
+        case .diagnostics: return "stethoscope"
+        }
+    }
 }
 
 /// Menu bar state. Launch discovers Node, watches the data directory, and reloads an
@@ -18,7 +41,9 @@ final class MenuModel: ObservableObject {
     @Published var deviceScope: DeviceScope = .all
     @Published var popoverWindow: TelemetryWindowKey = .today
     @Published var consoleWindow: TelemetryWindowKey = .last30d
-    @Published var consoleSection: ConsoleSection = .telemetry
+    @Published var settingsPane: SettingsPane = .general
+    @Published private(set) var appearance: AppAppearance
+    @Published private(set) var systemColorScheme: ColorScheme
     @Published var soloAgent: String?
     @Published var unpricedOnly = false
     @Published var sortColumn: ModelSortColumn = .cost
@@ -46,10 +71,12 @@ final class MenuModel: ObservableObject {
 
     private let dataDirectory: URL
     private let enableHostEffects: Bool
+    private let appearanceStore: AppearanceStore
     private let client: CollectorClient
     private let watcher: SnapshotWatcher
     private let reloader: WidgetCenterReloader
     private var publisher: AppGroupSnapshotPublisher?
+    private var systemAppearanceObservation: NSKeyValueObservation?
     private var snapshotRevision: UInt64 = 0
     private var cachedConsoleDeck: (key: DeckCacheKey, deck: TelemetryDeck)?
     private var cachedPopoverDeck: (key: DeckCacheKey, deck: TelemetryDeck)?
@@ -72,11 +99,15 @@ final class MenuModel: ObservableObject {
         let timeZoneId: String
     }
 
-    init(enableHostEffects: Bool = true) {
+    init(enableHostEffects: Bool = true, appearanceStore: AppearanceStore? = nil, client: CollectorClient? = nil) {
         self.enableHostEffects = enableHostEffects
+        let store = appearanceStore ?? (enableHostEffects ? UserDefaultsAppearanceStore() : InMemoryAppearanceStore())
+        self.appearanceStore = store
+        self.appearance = store.load()
+        self.systemColorScheme = enableHostEffects ? Self.currentSystemColorScheme() : .dark
         let directory = DataDirectory.resolve()
         dataDirectory = directory
-        let client = CollectorClient(executable: CollectorBundle.launcherURL())
+        let client = client ?? CollectorClient(executable: CollectorBundle.launcherURL())
         self.client = client
         pricingRebuild = PricingRebuildModel(client: client)
         quotaSettings = QuotaSettingsModel(client: client)
@@ -105,10 +136,31 @@ final class MenuModel: ObservableObject {
             self?.reloadSnapshot()
         }
         if enableHostEffects {
+            systemAppearanceObservation = NSApplication.shared.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor in
+                    guard let self else { return }
+                    let next = Self.currentSystemColorScheme()
+                    if self.systemColorScheme != next {
+                        self.systemColorScheme = next
+                    }
+                }
+            }
             Task { bootstrap() }
         } else {
             reloadSnapshot()
         }
+    }
+
+    var resolvedColorScheme: ColorScheme {
+        switch appearance {
+        case .light: return .light
+        case .dark: return .dark
+        case .auto: return systemColorScheme
+        }
+    }
+
+    private static func currentSystemColorScheme() -> ColorScheme {
+        NSApplication.shared.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
     }
 
     func reloadSnapshot() {
@@ -230,6 +282,12 @@ final class MenuModel: ObservableObject {
         return deck
     }
 
+    func setAppearance(_ next: AppAppearance) {
+        guard appearance != next else { return }
+        appearance = next
+        appearanceStore.save(next)
+    }
+
     func toggleSort(_ column: ModelSortColumn) {
         if sortColumn == column {
             sortDirection = sortDirection.toggled
@@ -336,17 +394,19 @@ final class MenuModel: ObservableObject {
         discoveringNode = true
         let directory = dataDirectory
         Task.detached(priority: .utility) { [weak self] in
-            let resolution: NodeResolution?
-            var discoveryError: Error?
+            let outcome: Result<NodeResolution, Error>
             do {
-                resolution = try NodeDiscovery.resolve(dataDirectory: directory, probe: ProcessNodeProbe())
-                discoveryError = nil
+                outcome = .success(try NodeDiscovery.resolve(dataDirectory: directory, probe: ProcessNodeProbe()))
             } catch {
-                resolution = nil
-                discoveryError = error
+                outcome = .failure(error)
             }
-            await MainActor.run {
-                self?.applyDiscovery(resolution: resolution, error: discoveryError)
+            await MainActor.run { [weak self] in
+                switch outcome {
+                case let .success(resolution):
+                    self?.applyDiscovery(resolution: resolution, error: nil)
+                case let .failure(error):
+                    self?.applyDiscovery(resolution: nil, error: error)
+                }
                 self?.discoveringNode = false
             }
         }

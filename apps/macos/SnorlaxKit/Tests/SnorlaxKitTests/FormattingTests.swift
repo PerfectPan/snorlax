@@ -23,6 +23,40 @@ final class FormattingTests: XCTestCase {
         XCTAssertEqual(UsageFormat.cost(6190.7), "$6,190.70")
     }
 
+    func testCompactDollarFormatsTightColumnsAndThousandAbbreviation() {
+        func metrics(costUsd: Double, requests: Int = 10, unpriced: Int = 0) -> WindowMetrics {
+            WindowMetrics(
+                tokens: 1_000,
+                inputTokens: 800,
+                outputTokens: 200,
+                cacheReadTokens: 0,
+                cacheWriteTokens: 0,
+                uncachedInputTokens: 800,
+                reasoningTokens: 0,
+                costUsd: costUsd,
+                requests: requests,
+                sessions: 1,
+                unpricedRequests: unpriced,
+                timedOutputTokens: 0,
+                durationMs: 0,
+                timedRequests: 0
+            )
+        }
+
+        XCTAssertEqual(UsageFormat.compactDollar(metrics(costUsd: 0, requests: 5, unpriced: 5)), "unp")
+        XCTAssertEqual(UsageFormat.compactDollar(metrics(costUsd: 0, requests: 0, unpriced: 0)), "$0.00")
+        XCTAssertEqual(UsageFormat.compactDollar(metrics(costUsd: 12.34)), "$12.34")
+        XCTAssertEqual(UsageFormat.compactDollar(metrics(costUsd: 12.34, unpriced: 1)), "≥$12.34")
+        XCTAssertEqual(UsageFormat.compactDollar(metrics(costUsd: 312.4)), "$312")
+        XCTAssertEqual(UsageFormat.compactDollar(metrics(costUsd: 412.0, unpriced: 2)), "≥$412")
+        XCTAssertEqual(UsageFormat.compactDollar(metrics(costUsd: 1583.2)), "$1,583")
+        XCTAssertEqual(UsageFormat.compactDollar(metrics(costUsd: 8676.79, unpriced: 3)), "≥$8,677")
+        XCTAssertEqual(UsageFormat.compactDollar(metrics(costUsd: 1583.2), abbreviateThousands: true), "$1.6K")
+        XCTAssertEqual(UsageFormat.compactDollar(metrics(costUsd: 1583.2, unpriced: 3), abbreviateThousands: true), "≥$1.6K")
+        XCTAssertEqual(UsageFormat.compactDollar(metrics(costUsd: 999.6), abbreviateThousands: true), "$1.0K")
+        XCTAssertEqual(UsageFormat.compactDollar(metrics(costUsd: 99.996, unpriced: 1)), "≥$100")
+    }
+
     func testCostLabelMarksUnpricedRequests() {
         XCTAssertEqual(UsageFormat.costLabel(costText: "$312.40", requests: 2210, unpricedRequests: 0), "$312.40")
         XCTAssertEqual(UsageFormat.costLabel(costText: "$312.40", requests: 2210, unpricedRequests: 3), "≥ $312.40")

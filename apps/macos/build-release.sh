@@ -95,7 +95,39 @@ BUILD_VERSION=$(git -C "$REPO_ROOT" rev-list --count HEAD 2>/dev/null || echo 1)
 
 cd "$SCRIPT_DIR"
 
-if [ "$REGENERATE" -eq 1 ] || [ ! -d "Snorlax.xcodeproj" ] || [ "project.yml" -nt "Snorlax.xcodeproj/project.pbxproj" ]; then
+needs_xcodegen() {
+  [ "$REGENERATE" -eq 1 ] && return 0
+  PBX="Snorlax.xcodeproj/project.pbxproj"
+  [ ! -f "$PBX" ] && return 0
+  [ "project.yml" -nt "$PBX" ] && return 0
+  disk_swift=$(find Snorlax SnorlaxWidget Launcher SnorlaxKit/Tests/SnorlaxKitTests -name '*.swift' -type f 2>/dev/null | LC_ALL=C sort)
+  pbx_swift=$(plutil -convert json -o - "$PBX" 2>/dev/null | node -e '
+    const fs = require("node:fs");
+    const path = require("node:path").posix;
+    const doc = JSON.parse(fs.readFileSync(0, "utf8"));
+    const objects = doc.objects ?? {};
+    const mainGroup = objects[doc.rootObject]?.mainGroup;
+    if (!mainGroup) process.exit(1);
+    const out = [];
+    const walk = (id, prefix) => {
+      const obj = objects[id];
+      if (!obj) return;
+      if (obj.isa === "PBXGroup") {
+        const base = obj.sourceTree === "SOURCE_ROOT" ? (obj.path ?? "") : obj.path ? (prefix ? path.join(prefix, obj.path) : obj.path) : prefix;
+        for (const child of obj.children ?? []) walk(child, base);
+      } else if (obj.isa === "PBXFileReference" && obj.path && (!obj.sourceTree || obj.sourceTree === "<group>" || obj.sourceTree === "SOURCE_ROOT")) {
+        const full = path.normalize(obj.sourceTree === "SOURCE_ROOT" ? obj.path : prefix ? path.join(prefix, obj.path) : obj.path);
+        if (full.endsWith(".swift")) out.push(full);
+      }
+    };
+    walk(mainGroup, "");
+    process.stdout.write(out.sort().join("\n"));
+  ' 2>/dev/null) || return 0
+  [ "$disk_swift" != "$pbx_swift" ] && return 0
+  return 1
+}
+
+if needs_xcodegen; then
   if ! command -v xcodegen >/dev/null 2>&1; then
     echo "error: xcodegen is required to generate Snorlax.xcodeproj" >&2
     exit 1
