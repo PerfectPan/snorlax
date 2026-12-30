@@ -100,9 +100,29 @@ needs_xcodegen() {
   PBX="Snorlax.xcodeproj/project.pbxproj"
   [ ! -f "$PBX" ] && return 0
   [ "project.yml" -nt "$PBX" ] && return 0
-  [ -n "$(find LaunchAgents -type f -newer "$PBX" -print -quit 2>/dev/null)" ] && return 0
-  disk_swift=$(find Snorlax SnorlaxWidget Launcher SnorlaxKit/Tests/SnorlaxKitTests -name '*.swift' -type f 2>/dev/null | sed 's|.*/||' | LC_ALL=C sort)
-  pbx_swift=$(sed -n -e 's/.*path = "\([^"]*\.swift\)";.*/\1/p' -e 't' -e 's/.*path = \([^;]*\.swift\);.*/\1/p' "$PBX" 2>/dev/null | sed 's|.*/||' | LC_ALL=C sort)
+  disk_swift=$(find Snorlax SnorlaxWidget Launcher SnorlaxKit/Tests/SnorlaxKitTests -name '*.swift' -type f 2>/dev/null | LC_ALL=C sort)
+  pbx_swift=$(plutil -convert json -o - "$PBX" 2>/dev/null | node -e '
+    const fs = require("node:fs");
+    const path = require("node:path").posix;
+    const doc = JSON.parse(fs.readFileSync(0, "utf8"));
+    const objects = doc.objects ?? {};
+    const mainGroup = objects[doc.rootObject]?.mainGroup;
+    if (!mainGroup) process.exit(1);
+    const out = [];
+    const walk = (id, prefix) => {
+      const obj = objects[id];
+      if (!obj) return;
+      if (obj.isa === "PBXGroup") {
+        const base = obj.sourceTree === "SOURCE_ROOT" ? (obj.path ?? "") : obj.path ? (prefix ? path.join(prefix, obj.path) : obj.path) : prefix;
+        for (const child of obj.children ?? []) walk(child, base);
+      } else if (obj.isa === "PBXFileReference" && obj.path && (!obj.sourceTree || obj.sourceTree === "<group>" || obj.sourceTree === "SOURCE_ROOT")) {
+        const full = path.normalize(obj.sourceTree === "SOURCE_ROOT" ? obj.path : prefix ? path.join(prefix, obj.path) : obj.path);
+        if (full.endsWith(".swift")) out.push(full);
+      }
+    };
+    walk(mainGroup, "");
+    process.stdout.write(out.sort().join("\n"));
+  ' 2>/dev/null) || return 0
   [ "$disk_swift" != "$pbx_swift" ] && return 0
   return 1
 }

@@ -1368,15 +1368,18 @@ private struct PatchbayTableRowsView: View, Equatable {
 
     private var rowStack: some View {
         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-            PatchbayRowView(
-                row: row,
-                compactDollar: UsageFormat.compactDollar(row.metrics),
-                columns: columns
-            )
-            if index < rows.count - 1 {
-                Rectangle()
-                    .fill(FieldMeterColor.subtleDivider)
-                    .frame(height: 1)
+            // Why: keep each row and its 1pt divider as one `ForEach` child so `LazyVStack` preserves scroll offset across `.id(...)` rematerializations.
+            VStack(spacing: 0) {
+                PatchbayRowView(
+                    row: row,
+                    compactDollar: UsageFormat.compactDollar(row.metrics),
+                    columns: columns
+                )
+                if index < rows.count - 1 {
+                    Rectangle()
+                        .fill(FieldMeterColor.subtleDivider)
+                        .frame(height: 1)
+                }
             }
         }
     }

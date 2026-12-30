@@ -261,7 +261,9 @@ private func captureBitmap<V: View>(
     height: CGFloat?,
     colorScheme: ColorScheme,
     outputURL: URL,
-    settleSeconds: TimeInterval = 0.35
+    settleSeconds: TimeInterval = 0.35,
+    waitUntil: (() -> Bool)? = nil,
+    waitTimeoutSeconds: TimeInterval = 5.0
 ) throws -> Bitmap {
     let initialHeight = height ?? 900
     let appearanceName: NSAppearance.Name = colorScheme == .dark ? .darkAqua : .aqua
@@ -284,7 +286,18 @@ private func captureBitmap<V: View>(
     hosting.frame = NSRect(x: 0, y: 0, width: width, height: initialHeight)
     window.contentView = hosting
 
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: settleSeconds))
+    if let waitUntil {
+        let deadline = Date(timeIntervalSinceNow: waitTimeoutSeconds)
+        while !waitUntil() {
+            if Date() >= deadline {
+                throw VerifyError.message("\(outputURL.lastPathComponent): timed out after \(waitTimeoutSeconds)s waiting for async view state")
+            }
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.015))
+        }
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: min(settleSeconds, 0.1)))
+    } else {
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: settleSeconds))
+    }
     hosting.layoutSubtreeIfNeeded()
 
     let finalHeight: CGFloat
@@ -544,9 +557,7 @@ private func assertSettingsGeometry(
     let expectedLeft = 440
     let legacyScrollerPx = Int((NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) * 2).rounded())
     let usesLegacyGutter = allowsVerticalOverflow && NSScroller.preferredScrollerStyle == .legacy
-    let expectedRightCandidates = usesLegacyGutter
-        ? [bmp.width - 29 - legacyScrollerPx]
-        : [bmp.width - 29]
+    let expectedRight = usesLegacyGutter ? (bmp.width - 29 - legacyScrollerPx) : (bmp.width - 29)
     let wideLeft = 416...700
     let wideRight = 701...(bmp.width - 8)
     var borderRows: [Int] = []
@@ -569,9 +580,9 @@ private func assertSettingsGeometry(
               let rx = verticalBorderColumn(in: bmp, xRange: wideRight, yRange: interior, palette: palette, minFraction: 0.70) else {
             throw VerifyError.message("\(name): could not locate grouped card borders in band \(idx) (y=\(band.start)...\(band.end))")
         }
-        guard abs(lx - expectedLeft) <= 2, expectedRightCandidates.contains(where: { abs(rx - $0) <= 2 }) else {
+        guard abs(lx - expectedLeft) <= 2, abs(rx - expectedRight) <= 2 else {
             throw VerifyError.message(
-                "\(name): grouped card band \(idx) misaligned (left=\(lx) expected \(expectedLeft)±2, right=\(rx) expected \(expectedRightCandidates)±2)"
+                "\(name): grouped card band \(idx) misaligned (left=\(lx) expected \(expectedLeft)±2, right=\(rx) expected \(expectedRight)±2)"
             )
         }
         if let ref = referenceRight {
@@ -967,22 +978,33 @@ struct VerifyUI {
             height: 540,
             colorScheme: .light,
             outputURL: outDir.appendingPathComponent("10-light-settings-quotas-720x540.png"),
-            settleSeconds: 0.5
+            settleSeconds: 0.1,
+            waitUntil: { !populatedModel.quotaSettings.loading && populatedModel.quotaSettings.loaded }
         )
-        guard populatedModel.quotaSettings.loaded && !populatedModel.quotaSettings.targets.isEmpty else {
-            throw VerifyError.message("10-light-settings-quotas-720x540.png: expected populated quota fixture to finish loading")
+        guard populatedModel.quotaSettings.loaded,
+              !populatedModel.quotaSettings.loading,
+              populatedModel.quotaSettings.targets.contains(where: { $0.kind == .cli }),
+              populatedModel.quotaSettings.targets.contains(where: {
+                  $0.kind == .api && $0.provider == .deepseek && $0.slot == "default" && $0.hasKey
+              }) else {
+            throw VerifyError.message("10-light-settings-quotas-720x540.png: expected populated CLI + configured deepseek/default API quota targets")
         }
-        model.settingsPane = .quotas
-        model.setAppearance(.dark)
+        // Use a fresh model so `loadError` starts nil and `waitUntil` observes this view's own `load()` completion.
+        let unavailableModel = MenuModel(enableHostEffects: false)
+        unavailableModel.settingsPane = .quotas
+        unavailableModel.setAppearance(.dark)
         let darkSettingsQuotasUnavailable = try captureBitmap(
-            view: SettingsView(model: model, isOffscreenRender: true),
+            view: SettingsView(model: unavailableModel, isOffscreenRender: true),
             width: 720,
             height: 540,
             colorScheme: .dark,
             outputURL: outDir.appendingPathComponent("12-dark-settings-quotas-unavailable-720x540.png"),
-            settleSeconds: 0.45
+            settleSeconds: 0.1,
+            waitUntil: { !unavailableModel.quotaSettings.loading && unavailableModel.quotaSettings.loadError != nil }
         )
-        guard !model.quotaSettings.loaded && model.quotaSettings.loadError != nil else {
+        guard !unavailableModel.quotaSettings.loaded,
+              !unavailableModel.quotaSettings.loading,
+              unavailableModel.quotaSettings.loadError != nil else {
             throw VerifyError.message("12-dark-settings-quotas-unavailable-720x540.png: expected unavailable quota error state")
         }
         model.settingsPane = .general
