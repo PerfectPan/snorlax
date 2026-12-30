@@ -1,6 +1,6 @@
 ---
 name: Snorlax Liquid Glass
-description: Native macOS 26/27 Liquid Glass control layer over calm adaptive dark/light telemetry planes for the snorlax popover, console, setup deck, and widget.
+description: Native macOS 26/27 Liquid Glass control layer over calm adaptive dark/light telemetry planes for the snorlax popover, console, Settings window, and widget.
 colors:
   chassis-bg-light: "#EEF1F6"
   chassis-bg-dark: "#13151B"
@@ -98,7 +98,7 @@ spacing:
 
 Snorlax aligns with macOS 26/27 Liquid Glass and Apple HIG: dynamic frosted glass lives exclusively on floating controls and navigation capsules, while dense telemetry data sits on calm, high-contrast adaptive surfaces.
 
-- **Control Layer (`#available(macOS 26.0, *)`):** Floating `Capsule()` islands inside `GlassEffectContainer`, using `.glassEffect(.regular.interactive(), in: Capsule())` beneath neutral or warm-vermilion capsule surfaces for primary CTAs and active toggles, seamless unboxed headers with no full-width divider line, `Capsule()` toolbar search inputs, and native Liquid Glass `.toggleStyle(.switch)` controls.
+- **Control Layer (`#available(macOS 26.0, *)`):** Floating `Capsule()` islands inside `GlassEffectContainer`, using `.glassEffect(.regular.interactive(), in: Capsule())` beneath neutral or warm-vermilion capsule surfaces for primary CTAs and active toggles, seamless unboxed headers with no full-width divider line, and `Capsule()` toolbar search inputs.
 - **Content Layer:** Calm adaptive Dark (`#13151B` obsidian chassis, `#1E222C` / `#1B1F28` plates/modules, `#12151C` wells) and Light (`#EEF1F6` cool silver-mist chassis, `#FFFFFF` / `#FAFBFD` plates/modules, `#EDF0F5` wells) surfaces with **`13pt` continuous squircles** concentric with macOS 26/27 window corners and **`9pt` continuous inner wells**.
 - **Compatibility:** `MACOSX_DEPLOYMENT_TARGET` remains `14.0`; every macOS 26+ Liquid Glass call degrades cleanly to subtle satin capsules and custom toggle tracks on macOS 14/15.
 
@@ -119,18 +119,18 @@ All text maintains `>= 4.5:1` contrast in both Dark and Light appearances:
 
 ## Shapes, Elevation & Controls
 
-- **Seamless Floating Headers:** Neither `ConsoleView` nor `PopoverView` draws a solid boxed topbar strip or horizontal divider line under its header. `ConsoleView` floats its `[badge Snorlax]` brand pill, `Telemetry | Setup`, range keys, device selector, and Telemetry controls (`Unpriced`, `Sync`, optional `Rebuild`, status pill) directly over the backdrop (`48pt` height beside traffic lights).
+- **Seamless Floating Headers:** Neither `ConsoleView` nor `PopoverView` draws a solid boxed topbar strip or horizontal divider line under its header. `ConsoleView` floats its `[badge Snorlax]` brand pill, range keys, device selector, and controls (`Unpriced`, `Sync`, optional `Rebuild`, `Settings`, status pill) directly over the backdrop (`48pt` height beside traffic lights).
 - **Live Window Materials:** `ConsoleView` uses `NSVisualEffectView` (`.underWindowBackground`) behind a tinted translucent chassis; `PopoverView` uses `.ultraThinMaterial` and delegates outer window framing directly to `MenuBarExtra(.window)`'s native rounded Liquid Glass shell.
 - **Concentric Content Planes:** `13pt` continuous squircles for plates, modules, and the heatmap card; `9pt` continuous squircles for chart and form input wells; `1pt` outer tonal border + `1pt` inset directional specular rim.
-- **Capsules & Switches:** Buttons, toggle pills (`Unpriced`, `Solo`), overflow menus, segmented pickers, and Patchbay `Filter… ⌘F` all use `Capsule()`. Setup toggles use native macOS 26+ `.toggleStyle(.switch)` (`controlSize(.small)`).
-- **Badges:** `FieldMeterKeycapBadge` appears strictly inside the topbar brand capsule pill and Setup quota source rows. Agent lists in `PopoverView` and `Channels` stay clean and typographic.
+- **Capsules & Switches:** Buttons, toggle pills (`Unpriced`, `Solo`), overflow menus, segmented pickers, and Patchbay `Filter… ⌘F` all use `Capsule()`.
+- **Badges:** `FieldMeterKeycapBadge` appears strictly inside the topbar brand capsule pill and Settings quota source rows. Agent lists in `PopoverView` and `Channels` stay clean and typographic.
 - **Row Rules:** Quiet `1pt` translucent hairlines (`subtleDivider`, `strongDivider`).
 
 ## Layout
 
-- **Menu Bar Popover (`PopoverView`):** Fixed `448pt` width, `11pt` padding, `10pt` vertical gap (`<= 760pt`). Floating brand/sync/device capsules → primary readout plate (`Today | 7 Days | 30 Days`, `100pt` linked chart, 4-cell micro-grid) → optional compact `270°` quota dials → full-width `Agents · <Window>` top 4 with 10-segment VU bars → conditional decode-failure line → floating Liquid Glass action capsules (`Console ⌘O`, `Sync`, optional `Rebuild`, `Setup`, `Quit`).
-- **Console Window (`ConsoleView`):** Default `1200 × 820`, min `1080 × 740`, hidden-titlebar window following system Dark/Light appearance. `Telemetry | Setup` mode switch (`⌘,`); Telemetry controls stay scoped to Telemetry mode.
-- **Setup Mode (`SettingsView`):** 2-column deck inside the Console window (`Device & collector`, `Cloud sync`, `Launch at login`, `Day boundaries` | `Quota sources`, `Diagnostics`). Leaving Setup or closing Console clears transient admin tokens and API keys immediately.
+- **Menu Bar Popover (`PopoverView`):** Fixed `448pt` width, `11pt` padding, `10pt` vertical gap (`<= 760pt`). Floating brand/sync/device capsules → primary readout plate (`Today | 7 Days | 30 Days`, `100pt` linked chart, 4-cell micro-grid) → optional compact `270°` quota dials → full-width `Agents · <Window>` top 4 with 10-segment VU bars → conditional decode-failure line → floating Liquid Glass action capsules (`Console ⌘O`, `Sync`, optional `Rebuild`, `Settings`, `Quit`).
+- **Console Window (`ConsoleView`):** Default `1200 × 820`, min `1080 × 740`, hidden-titlebar window dedicated to telemetry, with a topbar `Settings` (`⌘,`) capsule button.
+- **Settings Window (`SettingsView`):** Standalone `720 × 540` (min `680 × 480`) macOS System Settings-style split window (`208pt` translucent sidebar with `General`, `Cloud Sync`, `Quotas`, `Diagnostics` + inset-grouped right detail panes). `General` hosts the **Light / Dark / Auto** thumbnail appearance switcher (`io.github.perfectpan.snorlax.appearance`, applied per content window rather than `NSApp.appearance`). Leaving `Cloud Sync` / `Quotas` or closing Settings clears transient admin tokens and API keys immediately.
 
 ## Do's and Don'ts
 

@@ -59,6 +59,7 @@ struct PopoverView: View {
             }
         }
         .modifier(OffscreenPopoverFrame(enabled: referenceNow != nil))
+        .modifier(LiveAppearanceModifier(enabled: referenceNow == nil, appearance: model.appearance))
         .alert("Rebuild the last 180 days?", isPresented: $confirmingRebuild) {
             Button("Cancel", role: .cancel) {}
             Button("Rebuild") {
@@ -545,13 +546,12 @@ struct PopoverView: View {
     private var bottomBar: some View {
         let showRebuild = model.pricingNotice != nil || pricingRebuild.running
         let ratios: [CGFloat] = showRebuild
-            ? [1.45, 0.9, 1.05, 0.9, 0.65]
+            ? [1.42, 0.88, 1.02, 0.98, 0.65]
             : [1.55, 1.0, 1.0, 0.72]
         return GlassGroupContainer(spacing: 6) {
             ProportionalHStack(ratios: ratios, spacing: 6) {
                 Button {
                     // Close menu bar panel and activate app before opening Console.
-                    model.consoleSection = .telemetry
                     dismiss()
                     NSApplication.shared.activate()
                     openWindow(id: "console")
@@ -590,12 +590,11 @@ struct PopoverView: View {
                 }
 
                 Button {
-                    model.consoleSection = .setup
                     dismiss()
                     NSApplication.shared.activate()
-                    openWindow(id: "console")
+                    openWindow(id: "settings")
                 } label: {
-                    Text("Setup")
+                    Text("Settings")
                         .lineLimit(1)
                 }
                 .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 6, verticalPadding: 6, expands: true))

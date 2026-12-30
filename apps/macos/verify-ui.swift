@@ -516,6 +516,85 @@ private func assertConsoleOuterRails(_ bmp: Bitmap, name: String, colorScheme: C
     print("ok [\(name)] console outer rails: \(rowBands.count) row bands aligned at x=\(expectedLeft)/\(expectedRight) (±1px)")
 }
 
+private func assertSettingsGeometry(_ bmp: Bitmap, name: String, colorScheme: ColorScheme) throws {
+    guard bmp.width == 1440, bmp.height == 1080 else {
+        throw VerifyError.message("\(name): expected 1440x1080px (720x540pt @2x), got \(bmp.width)x\(bmp.height)px")
+    }
+
+    let dividerColor = colorScheme == .dark ? RGB(hex: 0x3A3A3D) : RGB(hex: 0xD1D1D6)
+    let groupBorder = colorScheme == .dark ? RGB(hex: 0x3C3C40) : RGB(hex: 0xE2E2E7)
+
+    // 1. Full-height sidebar vertical hairline near x = 416px (208pt @2x)
+    var bestDividerX: Int?
+    var bestDividerCount = 0
+    for x in 412...420 {
+        var count = 0
+        for y in 0..<bmp.height where bmp.pixel(x: x, y: y).matches(dividerColor, tolerance: 8) {
+            count += 1
+        }
+        if count > bestDividerCount {
+            bestDividerCount = count
+            bestDividerX = x
+        }
+    }
+    guard let dividerX = bestDividerX, Double(bestDividerCount) >= Double(bmp.height) * 0.90 else {
+        throw VerifyError.message("\(name): could not locate full-height sidebar divider near x=416 (best=\(bestDividerX ?? -1), rows=\(bestDividerCount)/\(bmp.height))")
+    }
+
+    // 2. Inset-grouped cards inside detail pane aligned at left x ≈ 458 and right x ≈ 1399
+    let expectedLeft = 458
+    let expectedRight = bmp.width - 41
+    let searchLeft = 448...472
+    let searchRight = (bmp.width - 54)...(bmp.width - 28)
+    var borderRows: [Int] = []
+    for y in 96..<(bmp.height - 20) {
+        let hasLeft = searchLeft.contains { bmp.pixel(x: $0, y: y).matches(groupBorder, tolerance: 8) }
+        let hasRight = searchRight.contains { bmp.pixel(x: $0, y: y).matches(groupBorder, tolerance: 8) }
+        if hasLeft && hasRight {
+            borderRows.append(y)
+        }
+    }
+    let cardBands = groupContiguous(borderRows, maxGap: 2).filter { $0.end - $0.start + 1 >= 44 }
+    guard !cardBands.isEmpty else {
+        throw VerifyError.message("\(name): expected >= 1 grouped card band in detail pane, found 0")
+    }
+    for (idx, band) in cardBands.enumerated() {
+        let interior = (band.start + 16)...(band.end - 16)
+        guard interior.lowerBound <= interior.upperBound else { continue }
+        var leftX: Int?
+        var leftCount = 0
+        for x in searchLeft {
+            let count = interior.reduce(0) { acc, y in
+                acc + (bmp.pixel(x: x, y: y).matches(groupBorder, tolerance: 8) ? 1 : 0)
+            }
+            if count > leftCount {
+                leftCount = count
+                leftX = x
+            }
+        }
+        var rightX: Int?
+        var rightCount = 0
+        for x in searchRight {
+            let count = interior.reduce(0) { acc, y in
+                acc + (bmp.pixel(x: x, y: y).matches(groupBorder, tolerance: 8) ? 1 : 0)
+            }
+            if count > rightCount {
+                rightCount = count
+                rightX = x
+            }
+        }
+        guard let lx = leftX, let rx = rightX,
+              Double(leftCount) >= Double(interior.count) * 0.70,
+              Double(rightCount) >= Double(interior.count) * 0.70 else {
+            throw VerifyError.message("\(name): could not locate grouped card borders in band \(idx) (y=\(band.start)...\(band.end))")
+        }
+        guard abs(lx - expectedLeft) <= 2, abs(rx - expectedRight) <= 2 else {
+            throw VerifyError.message("\(name): grouped card band \(idx) misaligned (left=\(lx) expected \(expectedLeft)±2, right=\(rx) expected \(expectedRight)±2)")
+        }
+    }
+    print("ok [\(name)] settings geometry: divider x=\(dividerX), \(cardBands.count) card band(s) aligned at x=\(expectedLeft)/\(expectedRight) (±2px)")
+}
+
 private func iso(_ date: Date) -> String {
     let f = ISO8601DateFormatter()
     f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -800,16 +879,34 @@ struct VerifyUI {
             outputURL: outDir.appendingPathComponent("04-dark-console-1200x820.png"),
             settleSeconds: 0.5
         )
-        model.consoleSection = .setup
-        _ = try captureBitmap(
-            view: ConsoleView(model: model, referenceNow: now),
-            width: 1200,
-            height: 820,
+        model.settingsPane = .general
+        model.setAppearance(.dark)
+        let darkSettingsGeneral = try captureBitmap(
+            view: SettingsView(model: model, isOffscreenRender: true),
+            width: 720,
+            height: 540,
             colorScheme: .dark,
-            outputURL: outDir.appendingPathComponent("05-dark-console-setup-1200x820.png"),
+            outputURL: outDir.appendingPathComponent("05-dark-settings-general-720x540.png"),
             settleSeconds: 0.45
         )
-        model.consoleSection = .telemetry
+        model.settingsPane = .sync
+        let darkSettingsSync = try captureBitmap(
+            view: SettingsView(model: model, isOffscreenRender: true),
+            width: 720,
+            height: 540,
+            colorScheme: .dark,
+            outputURL: outDir.appendingPathComponent("09-dark-settings-sync-720x540.png"),
+            settleSeconds: 0.45
+        )
+        model.settingsPane = .diagnostics
+        let darkSettingsDiagnostics = try captureBitmap(
+            view: SettingsView(model: model, isOffscreenRender: true),
+            width: 720,
+            height: 540,
+            colorScheme: .dark,
+            outputURL: outDir.appendingPathComponent("11-dark-settings-diagnostics-720x540.png"),
+            settleSeconds: 0.45
+        )
 
         let lightPopover3 = try captureBitmap(
             view: PopoverView(model: model, referenceNow: now),
@@ -826,16 +923,26 @@ struct VerifyUI {
             outputURL: outDir.appendingPathComponent("07-light-console-1200x820.png"),
             settleSeconds: 0.5
         )
-        model.consoleSection = .setup
-        _ = try captureBitmap(
-            view: ConsoleView(model: model, referenceNow: now),
-            width: 1200,
-            height: 820,
+        model.settingsPane = .general
+        model.setAppearance(.auto)
+        let lightSettingsGeneral = try captureBitmap(
+            view: SettingsView(model: model, isOffscreenRender: true),
+            width: 720,
+            height: 540,
             colorScheme: .light,
-            outputURL: outDir.appendingPathComponent("08-light-console-setup-1200x820.png"),
+            outputURL: outDir.appendingPathComponent("08-light-settings-general-720x540.png"),
             settleSeconds: 0.45
         )
-        model.consoleSection = .telemetry
+        model.settingsPane = .quotas
+        let lightSettingsQuotas = try captureBitmap(
+            view: SettingsView(model: model, isOffscreenRender: true),
+            width: 720,
+            height: 540,
+            colorScheme: .light,
+            outputURL: outDir.appendingPathComponent("10-light-settings-quotas-720x540.png"),
+            settleSeconds: 0.45
+        )
+        model.settingsPane = .general
 
         try makeSnapshot(base: baseData, quotas: [zhipu, codexWarning, deepseekMultiCurrency, agyError]).write(to: snapshotURL)
         let edgeModel = MenuModel(enableHostEffects: false)
@@ -854,8 +961,13 @@ struct VerifyUI {
         try assertPopoverGeometry(darkPopover4, name: "02-dark-popover-4dials-edge-7d.png", colorScheme: .dark)
         try assertConsoleOuterRails(darkConsoleMin, name: "03-dark-console-min-1080x740.png", colorScheme: .dark)
         try assertConsoleOuterRails(darkConsoleDefault, name: "04-dark-console-1200x820.png", colorScheme: .dark)
+        try assertSettingsGeometry(darkSettingsGeneral, name: "05-dark-settings-general-720x540.png", colorScheme: .dark)
         try assertPopoverGeometry(lightPopover3, name: "06-light-popover-3dials-today.png", colorScheme: .light)
         try assertConsoleOuterRails(lightConsoleDefault, name: "07-light-console-1200x820.png", colorScheme: .light)
+        try assertSettingsGeometry(lightSettingsGeneral, name: "08-light-settings-general-720x540.png", colorScheme: .light)
+        try assertSettingsGeometry(darkSettingsSync, name: "09-dark-settings-sync-720x540.png", colorScheme: .dark)
+        try assertSettingsGeometry(lightSettingsQuotas, name: "10-light-settings-quotas-720x540.png", colorScheme: .light)
+        try assertSettingsGeometry(darkSettingsDiagnostics, name: "11-dark-settings-diagnostics-720x540.png", colorScheme: .dark)
         print("verify-ui: all pixel-rail assertions passed.")
     }
 }

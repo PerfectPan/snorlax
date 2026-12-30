@@ -257,16 +257,6 @@ enum FieldMeterGradient {
         )
     }
 
-    static func switchOnTrack(for scheme: ColorScheme) -> LinearGradient {
-        LinearGradient(
-            colors: scheme == .dark
-                ? [Color(hex: 0x30D158), Color(hex: 0x1C9E3E)]
-                : [Color(hex: 0x16A34A), Color(hex: 0x15803D)],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-    }
-
     static func specularRim(for scheme: ColorScheme) -> LinearGradient {
         LinearGradient(
             colors: scheme == .dark
@@ -449,7 +439,7 @@ struct FieldMeterLED: View {
     }
 }
 
-/// Restrained tonal satin badge used solely inside the brand capsule pill and Setup quota sources.
+/// Restrained tonal satin badge used solely inside the brand capsule pill and Settings quota sources.
 struct FieldMeterKeycapBadge: View {
     enum Glyph {
         case meterBars
@@ -702,66 +692,6 @@ struct FieldMeterToggleCap: View {
     }
 }
 
-/// Uses native macOS 26+ Liquid Glass switch toggles, with a refined satin capsule fallback on macOS 14/15.
-struct FieldMeterSwitch: View {
-    @Binding var isOn: Bool
-    let accessibilityLabel: String
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.isEnabled) private var isEnabled
-
-    var body: some View {
-        if #available(macOS 26.0, *) {
-            Toggle(accessibilityLabel, isOn: $isOn)
-                .toggleStyle(.switch)
-                .labelsHidden()
-                .controlSize(.small)
-                .tint(FieldMeterColor.barLit)
-                .accessibilityLabel(accessibilityLabel)
-        } else {
-            Button {
-                isOn.toggle()
-            } label: {
-                ZStack(alignment: isOn ? .trailing : .leading) {
-                    Capsule()
-                        .fill(
-                            isOn
-                                ? AnyShapeStyle(FieldMeterGradient.switchOnTrack(for: colorScheme))
-                                : AnyShapeStyle(colorScheme == .dark ? Color(hex: 0x262A36) : Color(hex: 0xD5DAE3))
-                        )
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(
-                                    isOn
-                                        ? Color.black.opacity(0.18)
-                                        : (colorScheme == .dark ? Color(hex: 0x343A4A) : Color(hex: 0xC2C9D6)),
-                                    lineWidth: 0.75
-                                )
-                        )
-                        .frame(width: 34, height: 19)
-
-                    Circle()
-                        .fill(
-                            LinearGradient(
-                                colors: [.white, colorScheme == .dark ? Color(hex: 0xE5E7EB) : Color(hex: 0xF3F5F8)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.35 : 0.16), radius: 1.5, x: 0, y: 1)
-                        .frame(width: 15, height: 15)
-                        .padding(2)
-                }
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .animation(.easeOut(duration: 0.15), value: isOn)
-            .opacity(isEnabled ? 1.0 : 0.45)
-            .accessibilityLabel(accessibilityLabel)
-            .accessibilityValue(isOn ? "On" : "Off")
-        }
-    }
-}
-
 /// Recessed input field (`9pt` continuous squircle for forms, or `Capsule()` for toolbar search).
 struct FieldMeterInputWell<Content: View>: View {
     let isFocused: Bool
@@ -947,6 +877,180 @@ struct FieldMeterWellModifier: ViewModifier {
                     .strokeBorder(FieldMeterColor.wellBorder, lineWidth: 1)
                     .allowsHitTesting(false)
             )
+    }
+}
+
+extension AppAppearance {
+    var nsAppearance: NSAppearance? {
+        switch self {
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
+        case .auto: return nil
+        }
+    }
+}
+
+/// Applies the chosen appearance strictly to each content `NSWindow`.
+/// Why: SwiftUI `.preferredColorScheme(nil)` does not clear a previously latched non-nil
+/// scheme on `NSHostingView` when switching back to `Auto`, whereas `window.appearance`
+/// reversibly updates both AppKit `effectiveAppearance` and SwiftUI `@Environment(\.colorScheme)`
+/// without touching `NSApplication.shared.appearance` / `NSStatusBarWindow`.
+struct WindowAppearanceConfigurator: NSViewRepresentable {
+    let appearance: AppAppearance
+
+    func makeNSView(context: Context) -> AppearanceView {
+        let view = AppearanceView()
+        view.targetAppearance = appearance
+        return view
+    }
+
+    func updateNSView(_ nsView: AppearanceView, context: Context) {
+        nsView.targetAppearance = appearance
+        nsView.apply()
+    }
+
+    final class AppearanceView: NSView {
+        var targetAppearance: AppAppearance = .auto
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            apply()
+        }
+
+        func apply() {
+            guard let window else { return }
+            let desired = targetAppearance.nsAppearance
+            if window.appearance?.name != desired?.name {
+                window.appearance = desired
+                window.viewsNeedDisplay = true
+            }
+        }
+    }
+}
+
+struct LiveAppearanceModifier: ViewModifier {
+    let enabled: Bool
+    let appearance: AppAppearance
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .background(WindowAppearanceConfigurator(appearance: appearance))
+        } else {
+            content
+        }
+    }
+}
+
+/// Configures a hidden-titlebar `NSWindow` with unified compact toolbar chrome and per-window appearance.
+struct HiddenTitlebarWindowConfigurator: NSViewRepresentable {
+    let toolbarIdentifier: NSToolbar.Identifier
+    let backgroundColor: NSColor
+    let appearance: AppAppearance
+    let applyAppearance: Bool
+    var onWindowChange: ((NSWindow) -> Void)? = nil
+
+    func makeNSView(context: Context) -> ConfiguratorView {
+        let view = ConfiguratorView()
+        view.config = self
+        return view
+    }
+
+    func updateNSView(_ nsView: ConfiguratorView, context: Context) {
+        nsView.config = self
+        if let window = nsView.window {
+            Self.configure(window, with: self)
+            onWindowChange?(window)
+        }
+    }
+
+    private static func configure(_ window: NSWindow, with config: HiddenTitlebarWindowConfigurator) {
+        if window.titleVisibility != .hidden {
+            window.titleVisibility = .hidden
+        }
+        if !window.titlebarAppearsTransparent {
+            window.titlebarAppearsTransparent = true
+        }
+        if !window.styleMask.contains(.fullSizeContentView) {
+            window.styleMask.insert(.fullSizeContentView)
+        }
+        if window.backgroundColor != config.backgroundColor {
+            window.backgroundColor = config.backgroundColor
+        }
+        if window.isMovableByWindowBackground {
+            window.isMovableByWindowBackground = false
+        }
+        if config.applyAppearance {
+            let desired = config.appearance.nsAppearance
+            if window.appearance?.name != desired?.name {
+                window.appearance = desired
+                window.viewsNeedDisplay = true
+            }
+        }
+        if window.toolbar?.identifier != config.toolbarIdentifier {
+            let toolbar = NSToolbar(identifier: config.toolbarIdentifier)
+            toolbar.showsBaselineSeparator = false
+            toolbar.isVisible = true
+            window.toolbar = toolbar
+        } else if let toolbar = window.toolbar, !toolbar.isVisible {
+            toolbar.isVisible = true
+        }
+        if window.toolbarStyle != .unifiedCompact {
+            window.toolbarStyle = .unifiedCompact
+        }
+    }
+
+    final class ConfiguratorView: NSView {
+        var config: HiddenTitlebarWindowConfigurator?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window, let config {
+                HiddenTitlebarWindowConfigurator.configure(window, with: config)
+                config.onWindowChange?(window)
+            }
+        }
+    }
+}
+
+/// Drags the window only when pressing non-interactive topbar background space.
+struct WindowDragHandle: NSViewRepresentable {
+    func makeNSView(context: Context) -> DragView {
+        DragView()
+    }
+
+    func updateNSView(_ nsView: DragView, context: Context) {}
+
+    final class DragView: NSView {
+        private var mouseDownEvent: NSEvent?
+
+        override var mouseDownCanMoveWindow: Bool { false }
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            mouseDownEvent = event
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let startEvent = mouseDownEvent else { return }
+            mouseDownEvent = nil
+            window?.performDrag(with: startEvent)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            mouseDownEvent = nil
+            if event.clickCount == 2 {
+                switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+                case "Minimize":
+                    window?.performMiniaturize(nil)
+                case "None":
+                    return
+                default:
+                    window?.performZoom(nil)
+                }
+            }
+        }
     }
 }
 
