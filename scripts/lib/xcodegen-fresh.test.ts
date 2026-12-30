@@ -1,15 +1,15 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { collectDiskSwiftSources, isXcodeprojFresh, parsePbxprojSwiftSources } from "./xcodegen-fresh.ts";
+import { collectDiskSwiftSources, parsePbxprojSwiftSources } from "./xcodegen-fresh.ts";
 
 const tempDirs: string[] = [];
 
-function makeTempProject(): string {
-  const dir = mkdtempSync(path.join(tmpdir(), "snorlax-xcodegen-fresh-"));
+function makeTempDir(prefix = "snorlax-xcodegen-fresh-"): string {
+  const dir = mkdtempSync(path.join(tmpdir(), prefix));
   tempDirs.push(dir);
   return dir;
 }
@@ -20,12 +20,6 @@ function writeFiles(root: string, files: readonly string[]): void {
     mkdirSync(path.dirname(full), { recursive: true });
     writeFileSync(full, "// fixture\n");
   }
-}
-
-function writePbxproj(root: string, doc: Record<string, unknown>): void {
-  const pbxDir = path.join(root, "Snorlax.xcodeproj");
-  mkdirSync(pbxDir, { recursive: true });
-  writeFileSync(path.join(pbxDir, "project.pbxproj"), JSON.stringify(doc, null, 2));
 }
 
 function makeBaseDoc(
@@ -60,9 +54,9 @@ afterEach(() => {
   }
 });
 
-describe("xcodegen-fresh", () => {
-  it("matches valid <group>, SOURCE_ROOT, SDKROOT, and BUILT_PRODUCTS_DIR entries", () => {
-    const root = makeTempProject();
+describe("xcodegen-fresh unit", () => {
+  it("matches valid <group>, SOURCE_ROOT, SDKROOT, BUILT_PRODUCTS_DIR, and XCVersionGroup entries", () => {
+    const root = makeTempDir();
     writeFiles(root, [
       "Snorlax/App.swift",
       "Snorlax/Theme/WindowChrome.swift",
@@ -76,13 +70,24 @@ describe("xcodegen-fresh", () => {
           isa: "PBXGroup",
           path: "Snorlax",
           sourceTree: "<group>",
-          children: ["F_APP", "GRP_THEME"]
+          children: ["F_APP", "GRP_THEME", "MODEL_GRP"]
         },
         GRP_THEME: {
           isa: "PBXGroup",
           path: "Theme",
           sourceTree: "<group>",
           children: ["F_CHROME"]
+        },
+        MODEL_GRP: {
+          isa: "XCVersionGroup",
+          path: "Store.xcdatamodeld",
+          sourceTree: "<group>",
+          children: ["MODEL_V1"]
+        },
+        MODEL_V1: {
+          isa: "PBXFileReference",
+          path: "Store.xcdatamodel",
+          sourceTree: "<group>"
         },
         GRP_FRAMEWORKS: {
           isa: "PBXGroup",
@@ -111,48 +116,45 @@ describe("xcodegen-fresh", () => {
       },
       ["GRP_SNORLAX", "F_WIDGET", "F_LAUNCHER", "F_TEST", "GRP_FRAMEWORKS"]
     );
-    writePbxproj(root, doc);
 
     expect(parsePbxprojSwiftSources(JSON.stringify(doc), root)).toEqual(collectDiskSwiftSources(root));
-    if (process.platform === "darwin") {
-      expect(isXcodeprojFresh(root)).toBe(true);
-    }
   });
 
-  it("normalizes <absolute> Swift references inside projectDir and rejects external or relative ones", () => {
-    const root = makeTempProject();
-    writeFiles(root, ["Snorlax/Main.swift"]);
+  it("normalizes <absolute> Swift references (including symlinked project roots) and rejects relative ones", () => {
+    const parent = realpathSync(makeTempDir());
+    const realRoot = path.join(parent, "real-project");
+    const linkRoot = path.join(parent, "link-project");
+    writeFiles(realRoot, ["Snorlax/Main.swift"]);
+    symlinkSync(realRoot, linkRoot);
 
     const insideAbsDoc = makeBaseDoc(
       {
         F_MAIN: {
           isa: "PBXFileReference",
-          path: path.join(root, "Snorlax/Main.swift"),
+          path: path.join(linkRoot, "Snorlax/Main.swift"),
           sourceTree: "<absolute>"
         }
       },
       ["F_MAIN"]
     );
-    expect(parsePbxprojSwiftSources(JSON.stringify(insideAbsDoc), root)).toEqual(["Snorlax/Main.swift"]);
-    if (process.platform === "darwin") {
-      writePbxproj(root, insideAbsDoc);
-      expect(isXcodeprojFresh(root)).toBe(true);
-    }
+    expect(parsePbxprojSwiftSources(JSON.stringify(insideAbsDoc), realRoot)).toEqual(["Snorlax/Main.swift"]);
 
     const outsideAbsDoc = makeBaseDoc(
       {
         F_MAIN: {
           isa: "PBXFileReference",
-          path: path.join(path.dirname(root), "other-project/Snorlax/Main.swift"),
+          path: path.join(parent, "other-project/Snorlax/Main.swift"),
           sourceTree: "<absolute>"
         }
       },
       ["F_MAIN"]
     );
-    if (process.platform === "darwin") {
-      writePbxproj(root, outsideAbsDoc);
-      expect(isXcodeprojFresh(root)).toBe(false);
-    }
+    expect(parsePbxprojSwiftSources(JSON.stringify(outsideAbsDoc), realRoot)).toEqual([
+      "../other-project/Snorlax/Main.swift"
+    ]);
+    expect(parsePbxprojSwiftSources(JSON.stringify(outsideAbsDoc), realRoot)).not.toEqual(
+      collectDiskSwiftSources(realRoot)
+    );
 
     const relativeAbsDoc = makeBaseDoc(
       {
@@ -164,18 +166,69 @@ describe("xcodegen-fresh", () => {
       },
       ["F_MAIN"]
     );
-    expect(parsePbxprojSwiftSources(JSON.stringify(relativeAbsDoc), root)).toBeUndefined();
+    expect(parsePbxprojSwiftSources(JSON.stringify(relativeAbsDoc), realRoot)).toBeUndefined();
   });
 
-  it("rejects malformed plutil JSON, scalar children, dangling IDs, unexpected child isa, cycles, and missing mainGroup", () => {
-    const root = makeTempProject();
-    writeFiles(root, ["Snorlax/Main.swift"]);
+  it("preserves lexical target paths across intra-project Swift symlinks", () => {
+    const root = makeTempDir();
+    writeFiles(root, ["SnorlaxWidget/A.swift"]);
+    mkdirSync(path.join(root, "Snorlax"), { recursive: true });
+    symlinkSync(path.join("..", "SnorlaxWidget", "A.swift"), path.join(root, "Snorlax", "A.swift"));
 
+    const staleOldDoc = makeBaseDoc(
+      {
+        F_OLD: { isa: "PBXFileReference", path: "Snorlax/A.swift", sourceTree: "<group>" }
+      },
+      ["F_OLD"]
+    );
+    expect(parsePbxprojSwiftSources(JSON.stringify(staleOldDoc), root)).toEqual(["Snorlax/A.swift"]);
+    expect(collectDiskSwiftSources(root)).toEqual(["Snorlax/A.swift", "SnorlaxWidget/A.swift"]);
+    expect(parsePbxprojSwiftSources(JSON.stringify(staleOldDoc), root)).not.toEqual(collectDiskSwiftSources(root));
+  });
+
+  it("traverses children that override an excluded-tree group sourceTree and rejects dangling IDs inside it", () => {
+    const root = makeTempDir();
+    const overrideDoc = makeBaseDoc(
+      {
+        GRP_PRODUCTS: {
+          isa: "PBXGroup",
+          sourceTree: "BUILT_PRODUCTS_DIR",
+          children: ["F_INHERITED", "F_SOURCE_ROOT", "F_ABS"]
+        },
+        F_INHERITED: { isa: "PBXFileReference", path: "Snorlax.app", sourceTree: "<group>" },
+        F_SOURCE_ROOT: { isa: "PBXFileReference", path: "Snorlax/Injected.swift", sourceTree: "SOURCE_ROOT" },
+        F_ABS: {
+          isa: "PBXFileReference",
+          path: path.join(root, "Snorlax/AbsInjected.swift"),
+          sourceTree: "<absolute>"
+        }
+      },
+      ["GRP_PRODUCTS"]
+    );
+    expect(parsePbxprojSwiftSources(JSON.stringify(overrideDoc), root)).toEqual([
+      "Snorlax/AbsInjected.swift",
+      "Snorlax/Injected.swift"
+    ]);
+
+    const danglingInSkippedDoc = makeBaseDoc(
+      {
+        GRP_SDK: {
+          isa: "PBXGroup",
+          sourceTree: "SDKROOT",
+          children: ["MISSING_ID"]
+        }
+      },
+      ["GRP_SDK"]
+    );
+    expect(parsePbxprojSwiftSources(JSON.stringify(danglingInSkippedDoc), root)).toBeUndefined();
+  });
+
+  it("rejects malformed JSON, scalar children, dangling IDs, unexpected child isa, cycles, and missing mainGroup", () => {
+    const root = makeTempDir();
     expect(parsePbxprojSwiftSources("{not-json", root)).toBeUndefined();
 
-    const scalarChildrenDoc = makeBaseDoc(
+    const scalarChildrenGroup = makeBaseDoc(
       {
-        F_MAIN: { isa: "PBXFileReference", path: "Snorlax/Main.swift", sourceTree: "<group>" },
         GRP_LAUNCH_AGENTS: {
           isa: "PBXGroup",
           path: "LaunchAgents",
@@ -183,9 +236,22 @@ describe("xcodegen-fresh", () => {
           children: "SINGLE_ID"
         }
       },
-      ["F_MAIN", "GRP_LAUNCH_AGENTS"]
+      ["GRP_LAUNCH_AGENTS"]
     );
-    expect(parsePbxprojSwiftSources(JSON.stringify(scalarChildrenDoc), root)).toBeUndefined();
+    expect(parsePbxprojSwiftSources(JSON.stringify(scalarChildrenGroup), root)).toBeUndefined();
+
+    const scalarChildrenVersionGroup = makeBaseDoc(
+      {
+        MODEL_GRP: {
+          isa: "XCVersionGroup",
+          path: "Store.xcdatamodeld",
+          sourceTree: "<group>",
+          children: "SINGLE_ID"
+        }
+      },
+      ["MODEL_GRP"]
+    );
+    expect(parsePbxprojSwiftSources(JSON.stringify(scalarChildrenVersionGroup), root)).toBeUndefined();
 
     const danglingChildDoc = makeBaseDoc({}, ["MISSING_CHILD"]);
     expect(parsePbxprojSwiftSources(JSON.stringify(danglingChildDoc), root)).toBeUndefined();
@@ -217,7 +283,7 @@ describe("xcodegen-fresh", () => {
   });
 
   it("detects moving a Swift file to another subdirectory without changing its basename", () => {
-    const root = makeTempProject();
+    const root = makeTempDir();
     writeFiles(root, ["Snorlax/Other/WindowChrome.swift"]);
     const doc = makeBaseDoc(
       {
@@ -229,19 +295,14 @@ describe("xcodegen-fresh", () => {
       },
       ["F_OLD"]
     );
-    writePbxproj(root, doc);
 
     expect(parsePbxprojSwiftSources(JSON.stringify(doc), root)).toEqual(["Snorlax/Theme/WindowChrome.swift"]);
     expect(collectDiskSwiftSources(root)).toEqual(["Snorlax/Other/WindowChrome.swift"]);
-    if (process.platform === "darwin") {
-      expect(isXcodeprojFresh(root)).toBe(false);
-    }
   });
 
   it("sorts non-BMP and fullwidth Swift filenames identically using UTF-8 byte order", () => {
-    const root = makeTempProject();
-    const files = ["Snorlax/通Ａ.swift", "Snorlax/通𠮷.swift"];
-    writeFiles(root, files);
+    const root = makeTempDir();
+    writeFiles(root, ["Snorlax/通Ａ.swift", "Snorlax/通𠮷.swift"]);
     const doc = makeBaseDoc(
       {
         F_FULLWIDTH: { isa: "PBXFileReference", path: "Snorlax/通Ａ.swift", sourceTree: "<group>" },
@@ -252,9 +313,5 @@ describe("xcodegen-fresh", () => {
     const expected = ["Snorlax/通Ａ.swift", "Snorlax/通𠮷.swift"];
     expect(parsePbxprojSwiftSources(JSON.stringify(doc), root)).toEqual(expected);
     expect(collectDiskSwiftSources(root)).toEqual(expected);
-    if (process.platform === "darwin") {
-      writePbxproj(root, doc);
-      expect(isXcodeprojFresh(root)).toBe(true);
-    }
   });
 });

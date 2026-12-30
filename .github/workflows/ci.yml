@@ -62,6 +62,10 @@ jobs:
       - name: Generate the Xcode project
         working-directory: apps/macos
         run: xcodegen generate
+      - name: Verify Xcode project freshness check
+        run: |
+          pnpm --filter repo-scripts run test
+          node scripts/xcodegen-fresh.ts apps/macos
       - name: Test
         working-directory: apps/macos
         run: |

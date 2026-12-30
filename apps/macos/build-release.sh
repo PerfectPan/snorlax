@@ -100,8 +100,16 @@ needs_xcodegen() {
   PBX="Snorlax.xcodeproj/project.pbxproj"
   [ ! -f "$PBX" ] && return 0
   [ "project.yml" -nt "$PBX" ] && return 0
-  node "$REPO_ROOT/scripts/xcodegen-fresh.ts" "$PWD" >/dev/null 2>&1 || return 0
-  return 1
+  status=0
+  node "$REPO_ROOT/scripts/xcodegen-fresh.ts" "$PWD" || status=$?
+  case "$status" in
+    0) return 1 ;;
+    10) return 0 ;;
+    *)
+      echo "error: xcodegen freshness check failed (exit $status); run 'pnpm install' or pass --regenerate" >&2
+      exit "$status"
+      ;;
+  esac
 }
 
 if needs_xcodegen; then
