@@ -95,30 +95,14 @@ BUILD_VERSION=$(git -C "$REPO_ROOT" rev-list --count HEAD 2>/dev/null || echo 1)
 
 cd "$SCRIPT_DIR"
 
-needs_xcodegen() {
-  [ "$REGENERATE" -eq 1 ] && return 0
-  PBX="Snorlax.xcodeproj/project.pbxproj"
-  [ ! -f "$PBX" ] && return 0
-  [ "project.yml" -nt "$PBX" ] && return 0
-  status=0
-  node "$REPO_ROOT/scripts/xcodegen-fresh.ts" "$PWD" || status=$?
-  case "$status" in
-    0) return 1 ;;
-    10) return 0 ;;
-    *)
-      echo "error: xcodegen freshness check failed (exit $status); run 'pnpm install' or pass --regenerate" >&2
-      exit "$status"
-      ;;
-  esac
-}
-
-if needs_xcodegen; then
-  if ! command -v xcodegen >/dev/null 2>&1; then
-    echo "error: xcodegen is required to generate Snorlax.xcodeproj" >&2
-    exit 1
-  fi
-  xcodegen generate
+if ! command -v xcodegen >/dev/null 2>&1; then
+  echo "error: xcodegen is required to generate Snorlax.xcodeproj" >&2
+  exit 1
 fi
+if [ "$REGENERATE" -eq 1 ] || [ ! -f Snorlax.xcodeproj/xcshareddata/xcschemes/Snorlax.xcscheme ] || ! plutil -extract rootObject raw Snorlax.xcodeproj/project.pbxproj >/dev/null 2>&1; then
+  rm -f .xcodegen-cache
+fi
+xcodegen generate --use-cache --cache-path .xcodegen-cache
 
 echo "Building Snorlax.app (version $MARKETING_VERSION, build $BUILD_VERSION)..."
 

@@ -6,17 +6,20 @@ options:
   createIntermediateGroups: true
   groupSortPosition: top
   developmentLanguage: en
+configFiles:
+  Debug: Base.xcconfig
+  Release: Base.xcconfig
 settings:
   base:
     MARKETING_VERSION: "0.0.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     MACOSX_DEPLOYMENT_TARGET: "14.0"
-    # Signing is Automatic so Xcode asks for the owner's Personal Team.
-    # A local compile without an Apple ID overrides these on the xcodebuild
-    # command line (see README.md). Regenerating the project keeps Automatic.
+    # Signing is Automatic; Base.xcconfig sets an empty DEVELOPMENT_TEAM and
+    # optionally includes gitignored Local.xcconfig so regenerating the project
+    # preserves local team configuration. Unsigned/CI builds override on the
+    # xcodebuild command line (see README.md).
     CODE_SIGN_STYLE: Automatic
-    DEVELOPMENT_TEAM: ""
     CODE_SIGN_IDENTITY: "Apple Development"
     CODE_SIGNING_REQUIRED: "YES"
     CODE_SIGNING_ALLOWED: "YES"

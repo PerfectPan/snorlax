@@ -1,0 +1,5 @@
+// Shared Xcode configuration. Put `DEVELOPMENT_TEAM = <TEAM_ID>` in
+// `apps/macos/Local.xcconfig` (gitignored) so regenerating `Snorlax.xcodeproj`
+// preserves your team selection. Other signing settings stay in `project.yml`.
+DEVELOPMENT_TEAM =
+#include? "Local.xcconfig"

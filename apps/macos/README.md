@@ -120,8 +120,8 @@ rm -rf "$OUT"
 Turn signing on before answering whether the App Group works, whether `SMAppService` registration stays enabled, and whether the widget appears in the gallery. A nil container from the unsigned build is not evidence.
 
 1. Xcode and `xcodegen` are installed. Node.js is 22.13 or later. `pnpm` is on `PATH`.
-2. From `apps/macos`: `xcodegen generate`, then `open Snorlax.xcodeproj`. Regenerating drops unsaved signing edits.
-3. Xcode → Settings… → Accounts. Select the Personal Team and note the Team ID.
+2. From `apps/macos`: `xcodegen generate`, then `open Snorlax.xcodeproj`.
+3. Xcode → Settings… → Accounts. Select the Personal Team and note the Team ID. Optionally write `DEVELOPMENT_TEAM = <TEAM_ID>` to `apps/macos/Local.xcconfig` (gitignored and loaded by `Base.xcconfig`) so future regenerations keep your team.
 4. Snorlax target → Signing & Capabilities. Automatically manage signing, Team: Personal Team. The App Group is `$(TeamIdentifierPrefix)io.github.perfectpan.snorlax`. App Sandbox stays off.
 5. SnorlaxWidget target: the same team, App Sandbox on, the same App Group.
 6. Scheme: Snorlax. Product → Run. There is no Dock icon. The menu title stays `Snorlax` until a snapshot loads.
