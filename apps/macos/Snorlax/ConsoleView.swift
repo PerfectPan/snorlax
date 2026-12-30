@@ -64,11 +64,12 @@ struct ConsoleView: View {
             }
         }
         .ignoresSafeArea(.container, edges: .top)
+        .modifier(LivePreferredColorSchemeModifier(enabled: referenceNow == nil, colorScheme: model.resolvedColorScheme))
         .background(
             HiddenTitlebarWindowConfigurator(
                 toolbarIdentifier: NSToolbar.Identifier("snorlax-console"),
                 backgroundColor: FieldMeterNSColor.chassisBg,
-                appearance: model.appearance,
+                colorScheme: model.resolvedColorScheme,
                 applyAppearance: referenceNow == nil
             )
         )
@@ -78,8 +79,10 @@ struct ConsoleView: View {
                     WindowBackdropView(material: .underWindowBackground)
                     FieldMeterColor.chassisBg.opacity(0.76)
                 }
+                .ignoresSafeArea()
             } else {
                 FieldMeterColor.chassisBg
+                    .ignoresSafeArea()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)) { _ in

@@ -521,35 +521,27 @@ private func assertSettingsGeometry(_ bmp: Bitmap, name: String, colorScheme: Co
         throw VerifyError.message("\(name): expected 1440x1080px (720x540pt @2x), got \(bmp.width)x\(bmp.height)px")
     }
 
-    let dividerColor = colorScheme == .dark ? RGB(hex: 0x3A3A3D) : RGB(hex: 0xD1D1D6)
-    let groupBorder = colorScheme == .dark ? RGB(hex: 0x3C3C40) : RGB(hex: 0xE2E2E7)
+    let palette = ThemePalette.forScheme(colorScheme)
 
-    // 1. Full-height sidebar vertical hairline near x = 416px (208pt @2x)
-    var bestDividerX: Int?
-    var bestDividerCount = 0
-    for x in 412...420 {
-        var count = 0
-        for y in 0..<bmp.height where bmp.pixel(x: x, y: y).matches(dividerColor, tolerance: 8) {
-            count += 1
-        }
-        if count > bestDividerCount {
-            bestDividerCount = count
-            bestDividerX = x
-        }
+    // 1. Floating Liquid Glass sidebar left/right borders at x = 20±2 (10pt) and x = 411±2 (206pt)
+    let sidebarY = 140...1020
+    guard let sideLeftX = verticalBorderColumn(in: bmp, xRange: 10...30, yRange: sidebarY, palette: palette, minFraction: 0.70),
+          let sideRightX = verticalBorderColumn(in: bmp, xRange: 400...422, yRange: sidebarY, palette: palette, minFraction: 0.70) else {
+        throw VerifyError.message("\(name): could not locate floating sidebar borders near x=20/411")
     }
-    guard let dividerX = bestDividerX, Double(bestDividerCount) >= Double(bmp.height) * 0.90 else {
-        throw VerifyError.message("\(name): could not locate full-height sidebar divider near x=416 (best=\(bestDividerX ?? -1), rows=\(bestDividerCount)/\(bmp.height))")
+    guard abs(sideLeftX - 20) <= 2, abs(sideRightX - 411) <= 2 else {
+        throw VerifyError.message("\(name): floating sidebar borders misaligned (left=\(sideLeftX) expected 20±2, right=\(sideRightX) expected 411±2)")
     }
 
-    // 2. Inset-grouped cards inside detail pane aligned at left x ≈ 458 and right x ≈ 1399
-    let expectedLeft = 458
-    let expectedRight = bmp.width - 41
-    let searchLeft = 448...472
-    let searchRight = (bmp.width - 54)...(bmp.width - 28)
+    // 2. Inset-grouped fieldMeterPlate() cards inside detail pane aligned at left x ≈ 440 and right x ≈ 1411
+    let expectedLeft = 440
+    let expectedRight = bmp.width - 29
+    let searchLeft = 428...454
+    let searchRight = (bmp.width - 42)...(bmp.width - 16)
     var borderRows: [Int] = []
     for y in 96..<(bmp.height - 20) {
-        let hasLeft = searchLeft.contains { bmp.pixel(x: $0, y: y).matches(groupBorder, tolerance: 8) }
-        let hasRight = searchRight.contains { bmp.pixel(x: $0, y: y).matches(groupBorder, tolerance: 8) }
+        let hasLeft = searchLeft.contains { bmp.isCardBorder(x: $0, y: y, palette: palette) }
+        let hasRight = searchRight.contains { bmp.isCardBorder(x: $0, y: y, palette: palette) }
         if hasLeft && hasRight {
             borderRows.append(y)
         }
@@ -561,38 +553,15 @@ private func assertSettingsGeometry(_ bmp: Bitmap, name: String, colorScheme: Co
     for (idx, band) in cardBands.enumerated() {
         let interior = (band.start + 16)...(band.end - 16)
         guard interior.lowerBound <= interior.upperBound else { continue }
-        var leftX: Int?
-        var leftCount = 0
-        for x in searchLeft {
-            let count = interior.reduce(0) { acc, y in
-                acc + (bmp.pixel(x: x, y: y).matches(groupBorder, tolerance: 8) ? 1 : 0)
-            }
-            if count > leftCount {
-                leftCount = count
-                leftX = x
-            }
-        }
-        var rightX: Int?
-        var rightCount = 0
-        for x in searchRight {
-            let count = interior.reduce(0) { acc, y in
-                acc + (bmp.pixel(x: x, y: y).matches(groupBorder, tolerance: 8) ? 1 : 0)
-            }
-            if count > rightCount {
-                rightCount = count
-                rightX = x
-            }
-        }
-        guard let lx = leftX, let rx = rightX,
-              Double(leftCount) >= Double(interior.count) * 0.70,
-              Double(rightCount) >= Double(interior.count) * 0.70 else {
+        guard let lx = verticalBorderColumn(in: bmp, xRange: searchLeft, yRange: interior, palette: palette, minFraction: 0.70),
+              let rx = verticalBorderColumn(in: bmp, xRange: searchRight, yRange: interior, palette: palette, minFraction: 0.70) else {
             throw VerifyError.message("\(name): could not locate grouped card borders in band \(idx) (y=\(band.start)...\(band.end))")
         }
         guard abs(lx - expectedLeft) <= 2, abs(rx - expectedRight) <= 2 else {
             throw VerifyError.message("\(name): grouped card band \(idx) misaligned (left=\(lx) expected \(expectedLeft)±2, right=\(rx) expected \(expectedRight)±2)")
         }
     }
-    print("ok [\(name)] settings geometry: divider x=\(dividerX), \(cardBands.count) card band(s) aligned at x=\(expectedLeft)/\(expectedRight) (±2px)")
+    print("ok [\(name)] settings geometry: sidebar x=\(sideLeftX)/\(sideRightX), \(cardBands.count) card band(s) aligned at x=\(expectedLeft)/\(expectedRight) (±2px)")
 }
 
 private func iso(_ date: Date) -> String {

@@ -23,6 +23,16 @@ enum FieldMeterNSColor {
     }
 
     static let chassisBg = adaptive(light: 0xEEF1F6, dark: 0x13151B)
+
+    static func resolvedChassisBg(for scheme: ColorScheme) -> NSColor {
+        let hex: UInt32 = scheme == .dark ? 0x13151B : 0xEEF1F6
+        return NSColor(
+            srgbRed: CGFloat((hex >> 16) & 0xFF) / 255.0,
+            green: CGFloat((hex >> 8) & 0xFF) / 255.0,
+            blue: CGFloat(hex & 0xFF) / 255.0,
+            alpha: 1.0
+        )
+    }
 }
 
 /// Adaptive dual-theme tokens harmonized with macOS 26/27 Liquid Glass:
@@ -439,7 +449,7 @@ struct FieldMeterLED: View {
     }
 }
 
-/// Restrained tonal satin badge used solely inside the brand capsule pill and Settings quota sources.
+/// Restrained tonal satin badge used solely inside the topbar brand capsule, Settings sidebar/header capsules, and quota source rows.
 struct FieldMeterKeycapBadge: View {
     enum Glyph {
         case meterBars
@@ -546,6 +556,27 @@ struct FieldMeterKeycapBadge: View {
                 size: size
             )
         }
+    }
+
+    static func forSettingsPane(_ pane: SettingsPane, size: CGFloat = 22) -> FieldMeterKeycapBadge {
+        let (lightTint, darkTint): (Color, Color) = {
+            switch pane {
+            case .general:
+                return (Color(hex: 0xEA580C), Color(hex: 0xFF7A45))
+            case .sync:
+                return (Color(hex: 0x0284C7), Color(hex: 0x7DD3FC))
+            case .quotas:
+                return (Color(hex: 0xC2410C), Color(hex: 0xFF9852))
+            case .diagnostics:
+                return (Color(hex: 0x15803D), Color(hex: 0x4ADE80))
+            }
+        }()
+        return FieldMeterKeycapBadge(
+            glyph: .symbol(pane.symbolName),
+            lightTint: lightTint,
+            darkTint: darkTint,
+            size: size
+        )
     }
 }
 
@@ -880,37 +911,35 @@ struct FieldMeterWellModifier: ViewModifier {
     }
 }
 
-extension AppAppearance {
+extension ColorScheme {
     var nsAppearance: NSAppearance? {
-        switch self {
-        case .light: return NSAppearance(named: .aqua)
-        case .dark: return NSAppearance(named: .darkAqua)
-        case .auto: return nil
-        }
+        NSAppearance(named: self == .dark ? .darkAqua : .aqua)
     }
 }
 
-/// Applies the chosen appearance strictly to each content `NSWindow`.
-/// Why: SwiftUI `.preferredColorScheme(nil)` does not clear a previously latched non-nil
-/// scheme on `NSHostingView` when switching back to `Auto`, whereas `window.appearance`
-/// reversibly updates both AppKit `effectiveAppearance` and SwiftUI `@Environment(\.colorScheme)`
-/// without touching `NSApplication.shared.appearance` / `NSStatusBarWindow`.
+/// Applies a resolved non-nil appearance strictly to each content `NSWindow`.
+/// Why: macOS 27 `SwiftUI.AppKitWindow` has two quirks:
+/// 1) without `.preferredColorScheme`, `AppKitWindow` resets `window.appearance` back to `nil`
+///    after `updateNSView`, leaving `@Environment(\.colorScheme)` stuck when switching `Light -> Dark`;
+/// 2) passing `.preferredColorScheme(nil)` latches the prior non-nil scheme.
+/// Resolving `.auto` via `NSApplication.shared.effectiveAppearance` KVO into a non-nil `ColorScheme`
+/// avoids both bugs while keeping `NSApplication.shared.appearance == nil` so `NSStatusBarWindow` stays native.
 struct WindowAppearanceConfigurator: NSViewRepresentable {
-    let appearance: AppAppearance
+    let colorScheme: ColorScheme
 
     func makeNSView(context: Context) -> AppearanceView {
         let view = AppearanceView()
-        view.targetAppearance = appearance
+        view.targetColorScheme = colorScheme
         return view
     }
 
     func updateNSView(_ nsView: AppearanceView, context: Context) {
-        nsView.targetAppearance = appearance
+        nsView.targetColorScheme = colorScheme
         nsView.apply()
     }
 
     final class AppearanceView: NSView {
-        var targetAppearance: AppAppearance = .auto
+        var targetColorScheme: ColorScheme = .dark
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -919,7 +948,7 @@ struct WindowAppearanceConfigurator: NSViewRepresentable {
 
         func apply() {
             guard let window else { return }
-            let desired = targetAppearance.nsAppearance
+            let desired = targetColorScheme.nsAppearance
             if window.appearance?.name != desired?.name {
                 window.appearance = desired
                 window.viewsNeedDisplay = true
@@ -928,14 +957,28 @@ struct WindowAppearanceConfigurator: NSViewRepresentable {
     }
 }
 
+struct LivePreferredColorSchemeModifier: ViewModifier {
+    let enabled: Bool
+    let colorScheme: ColorScheme
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.preferredColorScheme(colorScheme)
+        } else {
+            content
+        }
+    }
+}
+
 struct LiveAppearanceModifier: ViewModifier {
     let enabled: Bool
-    let appearance: AppAppearance
+    let colorScheme: ColorScheme
 
     func body(content: Content) -> some View {
         if enabled {
             content
-                .background(WindowAppearanceConfigurator(appearance: appearance))
+                .preferredColorScheme(colorScheme)
+                .background(WindowAppearanceConfigurator(colorScheme: colorScheme))
         } else {
             content
         }
@@ -946,7 +989,7 @@ struct LiveAppearanceModifier: ViewModifier {
 struct HiddenTitlebarWindowConfigurator: NSViewRepresentable {
     let toolbarIdentifier: NSToolbar.Identifier
     let backgroundColor: NSColor
-    let appearance: AppAppearance
+    let colorScheme: ColorScheme
     let applyAppearance: Bool
     var onWindowChange: ((NSWindow) -> Void)? = nil
 
@@ -974,18 +1017,21 @@ struct HiddenTitlebarWindowConfigurator: NSViewRepresentable {
         if !window.styleMask.contains(.fullSizeContentView) {
             window.styleMask.insert(.fullSizeContentView)
         }
-        if window.backgroundColor != config.backgroundColor {
-            window.backgroundColor = config.backgroundColor
-        }
         if window.isMovableByWindowBackground {
             window.isMovableByWindowBackground = false
         }
         if config.applyAppearance {
-            let desired = config.appearance.nsAppearance
+            let desired = config.colorScheme.nsAppearance
             if window.appearance?.name != desired?.name {
                 window.appearance = desired
                 window.viewsNeedDisplay = true
             }
+        }
+        let targetBg = config.applyAppearance
+            ? FieldMeterNSColor.resolvedChassisBg(for: config.colorScheme)
+            : config.backgroundColor
+        if window.backgroundColor != targetBg {
+            window.backgroundColor = targetBg
         }
         if window.toolbar?.identifier != config.toolbarIdentifier {
             let toolbar = NSToolbar(identifier: config.toolbarIdentifier)

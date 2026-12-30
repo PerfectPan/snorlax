@@ -1,3 +1,4 @@
+import AppKit
 import SnorlaxKit
 import SwiftUI
 import WidgetKit
@@ -42,6 +43,7 @@ final class MenuModel: ObservableObject {
     @Published var consoleWindow: TelemetryWindowKey = .last30d
     @Published var settingsPane: SettingsPane = .general
     @Published private(set) var appearance: AppAppearance
+    @Published private(set) var systemColorScheme: ColorScheme
     @Published var soloAgent: String?
     @Published var unpricedOnly = false
     @Published var sortColumn: ModelSortColumn = .cost
@@ -74,6 +76,7 @@ final class MenuModel: ObservableObject {
     private let watcher: SnapshotWatcher
     private let reloader: WidgetCenterReloader
     private var publisher: AppGroupSnapshotPublisher?
+    private var systemAppearanceObservation: NSKeyValueObservation?
     private var snapshotRevision: UInt64 = 0
     private var cachedConsoleDeck: (key: DeckCacheKey, deck: TelemetryDeck)?
     private var cachedPopoverDeck: (key: DeckCacheKey, deck: TelemetryDeck)?
@@ -101,6 +104,7 @@ final class MenuModel: ObservableObject {
         let store = appearanceStore ?? (enableHostEffects ? UserDefaultsAppearanceStore() : InMemoryAppearanceStore())
         self.appearanceStore = store
         self.appearance = store.load()
+        self.systemColorScheme = enableHostEffects ? Self.currentSystemColorScheme() : .dark
         let directory = DataDirectory.resolve()
         dataDirectory = directory
         let client = CollectorClient(executable: CollectorBundle.launcherURL())
@@ -132,10 +136,31 @@ final class MenuModel: ObservableObject {
             self?.reloadSnapshot()
         }
         if enableHostEffects {
+            systemAppearanceObservation = NSApplication.shared.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor in
+                    guard let self else { return }
+                    let next = Self.currentSystemColorScheme()
+                    if self.systemColorScheme != next {
+                        self.systemColorScheme = next
+                    }
+                }
+            }
             Task { bootstrap() }
         } else {
             reloadSnapshot()
         }
+    }
+
+    var resolvedColorScheme: ColorScheme {
+        switch appearance {
+        case .light: return .light
+        case .dark: return .dark
+        case .auto: return systemColorScheme
+        }
+    }
+
+    private static func currentSystemColorScheme() -> ColorScheme {
+        NSApplication.shared.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
     }
 
     func reloadSnapshot() {

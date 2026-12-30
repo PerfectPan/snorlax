@@ -54,12 +54,13 @@ struct PopoverView: View {
                     Rectangle().fill(.ultraThinMaterial)
                     FieldMeterColor.chassisBg.opacity(0.76)
                 }
+                .ignoresSafeArea()
             } else {
                 FieldMeterColor.chassisBg
             }
         }
         .modifier(OffscreenPopoverFrame(enabled: referenceNow != nil))
-        .modifier(LiveAppearanceModifier(enabled: referenceNow == nil, appearance: model.appearance))
+        .modifier(LiveAppearanceModifier(enabled: referenceNow == nil, colorScheme: model.resolvedColorScheme))
         .alert("Rebuild the last 180 days?", isPresented: $confirmingRebuild) {
             Button("Cancel", role: .cancel) {}
             Button("Rebuild") {

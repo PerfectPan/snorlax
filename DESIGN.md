@@ -123,14 +123,14 @@ All text maintains `>= 4.5:1` contrast in both Dark and Light appearances:
 - **Live Window Materials:** `ConsoleView` uses `NSVisualEffectView` (`.underWindowBackground`) behind a tinted translucent chassis; `PopoverView` uses `.ultraThinMaterial` and delegates outer window framing directly to `MenuBarExtra(.window)`'s native rounded Liquid Glass shell.
 - **Concentric Content Planes:** `13pt` continuous squircles for plates, modules, and the heatmap card; `9pt` continuous squircles for chart and form input wells; `1pt` outer tonal border + `1pt` inset directional specular rim.
 - **Capsules & Switches:** Buttons, toggle pills (`Unpriced`, `Solo`), overflow menus, segmented pickers, and Patchbay `Filter… ⌘F` all use `Capsule()`.
-- **Badges:** `FieldMeterKeycapBadge` appears strictly inside the topbar brand capsule pill and Settings quota source rows. Agent lists in `PopoverView` and `Channels` stay clean and typographic.
+- **Badges:** `FieldMeterKeycapBadge` appears strictly inside the topbar brand capsule pill, Settings sidebar and header capsules, and Settings quota source rows. Agent lists in `PopoverView` and `Channels` stay clean and typographic.
 - **Row Rules:** Quiet `1pt` translucent hairlines (`subtleDivider`, `strongDivider`).
 
 ## Layout
 
 - **Menu Bar Popover (`PopoverView`):** Fixed `448pt` width, `11pt` padding, `10pt` vertical gap (`<= 760pt`). Floating brand/sync/device capsules → primary readout plate (`Today | 7 Days | 30 Days`, `100pt` linked chart, 4-cell micro-grid) → optional compact `270°` quota dials → full-width `Agents · <Window>` top 4 with 10-segment VU bars → conditional decode-failure line → floating Liquid Glass action capsules (`Console ⌘O`, `Sync`, optional `Rebuild`, `Settings`, `Quit`).
 - **Console Window (`ConsoleView`):** Default `1200 × 820`, min `1080 × 740`, hidden-titlebar window dedicated to telemetry, with a topbar `Settings` (`⌘,`) capsule button.
-- **Settings Window (`SettingsView`):** Standalone `720 × 540` (min `680 × 480`) macOS System Settings-style split window (`208pt` translucent sidebar with `General`, `Cloud Sync`, `Quotas`, `Diagnostics` + inset-grouped right detail panes). `General` hosts the **Light / Dark / Auto** thumbnail appearance switcher (`io.github.perfectpan.snorlax.appearance`, applied per content window rather than `NSApp.appearance`). Leaving `Cloud Sync` / `Quotas` or closing Settings clears transient admin tokens and API keys immediately.
+- **Settings Window (`SettingsView`):** Standalone `720 × 540` (min `680 × 480`) macOS Liquid Glass settings window with a floating `196pt` Liquid Glass sidebar (`General`, `Cloud Sync`, `Quotas`, `Diagnostics`), floating title/status capsules, `fieldMeterPlate()` grouped cards, capsule buttons/segmented pickers/switches, and Snorlax-styled **Light / Dark / Auto** thumbnail previews (`io.github.perfectpan.snorlax.appearance`, resolved to a non-nil `ColorScheme` via `NSApp.effectiveAppearance` KVO and applied per content window rather than `NSApp.appearance`). Leaving `Cloud Sync` / `Quotas` or closing Settings clears transient admin tokens and API keys immediately.
 
 ## Do's and Don'ts
 
