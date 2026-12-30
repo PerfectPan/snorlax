@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -13,9 +13,10 @@ const CLI_SCRIPT = path.join(REPO_ROOT, "scripts/xcodegen-fresh.ts");
 const BUILD_RELEASE_SCRIPT = path.join(REPO_ROOT, "apps/macos/build-release.sh");
 
 const tempDirs: string[] = [];
+const restoreModes: Array<{ readonly filePath: string; readonly mode: number }> = [];
 
-function makeTempProject(): string {
-  const dir = mkdtempSync(path.join(tmpdir(), "snorlax-xcodegen-int-"));
+function makeTempProject(prefix = "snorlax-xcodegen-int-"): string {
+  const dir = mkdtempSync(path.join(tmpdir(), prefix));
   tempDirs.push(dir);
   return dir;
 }
@@ -44,6 +45,12 @@ function writeFreshProject(root: string, extraPad = ""): void {
 }
 
 afterEach(() => {
+  while (restoreModes.length > 0) {
+    const entry = restoreModes.pop();
+    if (entry !== undefined) {
+      chmodSync(entry.filePath, entry.mode);
+    }
+  }
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
     if (dir !== undefined) {
@@ -53,10 +60,13 @@ afterEach(() => {
 });
 
 describe("xcodegen-fresh CLI integration", () => {
-  it("exits 2 (not stale exit 10) for missing arguments or non-existent project directory", () => {
+  it("exits 2 (not stale exit 10) for missing, extra, or non-existent project directory arguments", () => {
     const missingArg = spawnSync(process.execPath, [CLI_SCRIPT], { encoding: "utf8" });
     expect(missingArg.status).toBe(2);
     expect(missingArg.status).not.toBe(STALE_EXIT_CODE);
+
+    const extraArg = spawnSync(process.execPath, [CLI_SCRIPT, REPO_ROOT, "extra"], { encoding: "utf8" });
+    expect(extraArg.status).toBe(2);
 
     const missingDir = spawnSync(process.execPath, [CLI_SCRIPT, path.join(tmpdir(), "does-not-exist-snorlax-test")], {
       encoding: "utf8"
@@ -88,7 +98,31 @@ describe("xcodegen-fresh CLI integration", () => {
       expect(spawnSync(process.execPath, [CLI_SCRIPT, root], { encoding: "utf8" }).status).toBe(STALE_EXIT_CODE);
     });
 
-    it("distinguishes fresh (reuse), stale (regenerate), and checker startup failure (abort) in build-release.sh", () => {
+    it("exits 2 (not stale exit 10) when plutil cannot be executed", () => {
+      const root = makeTempProject();
+      writeFreshProject(root);
+
+      const res = spawnSync(process.execPath, [CLI_SCRIPT, root], {
+        encoding: "utf8",
+        env: { ...process.env, PATH: "" }
+      });
+      expect(res.status).toBe(2);
+      expect(res.stderr).toContain("failed to execute plutil");
+    });
+
+    it.runIf(process.geteuid?.() !== 0)("exits 2 (not stale exit 10) when project.pbxproj is unreadable", () => {
+      const root = makeTempProject();
+      writeFreshProject(root);
+      const pbxPath = path.join(root, "Snorlax.xcodeproj/project.pbxproj");
+      chmodSync(pbxPath, 0o000);
+      restoreModes.push({ filePath: pbxPath, mode: 0o644 });
+
+      const res = spawnSync(process.execPath, [CLI_SCRIPT, root], { encoding: "utf8" });
+      expect(res.status).toBe(2);
+      expect(res.stderr).toContain("failed to read");
+    });
+
+    it("distinguishes fresh (reuse), stale (regenerate), and checker failure (abort) in build-release.sh even with $ in REPO_ROOT", () => {
       const root = makeTempProject();
       writeFreshProject(root);
 
@@ -100,25 +134,35 @@ describe("xcodegen-fresh CLI integration", () => {
       const runNeedsXcodegen = (repoRoot: string) =>
         spawnSync(
           "/bin/sh",
-          ["-eu", "-c", `REGENERATE=0\nREPO_ROOT=${JSON.stringify(repoRoot)}\n${needsXcodegenFn}\nneeds_xcodegen`],
+          [
+            "-eu",
+            "-c",
+            `REGENERATE=0\n${needsXcodegenFn}\nif needs_xcodegen; then printf 'regenerate\\n'; else printf 'reuse\\n'; fi`
+          ],
           {
             cwd: root,
-            encoding: "utf8"
+            encoding: "utf8",
+            env: { ...process.env, REPO_ROOT: repoRoot }
           }
         );
 
-      // Exit 0 from checker -> needs_xcodegen returns 1 (reuse project)
-      expect(runNeedsXcodegen(REPO_ROOT).status).toBe(1);
+      // Exit 0 from checker -> reuse branch
+      const freshRun = runNeedsXcodegen(REPO_ROOT);
+      expect(freshRun.status).toBe(0);
+      expect(freshRun.stdout).toBe("reuse\n");
 
-      // Missing checker script -> startup failure must abort (> 0) with diagnostic, not return 0 (regenerate)
-      const emptyRepo = makeTempProject();
-      const startupFailure = runNeedsXcodegen(emptyRepo);
+      // Missing checker under a checkout path containing literal `$literal_var` must abort without shell expansion
+      const dollarRepo = makeTempProject("snorlax-$literal_var-");
+      const startupFailure = runNeedsXcodegen(dollarRepo);
       expect(startupFailure.status).not.toBe(0);
+      expect(startupFailure.stdout).toBe("");
       expect(startupFailure.stderr).toContain("xcodegen freshness check failed");
 
-      // Stale project -> checker exits 10 -> needs_xcodegen returns 0 (regenerate)
+      // Stale project -> checker exits 10 -> regenerate branch
       writeFileSync(path.join(root, "Snorlax/Added.swift"), "// added\n");
-      expect(runNeedsXcodegen(REPO_ROOT).status).toBe(0);
+      const staleRun = runNeedsXcodegen(REPO_ROOT);
+      expect(staleRun.status).toBe(0);
+      expect(staleRun.stdout).toBe("regenerate\n");
     });
   });
 });

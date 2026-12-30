@@ -4,7 +4,7 @@ import { STALE_EXIT_CODE, checkXcodeprojFreshness } from "./lib/xcodegen-fresh.t
 
 function main(): void {
   const projectDir = process.argv[2];
-  if (projectDir === undefined || projectDir === "") {
+  if (process.argv.length !== 3 || projectDir === undefined || projectDir === "") {
     process.stderr.write("usage: node scripts/xcodegen-fresh.ts <macos-project-dir>\n");
     process.exit(2);
   }

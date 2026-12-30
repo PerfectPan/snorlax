@@ -1,15 +1,73 @@
 import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 
 import * as z from "zod/mini";
 
 const SWIFT_SOURCE_ROOTS = ["Snorlax", "SnorlaxWidget", "Launcher", "SnorlaxKit/Tests/SnorlaxKitTests"] as const;
 
+const OPAQUE_DIRECTORY_EXTENSIONS: ReadonlySet<string> = new Set([
+  ".app",
+  ".appex",
+  ".artifactbundle",
+  ".atlas",
+  ".bundle",
+  ".dext",
+  ".docc",
+  ".dsym",
+  ".extensionkit",
+  ".framework",
+  ".htmld",
+  ".icon",
+  ".iconset",
+  ".imagecatalog",
+  ".kext",
+  ".mdimporter",
+  ".mlmodelc",
+  ".mlpackage",
+  ".mpkg",
+  ".nib",
+  ".octest",
+  ".pkg",
+  ".playground",
+  ".pluginkit",
+  ".qlgenerator",
+  ".realitycomposerpro",
+  ".rkassets",
+  ".rtfd",
+  ".savedsearch",
+  ".saver",
+  ".scnassets",
+  ".scncache",
+  ".service",
+  ".spotlight-v100",
+  ".storyboardc",
+  ".swiftcrossimport",
+  ".swiftpm",
+  ".systemextension",
+  ".xcassets",
+  ".xcclassmodel",
+  ".xcdatamodel",
+  ".xcdatamodeld",
+  ".xcframework",
+  ".xcmappingmodel",
+  ".xcodeproj",
+  ".xcplayground",
+  ".xcplaygroundpage",
+  ".xcstickers",
+  ".xctest",
+  ".xcworkspace",
+  ".xpc"
+]);
+
 export const STALE_EXIT_CODE = 10;
 
 export type XcodeprojFreshness = "fresh" | "stale";
+
+const errnoSchema = z.object({
+  code: z.string()
+});
 
 const rawObjectSchema = z.looseObject({
   isa: z.string()
@@ -41,14 +99,25 @@ const pbxFileReferenceSchema = z.object({
 type PbxGroup = z.infer<typeof pbxGroupSchema>;
 type PbxFileReference = z.infer<typeof pbxFileReferenceSchema>;
 
-type SourceTreeResolution =
+type ParentState =
   | { readonly kind: "path"; readonly absPath: string }
   | { readonly kind: "excluded-tree" }
-  | { readonly kind: "inherited-skip" }
-  | { readonly kind: "invalid" };
+  | { readonly kind: "unknown-tree" };
+
+type SourceTreeResolution = ParentState | { readonly kind: "invalid" };
 
 function compareUtf8(left: string, right: string): number {
   return Buffer.compare(Buffer.from(left, "utf8"), Buffer.from(right, "utf8"));
+}
+
+function isOpaquePackageDirectory(name: string): boolean {
+  const ext = path.extname(name).toLowerCase();
+  return ext.length > 0 && OPAQUE_DIRECTORY_EXTENSIONS.has(ext);
+}
+
+function isNotFoundError(error: unknown): boolean {
+  const parsed = errnoSchema.safeParse(error);
+  return parsed.success && parsed.data.code === "ENOENT";
 }
 
 function canonicalizeExistingDir(dirPath: string): string {
@@ -82,22 +151,22 @@ function normalizeAbsoluteAgainstProjectRoot(absEntryPath: string, realProjectRo
 }
 
 function resolveSourceTreePath(
-  parentDir: string | undefined,
+  parent: ParentState,
   projectRoot: string,
   sourceTree: string | undefined,
   entryPath: string | undefined
 ): SourceTreeResolution {
   const tree = sourceTree === undefined || sourceTree === "" ? "<group>" : sourceTree;
   if (tree === "<group>") {
-    if (parentDir === undefined) {
-      return { kind: "inherited-skip" };
+    if (parent.kind !== "path") {
+      return parent;
     }
     if (entryPath !== undefined && entryPath !== "") {
-      return { kind: "path", absPath: path.resolve(parentDir, entryPath) };
+      return { kind: "path", absPath: path.resolve(parent.absPath, entryPath) };
     }
-    return { kind: "path", absPath: parentDir };
+    return parent;
   }
-  if (tree === "SOURCE_ROOT") {
+  if (tree === "SOURCE_ROOT" || tree === "PROJECT_DIR" || tree === "SRCROOT") {
     if (entryPath !== undefined && entryPath !== "") {
       return { kind: "path", absPath: path.resolve(projectRoot, entryPath) };
     }
@@ -112,7 +181,7 @@ function resolveSourceTreePath(
   if (tree === "SDKROOT" || tree === "BUILT_PRODUCTS_DIR" || tree === "DEVELOPER_DIR") {
     return { kind: "excluded-tree" };
   }
-  return { kind: "invalid" };
+  return { kind: "unknown-tree" };
 }
 
 /**
@@ -169,22 +238,21 @@ export function parsePbxprojSwiftSources(jsonText: string, projectDir: string): 
   const out: string[] = [];
   const activeGroups = new Set<string>();
 
-  const walk = (groupId: string, parentDir: string | undefined): boolean => {
+  const walk = (groupId: string, parent: ParentState): boolean => {
     const group = groups.get(groupId);
     if (group === undefined) {
       return false;
     }
-    const baseResolution = resolveSourceTreePath(parentDir, realProjectRoot, group.sourceTree, group.path);
+    const baseResolution = resolveSourceTreePath(parent, realProjectRoot, group.sourceTree, group.path);
     if (baseResolution.kind === "invalid") {
       return false;
     }
-    const nextParentDir = baseResolution.kind === "path" ? baseResolution.absPath : undefined;
 
     activeGroups.add(groupId);
     try {
       for (const childId of group.children) {
         if (groups.has(childId)) {
-          if (activeGroups.has(childId) || !walk(childId, nextParentDir)) {
+          if (activeGroups.has(childId) || !walk(childId, baseResolution)) {
             return false;
           }
           continue;
@@ -193,11 +261,15 @@ export function parsePbxprojSwiftSources(jsonText: string, projectDir: string): 
         if (file === undefined || file.path === undefined || file.path === "") {
           return false;
         }
-        const fileResolution = resolveSourceTreePath(nextParentDir, realProjectRoot, file.sourceTree, file.path);
-        if (fileResolution.kind === "invalid") {
+        // Ignore non-Swift resources before resolving sourceTree so custom build-setting resource paths stay valid.
+        if (!file.path.endsWith(".swift")) {
+          continue;
+        }
+        const fileResolution = resolveSourceTreePath(baseResolution, realProjectRoot, file.sourceTree, file.path);
+        if (fileResolution.kind === "invalid" || fileResolution.kind === "unknown-tree") {
           return false;
         }
-        if (fileResolution.kind !== "path") {
+        if (fileResolution.kind === "excluded-tree") {
           continue;
         }
         const rel = path.relative(realProjectRoot, fileResolution.absPath).split(path.sep).join("/");
@@ -211,14 +283,14 @@ export function parsePbxprojSwiftSources(jsonText: string, projectDir: string): 
     return true;
   };
 
-  if (!walk(rootProject.mainGroup, realProjectRoot)) {
+  if (!walk(rootProject.mainGroup, { kind: "path", absPath: realProjectRoot })) {
     return undefined;
   }
 
   return out.sort(compareUtf8);
 }
 
-/** Collects project-relative `.swift` files (including symlinks) under macOS source roots in UTF-8 byte order. */
+/** Collects project-relative `.swift` files (including symlinks, skipping opaque bundles) in UTF-8 byte order. */
 export function collectDiskSwiftSources(projectDir: string): string[] {
   const realProjectRoot = canonicalizeExistingDir(projectDir);
   const out: string[] = [];
@@ -234,7 +306,9 @@ export function collectDiskSwiftSources(projectDir: string): string[] {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) {
-          enterDir(full);
+          if (!isOpaquePackageDirectory(entry.name)) {
+            enterDir(full);
+          }
         } else if (entry.isFile() && entry.name.endsWith(".swift")) {
           out.push(path.relative(realProjectRoot, full).split(path.sep).join("/"));
         } else if (entry.isSymbolicLink()) {
@@ -246,7 +320,7 @@ export function collectDiskSwiftSources(projectDir: string): string[] {
           }
           if (targetStat.isFile() && entry.name.endsWith(".swift")) {
             out.push(path.relative(realProjectRoot, full).split(path.sep).join("/"));
-          } else if (targetStat.isDirectory()) {
+          } else if (targetStat.isDirectory() && !isOpaquePackageDirectory(entry.name)) {
             enterDir(full);
           }
         }
@@ -258,7 +332,16 @@ export function collectDiskSwiftSources(projectDir: string): string[] {
 
   for (const root of SWIFT_SOURCE_ROOTS) {
     const dir = path.join(realProjectRoot, root);
-    if (existsSync(dir)) {
+    let rootStat;
+    try {
+      rootStat = statSync(dir);
+    } catch (error: unknown) {
+      if (isNotFoundError(error)) {
+        continue;
+      }
+      throw error;
+    }
+    if (rootStat.isDirectory()) {
       enterDir(dir);
     }
   }
@@ -268,29 +351,50 @@ export function collectDiskSwiftSources(projectDir: string): string[] {
 
 /**
  * Checks whether `Snorlax.xcodeproj/project.pbxproj` matches Swift sources on disk.
- * Returns `"stale"` when missing, corrupt, or out of sync; throws on environment/tool errors.
+ * Returns `"stale"` when missing, corrupt, or out of sync; throws on environment/read/tool errors.
  */
 export function checkXcodeprojFreshness(projectDir: string): XcodeprojFreshness {
-  if (!existsSync(projectDir) || !statSync(projectDir).isDirectory()) {
+  let projectStat;
+  try {
+    projectStat = statSync(projectDir);
+  } catch (error: unknown) {
+    if (isNotFoundError(error)) {
+      throw new Error(`project directory does not exist: ${projectDir}`);
+    }
+    throw error;
+  }
+  if (!projectStat.isDirectory()) {
     throw new Error(`project directory does not exist: ${projectDir}`);
   }
+
   const pbxPath = path.join(projectDir, "Snorlax.xcodeproj", "project.pbxproj");
-  if (!existsSync(pbxPath)) {
-    return "stale";
+  let pbxBytes: Buffer;
+  try {
+    pbxBytes = readFileSync(pbxPath);
+  } catch (error: unknown) {
+    if (isNotFoundError(error)) {
+      return "stale";
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`failed to read ${pbxPath}: ${detail}`);
   }
-  const converted = spawnSync("plutil", ["-convert", "json", "-o", "-", pbxPath], {
-    encoding: "utf8",
+
+  const converted = spawnSync("plutil", ["-convert", "json", "-o", "-", "-"], {
+    input: pbxBytes,
     maxBuffer: Number.POSITIVE_INFINITY,
-    stdio: ["ignore", "pipe", "pipe"]
+    stdio: ["pipe", "pipe", "pipe"]
   });
   if (converted.error !== undefined) {
     throw new Error(`failed to execute plutil: ${converted.error.message}`);
+  }
+  if (converted.signal !== null) {
+    throw new Error(`plutil terminated by signal ${converted.signal}`);
   }
   if (converted.status !== 0) {
     return "stale";
   }
 
-  const pbxSources = parsePbxprojSwiftSources(converted.stdout, projectDir);
+  const pbxSources = parsePbxprojSwiftSources(converted.stdout.toString("utf8"), projectDir);
   if (pbxSources === undefined) {
     return "stale";
   }

@@ -55,7 +55,7 @@ afterEach(() => {
 });
 
 describe("xcodegen-fresh unit", () => {
-  it("matches valid <group>, SOURCE_ROOT, SDKROOT, BUILT_PRODUCTS_DIR, and XCVersionGroup entries", () => {
+  it("matches valid <group>, SOURCE_ROOT, PROJECT_DIR, SRCROOT, SDKROOT, BUILT_PRODUCTS_DIR, and XCVersionGroup entries", () => {
     const root = makeTempDir();
     writeFiles(root, [
       "Snorlax/App.swift",
@@ -97,11 +97,11 @@ describe("xcodegen-fresh unit", () => {
         F_APP: { isa: "PBXFileReference", path: "App.swift", sourceTree: "<group>" },
         F_CHROME: { isa: "PBXFileReference", path: "WindowChrome.swift", sourceTree: "<group>" },
         F_WIDGET: { isa: "PBXFileReference", path: "SnorlaxWidget/Widget.swift", sourceTree: "SOURCE_ROOT" },
-        F_LAUNCHER: { isa: "PBXFileReference", path: "Launcher/main.swift", sourceTree: "SOURCE_ROOT" },
+        F_LAUNCHER: { isa: "PBXFileReference", path: "Launcher/main.swift", sourceTree: "PROJECT_DIR" },
         F_TEST: {
           isa: "PBXFileReference",
           path: "SnorlaxKit/Tests/SnorlaxKitTests/SampleTests.swift",
-          sourceTree: "SOURCE_ROOT"
+          sourceTree: "SRCROOT"
         },
         F_SDK: {
           isa: "PBXFileReference",
@@ -118,6 +118,67 @@ describe("xcodegen-fresh unit", () => {
     );
 
     expect(parsePbxprojSwiftSources(JSON.stringify(doc), root)).toEqual(collectDiskSwiftSources(root));
+  });
+
+  it("ignores non-Swift resources using custom sourceTree settings while rejecting unknown trees for Swift sources", () => {
+    const root = makeTempDir();
+    writeFiles(root, ["Snorlax/Main.swift", "Snorlax/Help.txt"]);
+    const validResourceDoc = makeBaseDoc(
+      {
+        F_MAIN: { isa: "PBXFileReference", path: "Snorlax/Main.swift", sourceTree: "<group>" },
+        F_HELP: { isa: "PBXFileReference", path: "Snorlax/Help.txt", sourceTree: "PROJECT_DIR" },
+        GRP_CUSTOM: {
+          isa: "PBXGroup",
+          sourceTree: "CUSTOM_ASSET_TREE",
+          children: ["F_ASSET"]
+        },
+        F_ASSET: { isa: "PBXFileReference", path: "Guide.txt", sourceTree: "<group>" }
+      },
+      ["F_MAIN", "F_HELP", "GRP_CUSTOM"]
+    );
+    expect(parsePbxprojSwiftSources(JSON.stringify(validResourceDoc), root)).toEqual(collectDiskSwiftSources(root));
+
+    const unknownSwiftDoc = makeBaseDoc(
+      {
+        F_UNKNOWN: { isa: "PBXFileReference", path: "Snorlax/Main.swift", sourceTree: "CUSTOM_ASSET_TREE" }
+      },
+      ["F_UNKNOWN"]
+    );
+    expect(parsePbxprojSwiftSources(JSON.stringify(unknownSwiftDoc), root)).toBeUndefined();
+
+    const inheritedUnknownSwiftDoc = makeBaseDoc(
+      {
+        GRP_CUSTOM: {
+          isa: "PBXGroup",
+          sourceTree: "CUSTOM_ASSET_TREE",
+          children: ["F_INHERITED_SWIFT"]
+        },
+        F_INHERITED_SWIFT: { isa: "PBXFileReference", path: "Main.swift", sourceTree: "<group>" }
+      },
+      ["GRP_CUSTOM"]
+    );
+    expect(parsePbxprojSwiftSources(JSON.stringify(inheritedUnknownSwiftDoc), root)).toBeUndefined();
+  });
+
+  it("skips opaque package directories (including symlinked bundles) while traversing ordinary symlinked source dirs and handling loops", () => {
+    const parent = makeTempDir();
+    const root = path.join(parent, "project");
+    const externalBundle = path.join(parent, "templates-dir");
+    const externalShared = path.join(parent, "shared-dir");
+
+    writeFiles(root, [
+      "Snorlax/Main.swift",
+      "Snorlax/Assets.xcassets/Ignored.swift",
+      "Snorlax/Demo.playground/Contents.swift"
+    ]);
+    writeFiles(externalBundle, ["Example.swift"]);
+    writeFiles(externalShared, ["Helper.swift"]);
+
+    symlinkSync(externalBundle, path.join(root, "Snorlax/Templates.bundle"));
+    symlinkSync(externalShared, path.join(root, "Snorlax/Shared"));
+    symlinkSync("..", path.join(root, "Snorlax/Loop"));
+
+    expect(collectDiskSwiftSources(root)).toEqual(["Snorlax/Main.swift", "Snorlax/Shared/Helper.swift"]);
   });
 
   it("normalizes <absolute> Swift references (including symlinked project roots) and rejects relative ones", () => {
