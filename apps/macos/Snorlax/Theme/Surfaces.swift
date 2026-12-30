@@ -96,7 +96,7 @@ struct FieldMeterLED: View {
     }
 }
 
-/// Restrained tonal satin badge used solely inside the topbar brand capsule, Settings sidebar/header capsules, and quota source rows.
+/// Restrained tonal satin badge used solely inside the topbar brand capsule, Settings sidebar, and quota source rows.
 struct FieldMeterKeycapBadge: View {
     enum Glyph {
         case meterBars
@@ -409,6 +409,15 @@ extension View {
 
     func fieldMeterCapSurface(isActive: Bool = false) -> some View {
         liquidGlassCapsule(prominent: isActive, interactive: true)
+    }
+
+    @ViewBuilder
+    func rollingNumericText(value: Double? = nil) -> some View {
+        if let value {
+            contentTransition(.numericText(value: value))
+        } else {
+            contentTransition(.numericText())
+        }
     }
 }
 

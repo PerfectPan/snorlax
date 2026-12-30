@@ -16,13 +16,18 @@ struct FieldMeterKeyGroup<Value: Hashable>: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var thumbNamespace
 
     var body: some View {
         let track = HStack(spacing: 2) {
             ForEach(items) { item in
                 let isActive = selection == item.value
                 Button {
-                    selection = item.value
+                    guard selection != item.value else { return }
+                    withAnimation(FieldMeterMotion.glassSlide(reduceMotion: reduceMotion)) {
+                        selection = item.value
+                    }
                 } label: {
                     Text(item.label)
                         .font(FieldMeterFont.stampBold)
@@ -66,6 +71,19 @@ struct FieldMeterKeyGroup<Value: Hashable>: View {
             .fill(FieldMeterGradient.activePill(for: colorScheme))
             .overlay(
                 Capsule()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [.white.opacity(colorScheme == .dark ? 0.34 : 1.0), .clear],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 0.75
+                    )
+                    .padding(0.75)
+                    .allowsHitTesting(false)
+            )
+            .overlay(
+                Capsule()
                     .strokeBorder(FieldMeterGradient.glassRim(for: colorScheme), lineWidth: 0.75)
                     .allowsHitTesting(false)
             )
@@ -75,6 +93,7 @@ struct FieldMeterKeyGroup<Value: Hashable>: View {
                 x: 0,
                 y: 1
             )
+            .matchedGeometryEffect(id: "activeThumb", in: thumbNamespace)
     }
 }
 
@@ -188,7 +207,7 @@ struct LiquidGlassSettingsGroup<Content: View>: View {
         VStack(alignment: .leading, spacing: 6) {
             if let title {
                 Text(title)
-                    .font(FieldMeterFont.sectionHeader)
+                    .font(FieldMeterFont.settingsSection)
                     .foregroundStyle(FieldMeterColor.inkSecondary)
                     .padding(.leading, 4)
             }
@@ -201,7 +220,7 @@ struct LiquidGlassSettingsGroup<Content: View>: View {
 
             if let footer {
                 Text(footer)
-                    .font(.system(size: 11.5))
+                    .font(FieldMeterFont.settingsFootnote)
                     .foregroundStyle(FieldMeterColor.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
@@ -242,16 +261,16 @@ struct SettingsRow<Accessory: View>: View {
             if let subtitle {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(FieldMeterFont.display(13, weight: .medium))
+                        .font(FieldMeterFont.settingsRowTitle)
                         .foregroundStyle(FieldMeterColor.inkPrimary)
                     Text(subtitle)
-                        .font(.system(size: 11.5))
+                        .font(FieldMeterFont.settingsFootnote)
                         .foregroundStyle(FieldMeterColor.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 Text(title)
-                    .font(FieldMeterFont.display(13, weight: .medium))
+                    .font(FieldMeterFont.settingsRowTitle)
                     .foregroundStyle(FieldMeterColor.inkPrimary)
                     .fixedSize(horizontal: true, vertical: false)
             }
@@ -280,7 +299,7 @@ struct SettingsLabeledInputRow<Content: View>: View {
     var body: some View {
         HStack(spacing: 12) {
             Text(label)
-                .font(FieldMeterFont.display(13, weight: .medium))
+                .font(FieldMeterFont.settingsRowTitle)
                 .foregroundStyle(FieldMeterColor.inkPrimary)
                 .frame(width: 96, alignment: .leading)
 
@@ -288,7 +307,7 @@ struct SettingsLabeledInputRow<Content: View>: View {
                 .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, FieldMeterGrid.settingsRowHorizontalPadding)
-        .padding(.vertical, 8)
+        .padding(.vertical, 6.5)
     }
 }
 

@@ -10,11 +10,11 @@ struct ConsoleView: View {
     @State private var usesOuterScroll = false
     @State private var layoutBox = ConsoleLayoutBox()
     @State private var legacyScrollerWidth: CGFloat = Self.currentLegacyScrollerWidth()
-    @State private var patchbayOverflows = false
     @State private var windowBox = ConsoleWindowBox()
     @State private var visibilityRevision: UInt64 = 0
     @FocusState private var patchbaySearchFocused: Bool
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
     init(model: MenuModel, referenceNow: Date? = nil) {
@@ -45,7 +45,7 @@ struct ConsoleView: View {
                                 deckEntry,
                                 bodyWidth: max(0, rootGeo.size.width - legacyScrollerWidth),
                                 bodyHeight: bodyHeight,
-                                minRow3Height: 240,
+                                minRow3Height: 320,
                                 expandsRow3: false
                             )
                         }
@@ -75,6 +75,9 @@ struct ConsoleView: View {
                     windowBox.window = window
                     windowBox.wasVisible = window.occlusionState.contains(.visible)
                 }
+                if referenceNow == nil {
+                    AppWindowRouter.shared.consoleWindow = window
+                }
             }
         )
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { note in
@@ -93,8 +96,18 @@ struct ConsoleView: View {
         }
         .pricingRebuildAlert(isPresented: $confirmingRebuild, model: model, pricingRebuild: pricingRebuild)
         .onAppear {
+            if referenceNow == nil {
+                AppWindowRouter.shared.registerOpenWindowHandler({ id in
+                    openWindow(id: id)
+                }, for: .console)
+            }
             model.reloadSnapshot()
             model.loadDeviceName()
+        }
+        .onDisappear {
+            if referenceNow == nil {
+                AppWindowRouter.shared.unregisterOpenWindowHandler(for: .console)
+            }
         }
     }
 
@@ -152,10 +165,11 @@ struct ConsoleView: View {
                 }
 
                 row3(deckEntry, bodyWidth: bodyWidth)
+                    // Why: keep outer-scroll height stable when filtering Patchbay.
                     .frame(
                         maxWidth: .infinity,
                         minHeight: minRow3Height,
-                        maxHeight: expandsRow3 ? .infinity : minRow3Height + 180,
+                        maxHeight: expandsRow3 ? .infinity : minRow3Height,
                         alignment: .top
                     )
             } else {
@@ -241,8 +255,7 @@ struct ConsoleView: View {
                 }
 
                 Button {
-                    NSApplication.shared.activate()
-                    openWindow(id: "settings")
+                    AppWindowRouter.shared.openSettings(using: openWindow)
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "gearshape")
@@ -484,11 +497,13 @@ struct ConsoleView: View {
         let filtered = deck.filterPatchbay(effectiveFilter)
         let total = filtered.summary
         let isFiltered = effectiveFilter.isActive
-        let scrollbarWidth: CGFloat = (filtered.rows.isEmpty || !patchbayOverflows) ? 0 : legacyScrollerWidth
+        let scrollbarWidth: CGFloat = deck.models.isEmpty ? 0 : legacyScrollerWidth
         let trailingInset: CGFloat = 8 + scrollbarWidth
-        let contentWidth = max(480, containerWidth - trailingInset)
+        let rowWidth = max(0, containerWidth - trailingInset)
+        let contentWidth = max(480, rowWidth)
         let quantizedContentWidth = max(480, (contentWidth / 16).rounded(.down) * 16)
         let columns = PatchbayColumnLayout(availableWidth: quantizedContentWidth)
+        let searchWidth = min(184, max(132, (containerWidth - 450).rounded()))
         let headerTitle = isFiltered
             ? "Model patchbay · \(filtered.rows.count)/\(deck.models.count)"
             : "Model patchbay · \(deck.models.count) model\(deck.models.count == 1 ? "" : "s")"
@@ -504,6 +519,8 @@ struct ConsoleView: View {
                 Text(headerTitle)
                     .font(FieldMeterFont.sectionHeader)
                     .foregroundStyle(FieldMeterColor.inkSecondary)
+                    .monospacedDigit()
+                    .rollingNumericText(value: Double(filtered.rows.count))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
 
@@ -561,7 +578,7 @@ struct ConsoleView: View {
                         }
                     }
                 }
-                .frame(minWidth: 132, idealWidth: 164, maxWidth: 196)
+                .frame(width: searchWidth)
             }
             .frame(height: 26)
             .background {
@@ -598,46 +615,45 @@ struct ConsoleView: View {
             }
             .padding(.trailing, trailingInset)
 
-            if deck.isDeviceBreakdownUnavailable {
-                Text("Per-device breakdown is unavailable in this snapshot.")
-                    .font(FieldMeterFont.tableRow)
-                    .foregroundStyle(FieldMeterColor.inkMuted)
-                    .padding(.vertical, 12)
-                    .padding(.trailing, trailingInset)
-                Spacer(minLength: 0)
-            } else if filtered.rows.isEmpty {
-                HStack(spacing: 10) {
-                    Text(isFiltered ? "No models match the patchbay filter." : "No models match the active filters.")
+            Group {
+                if deck.isDeviceBreakdownUnavailable {
+                    Text("Per-device breakdown is unavailable in this snapshot.")
                         .font(FieldMeterFont.tableRow)
                         .foregroundStyle(FieldMeterColor.inkMuted)
-                    if isFiltered {
-                        Button("Reset") {
-                            model.resetPatchbayFilter()
+                        .padding(.vertical, 12)
+                        .padding(.trailing, trailingInset)
+                    Spacer(minLength: 0)
+                } else if filtered.rows.isEmpty {
+                    HStack(spacing: 10) {
+                        Text(isFiltered ? "No models match the patchbay filter." : "No models match the active filters.")
+                            .font(FieldMeterFont.tableRow)
+                            .foregroundStyle(FieldMeterColor.inkMuted)
+                        if isFiltered {
+                            Button("Reset") {
+                                model.resetPatchbayFilter()
+                            }
+                            .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 8, verticalPadding: 3, expands: false))
                         }
-                        .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 8, verticalPadding: 3, expands: false))
                     }
+                    .padding(.vertical, 12)
+                    .padding(.trailing, trailingInset)
+                    Spacer(minLength: 0)
+                } else {
+                    PatchbayTableRowsView(
+                        deckKey: deckEntry.key,
+                        filter: effectiveFilter,
+                        rows: filtered.rows,
+                        columns: columns,
+                        rowWidth: rowWidth,
+                        colorScheme: colorScheme,
+                        visibilityRevision: visibilityRevision
+                    )
+                    .equatable()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .padding(.vertical, 12)
-                .padding(.trailing, trailingInset)
-                Spacer(minLength: 0)
-            } else {
-                PatchbayTableRowsView(
-                    deckKey: deckEntry.key,
-                    filter: effectiveFilter,
-                    rows: filtered.rows,
-                    columns: columns,
-                    colorScheme: colorScheme,
-                    visibilityRevision: visibilityRevision,
-                    tracksOverflow: legacyScrollerWidth > 0,
-                    onOverflowChange: { overflows in
-                        if patchbayOverflows != overflows {
-                            patchbayOverflows = overflows
-                        }
-                    }
-                )
-                .equatable()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            // Why: parent withAnimation tab transitions must not animate Patchbay row/empty swaps or scroll offsets.
+            .transaction { $0.animation = nil }
 
             // Pinned footer: Total / weighted (or Filtered / weighted)
             HStack(spacing: columns.spacing) {
@@ -647,23 +663,31 @@ struct ConsoleView: View {
                     .frame(width: columns.agentWidth, alignment: .leading)
                 Spacer(minLength: 4)
                 Text(shareFooterText)
+                    .rollingNumericText()
                     .frame(width: columns.shareWidth, alignment: .trailing)
                 Text(UsageFormat.shortTokens(total.inputTokens))
+                    .rollingNumericText()
                     .frame(width: columns.inputWidth, alignment: .trailing)
                 Text(total.inputTokens > 0 ? String(format: "%.1f%%", total.cacheHitPercent) : "—")
+                    .rollingNumericText()
                     .foregroundStyle(total.cacheHitPercent > 0 ? FieldMeterColor.signalGood : FieldMeterColor.inkPrimary)
                     .frame(width: columns.hitWidth, alignment: .trailing)
                 Text(UsageFormat.shortTokens(total.outputTokens))
+                    .rollingNumericText()
                     .frame(width: columns.outputWidth, alignment: .trailing)
                 Text(UsageFormat.compactTokensPerSecond(total.tokensPerSecond))
+                    .rollingNumericText()
                     .foregroundStyle(total.tokensPerSecond != nil ? FieldMeterColor.signalGood : FieldMeterColor.inkMuted)
                     .frame(width: columns.tpsWidth, alignment: .trailing)
                 Text(UsageFormat.groupedInt(total.requests))
+                    .rollingNumericText()
                     .frame(width: columns.reqWidth, alignment: .trailing)
                 Text(UsageFormat.compactDollar(total))
+                    .rollingNumericText()
                     .foregroundStyle(FieldMeterColor.accentCost)
                     .frame(width: columns.usdWidth, alignment: .trailing)
             }
+            .animation(referenceNow == nil ? FieldMeterMotion.readout(reduceMotion: reduceMotion) : nil, value: total)
             .font(FieldMeterFont.tableRowBold)
             .foregroundStyle(FieldMeterColor.inkPrimary)
             .monospacedDigit()
@@ -758,6 +782,7 @@ private struct ConsoleRow1View: View, Equatable {
     let deckKey: MenuModel.DeckCacheKey
     let deck: TelemetryDeck
     let onClearSolo: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.deckKey == rhs.deckKey
@@ -768,6 +793,7 @@ private struct ConsoleRow1View: View, Equatable {
             consumptionPlate
             efficiencyModule
         }
+        .animation(deckKey.exactNow == nil ? FieldMeterMotion.readout(reduceMotion: reduceMotion) : nil, value: deckKey)
     }
 
     private var consumptionPlate: some View {
@@ -813,11 +839,13 @@ private struct ConsoleRow1View: View, Equatable {
                             .tracking(-1.0)
                             .foregroundStyle(FieldMeterColor.inkPrimary)
                             .monospacedDigit()
+                            .rollingNumericText(value: Double(m.tokens))
                             .lineLimit(1)
                         Text(m.costLabel)
                             .font(FieldMeterFont.consoleCost)
                             .foregroundStyle(FieldMeterColor.accentCost)
                             .monospacedDigit()
+                            .rollingNumericText()
                             .lineLimit(1)
                     }
 
@@ -826,11 +854,13 @@ private struct ConsoleRow1View: View, Equatable {
                             .font(FieldMeterFont.stamp)
                             .foregroundStyle(FieldMeterColor.inkMuted)
                             .monospacedDigit()
+                            .rollingNumericText()
                         if m.unpricedRequests > 0 {
                             Text("· \(UsageFormat.groupedInt(m.unpricedRequests)) unp")
                                 .font(FieldMeterFont.stampBold)
                                 .foregroundStyle(FieldMeterColor.accentCost)
                                 .monospacedDigit()
+                                .rollingNumericText()
                         }
                     }
                     .lineLimit(1)
@@ -918,11 +948,13 @@ private struct ConsoleRow1View: View, Equatable {
                 .font(FieldMeterFont.microValue)
                 .foregroundStyle(valueColor)
                 .monospacedDigit()
+                .rollingNumericText()
                 .lineLimit(1)
             Text(sub)
                 .font(FieldMeterFont.stamp)
                 .foregroundStyle(FieldMeterColor.inkMuted)
                 .monospacedDigit()
+                .rollingNumericText()
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -963,6 +995,7 @@ private struct ConsoleRow1View: View, Equatable {
                             .tracking(-0.6)
                             .foregroundStyle(FieldMeterColor.inkPrimary)
                             .monospacedDigit()
+                            .rollingNumericText()
                         if m.tokensPerSecond != nil {
                             Text("t/s")
                                 .font(FieldMeterFont.stamp)
@@ -975,6 +1008,7 @@ private struct ConsoleRow1View: View, Equatable {
                         .font(FieldMeterFont.stamp)
                         .foregroundStyle(FieldMeterColor.inkMuted)
                         .monospacedDigit()
+                        .rollingNumericText()
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -998,10 +1032,12 @@ private struct ConsoleRow1View: View, Equatable {
                                 .tracking(-0.6)
                                 .foregroundStyle(FieldMeterColor.inkPrimary)
                                 .monospacedDigit()
+                                .rollingNumericText(value: deck.peakSharePercent)
                             Text(String(format: "/%.0f%%", deck.offPeakSharePercent))
                                 .font(FieldMeterFont.display(14, weight: .medium))
                                 .foregroundStyle(FieldMeterColor.inkMuted)
                                 .monospacedDigit()
+                                .rollingNumericText(value: deck.offPeakSharePercent)
                         }
                     } else {
                         Text("—")
@@ -1046,11 +1082,13 @@ private struct ConsoleRow1View: View, Equatable {
                 .tracking(-0.6)
                 .foregroundStyle(valueColor)
                 .monospacedDigit()
+                .rollingNumericText()
                 .lineLimit(1)
             Text(sub)
                 .font(FieldMeterFont.stamp)
                 .foregroundStyle(FieldMeterColor.inkMuted)
                 .monospacedDigit()
+                .rollingNumericText()
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1351,19 +1389,18 @@ private struct PatchbayTableRowsView: View, Equatable {
     let filter: PatchbayFilter
     let rows: [ModelRow]
     let columns: PatchbayColumnLayout
+    let rowWidth: CGFloat
     // Why: passed explicitly and compared in `==` so large-table `LazyVStack` rematerializes on theme/visibility changes.
     let colorScheme: ColorScheme
     let visibilityRevision: UInt64
-    let tracksOverflow: Bool
-    let onOverflowChange: (Bool) -> Void
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.deckKey == rhs.deckKey
             && lhs.filter == rhs.filter
             && lhs.columns == rhs.columns
+            && lhs.rowWidth == rhs.rowWidth
             && lhs.colorScheme == rhs.colorScheme
             && (lhs.rows.count <= 80 && rhs.rows.count <= 80 || lhs.visibilityRevision == rhs.visibilityRevision)
-            && lhs.tracksOverflow == rhs.tracksOverflow
     }
 
     private var rowStack: some View {
@@ -1385,10 +1422,7 @@ private struct PatchbayTableRowsView: View, Equatable {
     }
 
     var body: some View {
-        LegacyOverflowScrollView(
-            tracksOverflow: tracksOverflow,
-            onOverflowChange: onOverflowChange
-        ) {
+        ScrollView(.vertical, showsIndicators: true) {
             // Why: use `VStack` for bounded lists (<= 80 rows) so macOS 27 `AppKitWindow` never blanks cells;
             // switch to keyed `LazyVStack` above 80 rows so 500-model snapshots stay virtualized on open.
             Group {
@@ -1403,7 +1437,8 @@ private struct PatchbayTableRowsView: View, Equatable {
                     .id("\(colorScheme == .dark ? "dark" : "light")-\(visibilityRevision)")
                 }
             }
-            .padding(.trailing, 8)
+            .frame(width: rowWidth, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -1547,7 +1582,7 @@ private struct PatchbayRowView: View {
                 .lineLimit(1)
                 .frame(width: columns.usdWidth, alignment: .trailing)
         }
-        .padding(.vertical, 2.5)
+        .frame(height: 23)
         .background(hovering ? FieldMeterColor.rowHover : Color.clear)
         .onHover { hovering = $0 }
     }

@@ -326,6 +326,10 @@ enum FieldMeterFont {
     static let popoverMicroValue = display(12.5, weight: .semibold)
     static let tableRow = display(12, weight: .regular)
     static let tableRowBold = display(12, weight: .semibold)
+    static let settingsTitle = display(16, weight: .semibold)
+    static let settingsSection = display(12, weight: .semibold)
+    static let settingsRowTitle = display(13, weight: .medium)
+    static let settingsFootnote = display(11.5, weight: .regular)
     static let codeRow = mono(11.5, weight: .medium)
     static let brand = display(12.5, weight: .semibold)
     static let sectionHeader = display(11.5, weight: .semibold)
@@ -333,4 +337,15 @@ enum FieldMeterFont {
     static let stampBold = display(11, weight: .semibold)
     static let monoStamp = mono(11, weight: .medium)
     static let monoStampBold = mono(11, weight: .semibold)
+}
+
+/// Motion curves shared by Liquid Glass selection pills and numeric/gauge readouts.
+enum FieldMeterMotion {
+    static func glassSlide(reduceMotion: Bool) -> Animation {
+        reduceMotion ? .easeOut(duration: 0.14) : .spring(response: 0.25, dampingFraction: 0.88)
+    }
+
+    static func readout(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .snappy(duration: 0.22, extraBounce: 0)
+    }
 }

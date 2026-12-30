@@ -7,8 +7,10 @@ struct PopoverView: View {
     @ObservedObject private var pricingRebuild: PricingRebuildModel
     var referenceNow: Date?
     @State private var confirmingRebuild = false
+    @Namespace private var windowTabNamespace
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
     init(model: MenuModel, referenceNow: Date? = nil) {
@@ -63,8 +65,22 @@ struct PopoverView: View {
         .modifier(LiveAppearanceModifier(enabled: referenceNow == nil, colorScheme: model.resolvedColorScheme))
         .pricingRebuildAlert(isPresented: $confirmingRebuild, model: model, pricingRebuild: pricingRebuild)
         .onAppear {
+            if referenceNow == nil {
+                AppWindowRouter.shared.registerOpenWindowHandler({ id in
+                    openWindow(id: id)
+                }, for: .popover)
+                AppWindowRouter.shared.dismissPopoverHandler = {
+                    dismiss()
+                }
+            }
             model.reloadSnapshot()
             model.loadDeviceName()
+        }
+        .onDisappear {
+            if referenceNow == nil {
+                AppWindowRouter.shared.unregisterOpenWindowHandler(for: .popover)
+                AppWindowRouter.shared.dismissPopoverHandler = nil
+            }
         }
     }
 
@@ -199,6 +215,7 @@ struct PopoverView: View {
                 ForEach(Array(deck.popoverWindows.enumerated()), id: \.element.id) { index, row in
                     windowCell(
                         row,
+                        allWindows: deck.popoverWindows,
                         isSelected: model.popoverWindow == row.key,
                         showDivider: index < deck.popoverWindows.count - 1
                     )
@@ -254,11 +271,14 @@ struct PopoverView: View {
                     showDivider: false
                 )
             }
+            .animation(referenceNow == nil ? FieldMeterMotion.readout(reduceMotion: reduceMotion) : nil, value: activeMetrics)
         }
         .fieldMeterPlate()
+        .animation(referenceNow == nil ? FieldMeterMotion.readout(reduceMotion: reduceMotion) : nil, value: model.deviceScope)
     }
 
-    private func windowCell(_ row: ReferenceWindowRow, isSelected: Bool, showDivider: Bool) -> some View {
+    private func windowCell(_ row: ReferenceWindowRow, allWindows: [ReferenceWindowRow], isSelected: Bool, showDivider: Bool) -> some View {
+        let readoutAnimation = referenceNow == nil ? FieldMeterMotion.readout(reduceMotion: reduceMotion) : nil
         let subText: String = {
             switch row.key {
             case .today:
@@ -282,7 +302,9 @@ struct PopoverView: View {
         }()
 
         return Button {
-            model.popoverWindow = row.key
+            withAnimation(FieldMeterMotion.glassSlide(reduceMotion: reduceMotion)) {
+                model.popoverWindow = row.key
+            }
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -295,6 +317,8 @@ struct PopoverView: View {
                         .font(FieldMeterFont.tableRowBold)
                         .foregroundStyle(FieldMeterColor.accentCost)
                         .monospacedDigit()
+                        .rollingNumericText()
+                        .animation(readoutAnimation, value: allWindows)
                         .lineLimit(1)
                 }
                 Text(UsageFormat.shortTokens(row.metrics.tokens))
@@ -302,12 +326,16 @@ struct PopoverView: View {
                     .tracking(-0.6)
                     .foregroundStyle(FieldMeterColor.inkPrimary)
                     .monospacedDigit()
+                    .rollingNumericText()
+                    .animation(readoutAnimation, value: allWindows)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                 Text(subText)
                     .font(FieldMeterFont.stamp)
                     .foregroundStyle(FieldMeterColor.inkMuted)
                     .monospacedDigit()
+                    .rollingNumericText()
+                    .animation(readoutAnimation, value: allWindows)
                     .lineLimit(1)
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -316,14 +344,18 @@ struct PopoverView: View {
             .background {
                 if isSelected {
                     FieldMeterGradient.plateActive(for: colorScheme)
+                        .matchedGeometryEffect(id: "popoverWindowBg", in: windowTabNamespace)
                 } else {
                     Color.clear
                 }
             }
             .overlay(alignment: .top) {
-                Rectangle()
-                    .fill(isSelected ? FieldMeterColor.accentSignal : Color.clear)
-                    .frame(height: 2)
+                if isSelected {
+                    Rectangle()
+                        .fill(FieldMeterColor.accentSignal)
+                        .frame(height: 2)
+                        .matchedGeometryEffect(id: "popoverWindowBar", in: windowTabNamespace)
+                }
             }
             .overlay(alignment: .trailing) {
                 if showDivider {
@@ -347,11 +379,13 @@ struct PopoverView: View {
                 .font(FieldMeterFont.popoverMicroValue)
                 .foregroundStyle(valueColor)
                 .monospacedDigit()
+                .rollingNumericText()
                 .lineLimit(1)
             Text(sub)
                 .font(FieldMeterFont.stamp)
                 .foregroundStyle(FieldMeterColor.inkMuted)
                 .monospacedDigit()
+                .rollingNumericText()
                 .lineLimit(1)
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -406,12 +440,14 @@ struct PopoverView: View {
                                 .font(FieldMeterFont.stamp)
                                 .foregroundStyle(FieldMeterColor.inkMuted)
                                 .monospacedDigit()
+                                .rollingNumericText()
                                 .frame(width: 52, alignment: .trailing)
                                 .lineLimit(1)
                             Text(UsageFormat.compactDollar(row.metrics, abbreviateThousands: true))
                                 .font(FieldMeterFont.tableRowBold)
                                 .foregroundStyle(FieldMeterColor.inkPrimary)
                                 .monospacedDigit()
+                                .rollingNumericText()
                                 .frame(width: 56, alignment: .trailing)
                                 .lineLimit(1)
                         }
@@ -424,6 +460,9 @@ struct PopoverView: View {
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .fieldMeterModule(padding: EdgeInsets(top: 9, leading: FieldMeterGrid.cardInset, bottom: 9, trailing: FieldMeterGrid.cardInset))
+        .animation(referenceNow == nil ? FieldMeterMotion.readout(reduceMotion: reduceMotion) : nil, value: model.popoverWindow)
+        .animation(referenceNow == nil ? FieldMeterMotion.readout(reduceMotion: reduceMotion) : nil, value: model.deviceScope)
+        .animation(referenceNow == nil ? FieldMeterMotion.readout(reduceMotion: reduceMotion) : nil, value: deck.channels)
     }
 
     // MARK: - Bottom Keycap Bar
@@ -436,10 +475,7 @@ struct PopoverView: View {
         return GlassGroupContainer(spacing: 6) {
             ProportionalHStack(ratios: ratios, spacing: 6) {
                 Button {
-                    // Close menu bar panel and activate app before opening Console.
-                    dismiss()
-                    NSApplication.shared.activate()
-                    openWindow(id: "console")
+                    AppWindowRouter.shared.openConsole(using: openWindow, dismissPopover: { dismiss() })
                 } label: {
                     Text("Console ⌘O")
                         .lineLimit(1)
@@ -475,9 +511,7 @@ struct PopoverView: View {
                 }
 
                 Button {
-                    dismiss()
-                    NSApplication.shared.activate()
-                    openWindow(id: "settings")
+                    AppWindowRouter.shared.openSettings(using: openWindow, dismissPopover: { dismiss() })
                 } label: {
                     Text("Settings")
                         .lineLimit(1)

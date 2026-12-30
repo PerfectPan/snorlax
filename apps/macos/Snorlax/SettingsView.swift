@@ -120,7 +120,7 @@ final class LoginItemModel: ObservableObject {
 private enum SettingsMetrics {
     static let sidebarWidth: CGFloat = 196
     static let outerPadding: CGFloat = 10
-    static let headerHeight: CGFloat = 48
+    static let headerHeight: CGFloat = 44
     static let detailHorizontalPadding: CGFloat = 14
     static let detailMaxWidth: CGFloat = 640
     static let rowHorizontalPadding: CGFloat = FieldMeterGrid.settingsRowHorizontalPadding
@@ -138,6 +138,10 @@ struct SettingsView: View {
     @ObservedObject private var pairing: PairingModel
     var isOffscreenRender: Bool = false
     @State private var windowBox = SettingsWindowBox()
+    @State private var hoveredPane: SettingsPane?
+    @Namespace private var sidebarNamespace
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
     init(model: MenuModel, isOffscreenRender: Bool = false) {
@@ -165,9 +169,17 @@ struct SettingsView: View {
                 if windowBox.window !== window {
                     windowBox.window = window
                 }
+                if !isOffscreenRender {
+                    AppWindowRouter.shared.settingsWindow = window
+                }
             }
         )
         .onAppear {
+            if !isOffscreenRender {
+                AppWindowRouter.shared.registerOpenWindowHandler({ id in
+                    openWindow(id: id)
+                }, for: .settings)
+            }
             loginItem.refreshStatus()
             model.loadDeviceName()
             model.pairing.apply(status: model.snapshotStatus)
@@ -183,6 +195,9 @@ struct SettingsView: View {
             model.quotaSettings.settingsDisappeared()
         }
         .onDisappear {
+            if !isOffscreenRender {
+                AppWindowRouter.shared.unregisterOpenWindowHandler(for: .settings)
+            }
             model.pairing.settingsDisappeared()
             model.quotaSettings.settingsDisappeared()
         }
@@ -210,20 +225,6 @@ struct SettingsView: View {
     private var floatingSidebarCard: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         let cardContent = VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 7) {
-                FieldMeterKeycapBadge.brand(size: 18)
-                Text("Snorlax Settings")
-                    .font(FieldMeterFont.stampBold)
-                    .foregroundStyle(FieldMeterColor.inkMuted)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-
-            DashedRule()
-                .padding(.horizontal, 6)
-                .padding(.bottom, 2)
-
             ForEach(SettingsPane.allCases) { pane in
                 sidebarRow(pane)
             }
@@ -261,20 +262,24 @@ struct SettingsView: View {
 
     private func sidebarRow(_ pane: SettingsPane) -> some View {
         let isSelected = model.settingsPane == pane
+        let isHovered = !isSelected && hoveredPane == pane
         let rowShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         return Button {
-            model.settingsPane = pane
+            if isOffscreenRender {
+                model.settingsPane = pane
+            } else {
+                withAnimation(FieldMeterMotion.glassSlide(reduceMotion: reduceMotion)) {
+                    model.settingsPane = pane
+                }
+            }
         } label: {
             HStack(spacing: 9) {
-                FieldMeterKeycapBadge.forSettingsPane(pane, size: 22)
+                FieldMeterKeycapBadge.forSettingsPane(pane, size: 20)
                 Text(pane.title)
                     .font(FieldMeterFont.display(13, weight: isSelected ? .semibold : .medium))
                     .foregroundStyle(isSelected ? FieldMeterColor.inkPrimary : FieldMeterColor.inkSecondary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                if isSelected {
-                    FieldMeterLED(color: FieldMeterColor.accentSignal, size: 5.5, glowing: false)
-                }
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 7)
@@ -293,45 +298,51 @@ struct SettingsView: View {
                             x: 0,
                             y: 1
                         )
+                        .matchedGeometryEffect(id: "sidebarActivePill", in: sidebarNamespace)
+                } else if isHovered {
+                    rowShape.fill(FieldMeterColor.rowHover)
                 }
             }
             .contentShape(rowShape)
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            hoveredPane = hovering ? pane : (hoveredPane == pane ? nil : hoveredPane)
+        }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     // MARK: - Right Detail Column
 
     private var detailColumn: some View {
-        VStack(spacing: 0) {
-            GlassGroupContainer(spacing: 8) {
-                HStack(spacing: 8) {
-                    HStack(spacing: 6) {
-                        FieldMeterKeycapBadge.forSettingsPane(model.settingsPane, size: 20)
-                        Text(model.settingsPane.title)
-                            .font(FieldMeterFont.brand)
-                            .foregroundStyle(FieldMeterColor.inkPrimary)
-                            .lineLimit(1)
-                    }
-                    .padding(.leading, 4)
-                    .padding(.trailing, 11)
-                    .frame(height: 28)
-                    .liquidGlassCapsule(prominent: false, interactive: false)
+        let info = contextStatusInfo
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text(model.settingsPane.title)
+                    .font(FieldMeterFont.settingsTitle)
+                    .foregroundStyle(FieldMeterColor.inkPrimary)
+                    .lineLimit(1)
+                    .padding(.leading, 2)
 
-                    Spacer(minLength: 8)
+                Spacer(minLength: 8)
 
-                    contextStatusCapsule
+                HStack(spacing: 5) {
+                    FieldMeterLED(color: info.color, size: 6, glowing: false)
+                    Text(info.text)
+                        .font(FieldMeterFont.stamp)
+                        .foregroundStyle(info.textColor)
+                        .monospacedDigit()
+                        .lineLimit(1)
                 }
-                .frame(maxWidth: SettingsMetrics.detailMaxWidth)
-                .frame(maxWidth: .infinity)
             }
+            .frame(maxWidth: SettingsMetrics.detailMaxWidth)
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, SettingsMetrics.detailHorizontalPadding)
             .frame(height: SettingsMetrics.headerHeight)
             .background(WindowDragHandle())
 
             ScrollView(.vertical, showsIndicators: true) {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 11) {
                     switch model.settingsPane {
                     case .general:
                         GeneralSettingsPane(model: model, loginItem: loginItem)
@@ -348,10 +359,17 @@ struct SettingsView: View {
                 }
                 .frame(maxWidth: SettingsMetrics.detailMaxWidth, alignment: .leading)
                 .padding(.horizontal, SettingsMetrics.detailHorizontalPadding)
-                .padding(.top, 2)
-                .padding(.bottom, 18)
+                .padding(.top, 8)
+                .padding(.bottom, 14)
                 .frame(maxWidth: .infinity, alignment: .top)
             }
+            .mask(
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 8)
+                    Color.black
+                }
+            )
         }
     }
 
@@ -371,8 +389,11 @@ struct SettingsView: View {
                 : ("Unpaired", FieldMeterColor.inkMuted.opacity(0.65), FieldMeterColor.inkMuted)
         case .quotas:
             if quotas.loaded {
-                let count = quotas.targets.filter { $0.kind == .api }.count
-                return ("\(count) API slot\(count == 1 ? "" : "s")", FieldMeterColor.signalGood, FieldMeterColor.inkSecondary)
+                let enabledCliCount = QuotaCliSources.providers.filter {
+                    QuotaCliSources.isEnabled($0, in: quotas.targets)
+                }.count
+                let apiCount = quotas.targets.filter { $0.kind == .api }.count
+                return ("\(enabledCliCount) CLI · \(apiCount) API", FieldMeterColor.signalGood, FieldMeterColor.inkSecondary)
             }
             if quotas.loading {
                 return ("Loading…", FieldMeterColor.inkMuted.opacity(0.65), FieldMeterColor.inkMuted)
@@ -389,21 +410,6 @@ struct SettingsView: View {
                 ? ("Widget Ready", FieldMeterColor.signalGood, FieldMeterColor.signalGood)
                 : ("Widget Check", FieldMeterColor.accentSignal, FieldMeterColor.accentCost)
         }
-    }
-
-    private var contextStatusCapsule: some View {
-        let info = contextStatusInfo
-        return HStack(spacing: 5) {
-            FieldMeterLED(color: info.color, size: 6, glowing: false)
-            Text(info.text)
-                .font(FieldMeterFont.stampBold)
-                .foregroundStyle(info.textColor)
-                .monospacedDigit()
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 10)
-        .frame(height: 28)
-        .liquidGlassCapsule(prominent: false, interactive: false)
     }
 }
 
@@ -448,7 +454,7 @@ private struct GeneralSettingsPane: View {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Background Item")
-                            .font(FieldMeterFont.display(13, weight: .medium))
+                            .font(FieldMeterFont.settingsRowTitle)
                             .foregroundStyle(FieldMeterColor.inkPrimary)
                         HStack(spacing: 6) {
                             FieldMeterLED(
@@ -487,7 +493,7 @@ private struct GeneralSettingsPane: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 12) {
                     Text("Device Name")
-                        .font(FieldMeterFont.display(13, weight: .medium))
+                        .font(FieldMeterFont.settingsRowTitle)
                         .foregroundStyle(FieldMeterColor.inkPrimary)
                     Spacer(minLength: 8)
                     Text(model.deviceName)
@@ -530,15 +536,16 @@ private struct GeneralSettingsPane: View {
 /// Visual thumbnail selector depicting Snorlax's own Liquid Glass windows in Light, Dark, and Auto.
 private struct AppearancePickerRow: View {
     @Binding var selection: AppAppearance
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Appearance")
-                    .font(FieldMeterFont.display(13, weight: .medium))
+                    .font(FieldMeterFont.settingsRowTitle)
                     .foregroundStyle(FieldMeterColor.inkPrimary)
                 Text("Applies to Popover, Console, and Settings.")
-                    .font(.system(size: 11.5))
+                    .font(FieldMeterFont.settingsFootnote)
                     .foregroundStyle(FieldMeterColor.inkMuted)
             }
             Spacer(minLength: 10)
@@ -548,7 +555,9 @@ private struct AppearancePickerRow: View {
                         appearance: option,
                         isSelected: selection == option
                     ) {
-                        selection = option
+                        withAnimation(FieldMeterMotion.glassSlide(reduceMotion: reduceMotion)) {
+                            selection = option
+                        }
                     }
                 }
             }
@@ -755,7 +764,7 @@ private struct SyncSettingsPane: View {
                                     .textSelection(.enabled)
                             } else {
                                 Text("Uploads sanitized hourly buckets and quota snapshots only.")
-                                    .font(.system(size: 11.5))
+                                    .font(FieldMeterFont.settingsFootnote)
                                     .foregroundStyle(FieldMeterColor.inkMuted)
                             }
                             Spacer(minLength: 8)
@@ -787,7 +796,7 @@ private struct SyncSettingsPane: View {
                     footer: "The admin token is used only for this pairing and is never saved. Leaving Cloud Sync, closing Settings, finishing pairing, or unpairing clears it from memory."
                 ) {
                     SettingsLabeledInputRow(label: "Backend URL", isFocused: focusedField == .backendURL) {
-                        TextField("Backend URL", text: $pairing.backendURL, prompt: Text("https://snorlax.example.com"))
+                        TextField("Backend URL", text: $pairing.backendURL, prompt: Text("https://snorlax.example.com").font(FieldMeterFont.tableRow))
                             .font(FieldMeterFont.codeRow)
                             .foregroundStyle(FieldMeterColor.inkPrimary)
                             .textFieldStyle(.plain)
@@ -799,7 +808,7 @@ private struct SyncSettingsPane: View {
                     SettingsRowDivider()
 
                     SettingsLabeledInputRow(label: "Device Name", isFocused: focusedField == .deviceName) {
-                        TextField("Device Name", text: $pairing.deviceName, prompt: Text("my-mac"))
+                        TextField("Device Name", text: $pairing.deviceName, prompt: Text("my-mac").font(FieldMeterFont.tableRow))
                             .font(FieldMeterFont.codeRow)
                             .foregroundStyle(FieldMeterColor.inkPrimary)
                             .textFieldStyle(.plain)
@@ -811,7 +820,7 @@ private struct SyncSettingsPane: View {
                     SettingsRowDivider()
 
                     SettingsLabeledInputRow(label: "Admin Token", isFocused: focusedField == .adminToken) {
-                        SecureField("Admin Token", text: $pairing.adminToken, prompt: Text("Paste admin token"))
+                        SecureField("Admin Token", text: $pairing.adminToken, prompt: Text("Paste admin token").font(FieldMeterFont.tableRow))
                             .font(FieldMeterFont.codeRow)
                             .foregroundStyle(FieldMeterColor.inkPrimary)
                             .textFieldStyle(.plain)
@@ -827,7 +836,7 @@ private struct SyncSettingsPane: View {
                                 ProgressView()
                                     .controlSize(.small)
                                 Text("Pairing can take a couple of minutes: the first sync uploads local history.")
-                                    .font(.system(size: 11.5))
+                                    .font(FieldMeterFont.settingsFootnote)
                                     .foregroundStyle(FieldMeterColor.inkMuted)
                             } else if let notice = pairing.notice {
                                 Text(notice)
@@ -862,6 +871,14 @@ private struct SyncSettingsPane: View {
 
 // MARK: - Pane 3: Quotas
 
+private enum QuotaCliSources {
+    static let providers: [QuotaProvider] = [.codex, .agy]
+
+    static func isEnabled(_ provider: QuotaProvider, in targets: [QuotaTarget]) -> Bool {
+        targets.first(where: { $0.provider == provider })?.enabled ?? true
+    }
+}
+
 private struct QuotasSettingsPane: View {
     @ObservedObject var quotas: QuotaSettingsModel
     let deviceNameError: String?
@@ -878,7 +895,7 @@ private struct QuotasSettingsPane: View {
         Binding(
             get: {
                 guard quotas.loaded else { return false }
-                return quotas.targets.first(where: { $0.provider == provider })?.enabled ?? true
+                return QuotaCliSources.isEnabled(provider, in: quotas.targets)
             },
             set: { enabled in Task { await quotas.setCliProvider(provider, enabled: enabled) } }
         )
@@ -942,7 +959,7 @@ private struct QuotasSettingsPane: View {
                         HStack(spacing: 10) {
                             FieldMeterKeycapBadge.forProvider(target.provider, size: 20)
                             Text(fullTitle)
-                                .font(FieldMeterFont.display(12.5, weight: .medium))
+                                .font(FieldMeterFont.settingsRowTitle)
                                 .foregroundStyle(FieldMeterColor.inkPrimary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
@@ -1015,7 +1032,7 @@ private struct QuotasSettingsPane: View {
                 SettingsRowDivider()
 
                 SettingsLabeledInputRow(label: "Slot", isFocused: focusedField == .slot) {
-                    TextField("Slot", text: $quotas.slotDraft, prompt: Text("default"))
+                    TextField("Slot", text: $quotas.slotDraft, prompt: Text("default").font(FieldMeterFont.tableRow))
                         .font(FieldMeterFont.codeRow)
                         .foregroundStyle(FieldMeterColor.inkPrimary)
                         .textFieldStyle(.plain)
@@ -1039,7 +1056,7 @@ private struct QuotasSettingsPane: View {
                 SettingsRowDivider()
 
                 SettingsLabeledInputRow(label: "API Key", isFocused: focusedField == .apiKey) {
-                    SecureField("API Key", text: $quotas.apiKeyDraft, prompt: Text("Paste API key"))
+                    SecureField("API Key", text: $quotas.apiKeyDraft, prompt: Text("Paste API key").font(FieldMeterFont.tableRow))
                         .font(FieldMeterFont.codeRow)
                         .foregroundStyle(FieldMeterColor.inkPrimary)
                         .textFieldStyle(.plain)
@@ -1139,7 +1156,7 @@ private struct DiagnosticsSettingsPane: View {
                             .foregroundStyle(doctor.healthy ? FieldMeterColor.signalGood : FieldMeterColor.accentCost)
                     } else {
                         Text("Collector Doctor")
-                            .font(FieldMeterFont.display(13, weight: .medium))
+                            .font(FieldMeterFont.settingsRowTitle)
                             .foregroundStyle(FieldMeterColor.inkPrimary)
                     }
 
@@ -1237,7 +1254,7 @@ private struct DiagnosticsSettingsPane: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text("Container")
-                    .font(FieldMeterFont.display(13, weight: .medium))
+                    .font(FieldMeterFont.settingsRowTitle)
                     .foregroundStyle(FieldMeterColor.inkPrimary)
                 Text(model.appGroupDetail)
                     .font(FieldMeterFont.codeRow)
