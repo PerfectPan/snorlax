@@ -6,6 +6,7 @@ Visual design tokens and component rules live in [`DESIGN.md`](../../DESIGN.md).
 ## Layout
 
 - `project.yml` — XcodeGen spec. Targets `Snorlax` (macOS 14+, `LSUIElement`, bundle id `io.github.perfectpan.snorlax`), `SnorlaxWidget`, and logic tests `SnorlaxKitTests`.
+- `Base.xcconfig` — Shared Xcode configuration setting an empty default `DEVELOPMENT_TEAM` and optionally including gitignored `Local.xcconfig`.
 - `Snorlax/` — SwiftUI `MenuBarExtra` popover (`PopoverView`), `Window("Snorlax", id: "console")` Telemetry Console (`ConsoleView`), standalone `Window("Settings", id: "settings")` Liquid Glass Settings window (`SettingsView`), 4-layer theme directory `Theme/` (`Tokens`, `Surfaces`, `Controls`, `WindowChrome`), charts (`FieldMeterCharts`), and fluid full-width `UsageHeatmapView`. Not sandboxed. Launch never enables `SMAppService` on its own; when Launch at login is already enabled, launch reloads the agent once if the bundle path, plist content, or build version changed.
 - `SnorlaxWidget/` — WidgetKit extension, bundle id `io.github.perfectpan.snorlax.widget`, sandboxed. Kind `io.github.perfectpan.snorlax.usage`.
 - `SnorlaxKit/` — generated Codable types, snapshot loading, `TelemetryDeck` cross-filtering/metrics, formatting, the collector client, pairing, the directory watcher, and the App Group copy. `swift test` runs here.
@@ -48,11 +49,11 @@ Build a signed Release bundle with `MARKETING_VERSION` from `packages/collector/
 ./apps/macos/build-release.sh --team <TEAM_ID> --install
 ```
 
-When `/Applications/Snorlax.app` (or `DerivedData/Build/Products/Release/Snorlax.app`) is already signed with your team, `--team` can be omitted and the script reuses its `TeamIdentifier`. On launch, if Launch at login was already enabled, Snorlax automatically re-registers its agent from the installed bundle.
+When `DEVELOPMENT_TEAM = <TEAM_ID>` is set in `apps/macos/Local.xcconfig` (or `/Applications/Snorlax.app` or `DerivedData/Build/Products/Release/Snorlax.app` is already signed with your team), `--team` can be omitted and the script uses that team. On launch, if Launch at login was already enabled, Snorlax automatically re-registers its agent from the installed bundle.
 
 ## Local verification (no Apple ID)
 
-`project.yml` uses Automatic signing and an empty team. A compile without an Apple ID overrides signing:
+`project.yml` and `Base.xcconfig` use Automatic signing with an empty default team. A compile without an Apple ID overrides signing:
 
 ```bash
 cd apps/macos

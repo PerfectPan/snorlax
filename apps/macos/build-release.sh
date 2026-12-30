@@ -10,7 +10,6 @@ REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)
 DEST="/Applications/Snorlax.app"
 TEAM="${DEVELOPMENT_TEAM:-}"
 INSTALL=0
-REGENERATE=0
 AD_HOC=0
 
 usage() {
@@ -18,11 +17,11 @@ usage() {
 Usage: apps/macos/build-release.sh [options]
 
 Options:
-  --team <ID>     Apple Development Team ID (defaults to DEVELOPMENT_TEAM or existing signed app's TeamIdentifier)
+  --team <ID>     Apple Development Team ID (defaults to DEVELOPMENT_TEAM, Local.xcconfig, or existing signed app's TeamIdentifier)
   --ad-hoc        Build with ad-hoc signing (cannot use App Group / SMAppService; incompatible with --install)
   --install       Quit running Snorlax, install to /Applications/Snorlax.app (or --dest), and relaunch
   --dest <path>   Install destination for --install (default: /Applications/Snorlax.app)
-  --regenerate    Force running xcodegen generate before building
+  --regenerate    Regenerate Snorlax.xcodeproj before building (default; kept for compatibility)
   -h, --help      Show this help
 EOF
 }
@@ -30,7 +29,7 @@ EOF
 while [ $# -gt 0 ]; do
   case "$1" in
     --team)
-      [ $# -ge 2 ] || { echo "error: --team requires a value" >&2; exit 2; }
+      [ $# -ge 2 ] && [ -n "$2" ] || { echo "error: --team requires a non-empty value" >&2; exit 2; }
       TEAM="$2"
       shift 2
       ;;
@@ -43,12 +42,11 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     --dest)
-      [ $# -ge 2 ] || { echo "error: --dest requires a value" >&2; exit 2; }
+      [ $# -ge 2 ] && [ -n "$2" ] || { echo "error: --dest requires a non-empty value" >&2; exit 2; }
       DEST="$2"
       shift 2
       ;;
     --regenerate)
-      REGENERATE=1
       shift
       ;;
     -h|--help)
@@ -68,6 +66,24 @@ if [ "$AD_HOC" -eq 1 ] && [ "$INSTALL" -eq 1 ]; then
   exit 2
 fi
 
+case "$DEST" in
+  /*) ;;
+  *) DEST="$PWD/$DEST" ;;
+esac
+
+detect_xcconfig_team() {
+  [ -f "$SCRIPT_DIR/Local.xcconfig" ] || return 1
+  settings=$(xcodebuild -project "$SCRIPT_DIR/Snorlax.xcodeproj" -target Snorlax -configuration Release -showBuildSettings 2>/dev/null) || return 1
+  found=$(printf '%s\n' "$settings" \
+    | sed -n 's/^[[:space:]]*DEVELOPMENT_TEAM =[[:space:]]*\(.*[^[:space:]]\)[[:space:]]*$/\1/p' \
+    | head -n 1)
+  if [ -n "$found" ]; then
+    printf '%s\n' "$found"
+    return 0
+  fi
+  return 1
+}
+
 detect_team() {
   for candidate in "$DEST" "$SCRIPT_DIR/DerivedData/Build/Products/Release/Snorlax.app"; do
     if [ -d "$candidate" ]; then
@@ -81,15 +97,6 @@ detect_team() {
   return 1
 }
 
-if [ "$AD_HOC" -eq 0 ] && [ -z "$TEAM" ]; then
-  TEAM=$(detect_team || true)
-  if [ -z "$TEAM" ]; then
-    echo "error: no DEVELOPMENT_TEAM set and no signed Snorlax.app found to reuse TeamIdentifier from" >&2
-    echo "Pass --team <TEAM_ID> or set DEVELOPMENT_TEAM=<TEAM_ID> (or use --ad-hoc for a local unsigned build)." >&2
-    exit 1
-  fi
-fi
-
 MARKETING_VERSION=$(node -p "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8')).version" "$REPO_ROOT/packages/collector/package.json")
 BUILD_VERSION=$(git -C "$REPO_ROOT" rev-list --count HEAD 2>/dev/null || echo 1)
 
@@ -99,10 +106,16 @@ if ! command -v xcodegen >/dev/null 2>&1; then
   echo "error: xcodegen is required to generate Snorlax.xcodeproj" >&2
   exit 1
 fi
-if [ "$REGENERATE" -eq 1 ] || [ ! -f Snorlax.xcodeproj/xcshareddata/xcschemes/Snorlax.xcscheme ] || ! plutil -extract rootObject raw Snorlax.xcodeproj/project.pbxproj >/dev/null 2>&1; then
-  rm -f .xcodegen-cache
+xcodegen generate
+
+if [ "$AD_HOC" -eq 0 ] && [ -z "$TEAM" ]; then
+  TEAM=$(detect_xcconfig_team || detect_team || true)
+  if [ -z "$TEAM" ]; then
+    echo "error: no DEVELOPMENT_TEAM set and no signed Snorlax.app found to reuse TeamIdentifier from" >&2
+    echo "Pass --team <TEAM_ID>, set DEVELOPMENT_TEAM=<TEAM_ID>, or write 'DEVELOPMENT_TEAM = <TEAM_ID>' to apps/macos/Local.xcconfig (or use --ad-hoc for a local unsigned build)." >&2
+    exit 1
+  fi
 fi
-xcodegen generate --use-cache --cache-path .xcodegen-cache
 
 echo "Building Snorlax.app (version $MARKETING_VERSION, build $BUILD_VERSION)..."
 
