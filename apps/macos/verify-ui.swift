@@ -589,6 +589,13 @@ private func runLiveCapture(outDir: URL) throws {
               w >= 400, h >= 100 else {
             continue
         }
+        let name = (entry[kCGWindowName as String] as? String) ?? ""
+        let layer = (entry[kCGWindowLayer as String] as? Int) ?? 0
+        let isOnscreen = (entry[kCGWindowIsOnscreen as String] as? Bool) ?? false
+        // Why: skip SwiftUI's offscreen untitled layer-0 helper window while keeping titled windows and layer-101 popover.
+        guard isOnscreen || !name.isEmpty || layer != 0 else {
+            continue
+        }
         targets.append((wid, Int(w.rounded()), Int(h.rounded())))
     }
     guard !targets.isEmpty else {

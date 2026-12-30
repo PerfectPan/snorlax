@@ -13,6 +13,7 @@ struct ConsoleView: View {
     @State private var patchbayOverflows = false
     @FocusState private var patchbaySearchFocused: Bool
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.colorScheme) private var colorScheme
 
     init(model: MenuModel, referenceNow: Date? = nil) {
         self.model = model
@@ -562,6 +563,7 @@ struct ConsoleView: View {
                 deck: deck,
                 soloAgent: model.soloAgent,
                 legacyScrollerWidth: legacyScrollerWidth,
+                colorScheme: colorScheme,
                 onToggleSolo: { model.toggleSoloAgent($0) }
             )
             .equatable()
@@ -1214,15 +1216,17 @@ private struct ConsoleLeftRackView: View, Equatable {
     let deck: TelemetryDeck
     let soloAgent: String?
     let legacyScrollerWidth: CGFloat
+    // Why: passed explicitly and included in `==` so `.equatable()` redraws the inline `Canvas` on theme switches.
+    let colorScheme: ColorScheme
     let onToggleSolo: (String) -> Void
     @State private var channelsOverflows = false
     @State private var devicesOverflows = false
-    @Environment(\.colorScheme) private var colorScheme
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.deckKey == rhs.deckKey
             && lhs.soloAgent == rhs.soloAgent
             && lhs.legacyScrollerWidth == rhs.legacyScrollerWidth
+            && lhs.colorScheme == rhs.colorScheme
     }
 
     var body: some View {
@@ -1284,7 +1288,8 @@ private struct ConsoleLeftRackView: View, Equatable {
                         }
                     }
                 ) {
-                    LazyVStack(spacing: 3) {
+                    // Why: `VStack` avoids macOS 27 `AppKitWindow` blanking `LazyVStack` rows after theme switches or order-out.
+                    VStack(spacing: 3) {
                         ForEach(Array(deck.channels.enumerated()), id: \.element.id) { index, row in
                             let isSolo = soloAgent == row.agentId
                             VStack(spacing: 3) {
@@ -1365,7 +1370,8 @@ private struct ConsoleLeftRackView: View, Equatable {
                     .foregroundStyle(FieldMeterColor.inkMuted)
                     .padding(.vertical, 4)
             } else {
-                let deviceRowsContent = LazyVStack(spacing: 3) {
+                // Why: `VStack` avoids macOS 27 `AppKitWindow` blanking `LazyVStack` rows after theme switches or order-out.
+                let deviceRowsContent = VStack(spacing: 3) {
                     ForEach(Array(deck.devices.enumerated()), id: \.element.id) { index, dev in
                         VStack(spacing: 3) {
                             HStack(spacing: 6) {
@@ -1470,7 +1476,9 @@ private struct PatchbayTableRowsView: View, Equatable {
             tracksOverflow: tracksOverflow,
             onOverflowChange: onOverflowChange
         ) {
-            LazyVStack(spacing: 0) {
+            // Why: `VStack` avoids macOS 27 `AppKitWindow` blanking `LazyVStack` rows after theme switches or order-out;
+            // trade-off is eager layout on horizontal resize steps (quantized at 16pt) when hundreds of models exist.
+            VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     PatchbayRowView(
                         row: row,

@@ -348,6 +348,8 @@ struct SettingsView: View {
 
                     contextStatusCapsule
                 }
+                .frame(maxWidth: SettingsMetrics.detailMaxWidth)
+                .frame(maxWidth: .infinity)
             }
             .padding(.horizontal, SettingsMetrics.detailHorizontalPadding)
             .frame(height: SettingsMetrics.headerHeight)
@@ -1291,12 +1293,14 @@ private struct DiagnosticsSettingsPane: View {
                 Text("Group ID")
                     .font(FieldMeterFont.display(13, weight: .medium))
                     .foregroundStyle(FieldMeterColor.inkPrimary)
+                    .fixedSize(horizontal: true, vertical: false)
                 Spacer(minLength: 8)
                 Text(model.appGroupIdentifier)
                     .font(FieldMeterFont.codeRow)
                     .foregroundStyle(FieldMeterColor.inkSecondary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.trailing)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(model.appGroupIdentifier)
                     .textSelection(.enabled)
             }
             .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
