@@ -26,8 +26,8 @@ const config: KnipConfig = {
       ignoreDependencies: ['wrangler']
     },
     scripts: {
-      // Ad-hoc measurement entry point, run directly with tsx.
-      entry: ['measure-scan.ts']
+      // Ad-hoc measurement and xcodegen freshness entry points, run directly with Node.
+      entry: ['measure-scan.ts', 'xcodegen-fresh.ts']
     }
   }
 };

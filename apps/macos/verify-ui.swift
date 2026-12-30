@@ -979,17 +979,23 @@ struct VerifyUI {
             colorScheme: .light,
             outputURL: outDir.appendingPathComponent("10-light-settings-quotas-720x540.png"),
             settleSeconds: 0.1,
-            waitUntil: { !populatedModel.quotaSettings.loading && populatedModel.quotaSettings.loaded }
+            waitUntil: {
+                !populatedModel.quotaSettings.loading
+                    && (populatedModel.quotaSettings.loaded || populatedModel.quotaSettings.loadError != nil)
+            }
         )
         guard populatedModel.quotaSettings.loaded,
               !populatedModel.quotaSettings.loading,
+              populatedModel.quotaSettings.loadError == nil,
               populatedModel.quotaSettings.targets.contains(where: { $0.kind == .cli }),
               populatedModel.quotaSettings.targets.contains(where: {
                   $0.kind == .api && $0.provider == .deepseek && $0.slot == "default" && $0.hasKey
               }) else {
-            throw VerifyError.message("10-light-settings-quotas-720x540.png: expected populated CLI + configured deepseek/default API quota targets")
+            throw VerifyError.message(
+                "10-light-settings-quotas-720x540.png: expected populated CLI + configured deepseek/default API quota targets (loadError: \(populatedModel.quotaSettings.loadError ?? "none"))"
+            )
         }
-        // Use a fresh model so `loadError` starts nil and `waitUntil` observes this view's own `load()` completion.
+        // Use a fresh model so `loadError` and `deviceNameError` start nil and `waitUntil` observes both requests completing.
         let unavailableModel = MenuModel(enableHostEffects: false)
         unavailableModel.settingsPane = .quotas
         unavailableModel.setAppearance(.dark)
@@ -1000,14 +1006,18 @@ struct VerifyUI {
             colorScheme: .dark,
             outputURL: outDir.appendingPathComponent("12-dark-settings-quotas-unavailable-720x540.png"),
             settleSeconds: 0.1,
-            waitUntil: { !unavailableModel.quotaSettings.loading && unavailableModel.quotaSettings.loadError != nil }
+            waitUntil: {
+                !unavailableModel.quotaSettings.loading
+                    && unavailableModel.quotaSettings.loadError != nil
+                    && unavailableModel.deviceNameError != nil
+            }
         )
         guard !unavailableModel.quotaSettings.loaded,
               !unavailableModel.quotaSettings.loading,
-              unavailableModel.quotaSettings.loadError != nil else {
-            throw VerifyError.message("12-dark-settings-quotas-unavailable-720x540.png: expected unavailable quota error state")
+              let quotaError = unavailableModel.quotaSettings.loadError,
+              unavailableModel.deviceNameError == quotaError else {
+            throw VerifyError.message("12-dark-settings-quotas-unavailable-720x540.png: expected matching unavailable status and quota error state")
         }
-        model.settingsPane = .general
 
         try makeSnapshot(base: baseData, quotas: [zhipu, codexWarning, deepseekMultiCurrency, agyError]).write(to: snapshotURL)
         let edgeModel = MenuModel(enableHostEffects: false)
