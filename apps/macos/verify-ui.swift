@@ -516,7 +516,13 @@ private func assertConsoleOuterRails(_ bmp: Bitmap, name: String, colorScheme: C
     print("ok [\(name)] console outer rails: \(rowBands.count) row bands aligned at x=\(expectedLeft)/\(expectedRight) (±1px)")
 }
 
-private func assertSettingsGeometry(_ bmp: Bitmap, name: String, colorScheme: ColorScheme) throws {
+private func assertSettingsGeometry(
+    _ bmp: Bitmap,
+    name: String,
+    colorScheme: ColorScheme,
+    expectedCardCount: Int,
+    allowsVerticalOverflow: Bool = false
+) throws {
     guard bmp.width == 1440, bmp.height == 1080 else {
         throw VerifyError.message("\(name): expected 1440x1080px (720x540pt @2x), got \(bmp.width)x\(bmp.height)px")
     }
@@ -533,35 +539,71 @@ private func assertSettingsGeometry(_ bmp: Bitmap, name: String, colorScheme: Co
         throw VerifyError.message("\(name): floating sidebar borders misaligned (left=\(sideLeftX) expected 20±2, right=\(sideRightX) expected 411±2)")
     }
 
-    // 2. Inset-grouped fieldMeterPlate() cards inside detail pane aligned at left x ≈ 440 and right x ≈ 1411
+    // 2. Inset-grouped fieldMeterPlate() cards inside detail pane aligned at left x ≈ 440 and consistent right rail.
+    // Scan wide ranges so an inward-displaced card is caught rather than silently omitted from `cardBands`.
     let expectedLeft = 440
-    let expectedRight = bmp.width - 29
-    let searchLeft = 428...454
-    let searchRight = (bmp.width - 42)...(bmp.width - 16)
+    let legacyScrollerPx = Int((NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) * 2).rounded())
+    let usesLegacyGutter = allowsVerticalOverflow && NSScroller.preferredScrollerStyle == .legacy
+    let expectedRightCandidates = usesLegacyGutter
+        ? [bmp.width - 29 - legacyScrollerPx]
+        : [bmp.width - 29]
+    let wideLeft = 416...700
+    let wideRight = 701...(bmp.width - 8)
     var borderRows: [Int] = []
     for y in 96..<(bmp.height - 20) {
-        let hasLeft = searchLeft.contains { bmp.isCardBorder(x: $0, y: y, palette: palette) }
-        let hasRight = searchRight.contains { bmp.isCardBorder(x: $0, y: y, palette: palette) }
+        let hasLeft = wideLeft.contains { bmp.isCardBorder(x: $0, y: y, palette: palette) }
+        let hasRight = wideRight.contains { bmp.isCardBorder(x: $0, y: y, palette: palette) }
         if hasLeft && hasRight {
             borderRows.append(y)
         }
     }
     let cardBands = groupContiguous(borderRows, maxGap: 2).filter { $0.end - $0.start + 1 >= 44 }
-    guard !cardBands.isEmpty else {
-        throw VerifyError.message("\(name): expected >= 1 grouped card band in detail pane, found 0")
+    guard cardBands.count == expectedCardCount else {
+        throw VerifyError.message("\(name): expected \(expectedCardCount) grouped card band(s) in detail pane, found \(cardBands.count)")
     }
+    var referenceRight: Int?
     for (idx, band) in cardBands.enumerated() {
         let interior = (band.start + 16)...(band.end - 16)
         guard interior.lowerBound <= interior.upperBound else { continue }
-        guard let lx = verticalBorderColumn(in: bmp, xRange: searchLeft, yRange: interior, palette: palette, minFraction: 0.70),
-              let rx = verticalBorderColumn(in: bmp, xRange: searchRight, yRange: interior, palette: palette, minFraction: 0.70) else {
+        guard let lx = verticalBorderColumn(in: bmp, xRange: wideLeft, yRange: interior, palette: palette, minFraction: 0.70),
+              let rx = verticalBorderColumn(in: bmp, xRange: wideRight, yRange: interior, palette: palette, minFraction: 0.70) else {
             throw VerifyError.message("\(name): could not locate grouped card borders in band \(idx) (y=\(band.start)...\(band.end))")
         }
-        guard abs(lx - expectedLeft) <= 2, abs(rx - expectedRight) <= 2 else {
-            throw VerifyError.message("\(name): grouped card band \(idx) misaligned (left=\(lx) expected \(expectedLeft)±2, right=\(rx) expected \(expectedRight)±2)")
+        guard abs(lx - expectedLeft) <= 2, expectedRightCandidates.contains(where: { abs(rx - $0) <= 2 }) else {
+            throw VerifyError.message(
+                "\(name): grouped card band \(idx) misaligned (left=\(lx) expected \(expectedLeft)±2, right=\(rx) expected \(expectedRightCandidates)±2)"
+            )
+        }
+        if let ref = referenceRight {
+            guard abs(rx - ref) <= 2 else {
+                throw VerifyError.message("\(name): grouped card band \(idx) right rail \(rx) drifted from band 0 right rail \(ref) (±2px)")
+            }
+        } else {
+            referenceRight = rx
         }
     }
-    print("ok [\(name)] settings geometry: sidebar x=\(sideLeftX)/\(sideRightX), \(cardBands.count) card band(s) aligned at x=\(expectedLeft)/\(expectedRight) (±2px)")
+    print("ok [\(name)] settings geometry: sidebar x=\(sideLeftX)/\(sideRightX), \(cardBands.count) card band(s) aligned at x=\(expectedLeft)/\(referenceRight ?? (bmp.width - 29)) (±2px)")
+}
+
+private struct FixtureCollectorRunner: ProcessRunning {
+    let fixturesDirectory: URL
+
+    func run(executable: URL, arguments: [String], stdin: Data?, timeout: Duration) async throws -> ProcessOutput {
+        let filename: String? = {
+            guard let command = arguments.first else { return nil }
+            switch command {
+            case "quota": return "quota-result.json"
+            case "status": return "status.json"
+            case "doctor": return "doctor.json"
+            default: return nil
+            }
+        }()
+        guard let filename else {
+            return ProcessOutput(status: 1, stdout: Data(), stderr: Data("unsupported fixture command".utf8))
+        }
+        let data = try Data(contentsOf: fixturesDirectory.appendingPathComponent(filename))
+        return ProcessOutput(status: 0, stdout: data, stderr: Data())
+    }
 }
 
 private func iso(_ date: Date) -> String {
@@ -909,15 +951,40 @@ struct VerifyUI {
             outputURL: outDir.appendingPathComponent("08-light-settings-general-720x540.png"),
             settleSeconds: 0.45
         )
-        model.settingsPane = .quotas
+        let fixturesDir = fixtureURL.deletingLastPathComponent()
+        let populatedModel = MenuModel(
+            enableHostEffects: false,
+            client: CollectorClient(
+                executable: URL(fileURLWithPath: "/usr/bin/true"),
+                runner: FixtureCollectorRunner(fixturesDirectory: fixturesDir)
+            )
+        )
+        populatedModel.settingsPane = .quotas
+        populatedModel.setAppearance(.auto)
         let lightSettingsQuotas = try captureBitmap(
-            view: SettingsView(model: model, isOffscreenRender: true),
+            view: SettingsView(model: populatedModel, isOffscreenRender: true),
             width: 720,
             height: 540,
             colorScheme: .light,
             outputURL: outDir.appendingPathComponent("10-light-settings-quotas-720x540.png"),
+            settleSeconds: 0.5
+        )
+        guard populatedModel.quotaSettings.loaded && !populatedModel.quotaSettings.targets.isEmpty else {
+            throw VerifyError.message("10-light-settings-quotas-720x540.png: expected populated quota fixture to finish loading")
+        }
+        model.settingsPane = .quotas
+        model.setAppearance(.dark)
+        let darkSettingsQuotasUnavailable = try captureBitmap(
+            view: SettingsView(model: model, isOffscreenRender: true),
+            width: 720,
+            height: 540,
+            colorScheme: .dark,
+            outputURL: outDir.appendingPathComponent("12-dark-settings-quotas-unavailable-720x540.png"),
             settleSeconds: 0.45
         )
+        guard !model.quotaSettings.loaded && model.quotaSettings.loadError != nil else {
+            throw VerifyError.message("12-dark-settings-quotas-unavailable-720x540.png: expected unavailable quota error state")
+        }
         model.settingsPane = .general
 
         try makeSnapshot(base: baseData, quotas: [zhipu, codexWarning, deepseekMultiCurrency, agyError]).write(to: snapshotURL)
@@ -937,13 +1004,14 @@ struct VerifyUI {
         try assertPopoverGeometry(darkPopover4, name: "02-dark-popover-4dials-edge-7d.png", colorScheme: .dark)
         try assertConsoleOuterRails(darkConsoleMin, name: "03-dark-console-min-1080x740.png", colorScheme: .dark)
         try assertConsoleOuterRails(darkConsoleDefault, name: "04-dark-console-1200x820.png", colorScheme: .dark)
-        try assertSettingsGeometry(darkSettingsGeneral, name: "05-dark-settings-general-720x540.png", colorScheme: .dark)
+        try assertSettingsGeometry(darkSettingsGeneral, name: "05-dark-settings-general-720x540.png", colorScheme: .dark, expectedCardCount: 3)
         try assertPopoverGeometry(lightPopover3, name: "06-light-popover-3dials-today.png", colorScheme: .light)
         try assertConsoleOuterRails(lightConsoleDefault, name: "07-light-console-1200x820.png", colorScheme: .light)
-        try assertSettingsGeometry(lightSettingsGeneral, name: "08-light-settings-general-720x540.png", colorScheme: .light)
-        try assertSettingsGeometry(darkSettingsSync, name: "09-dark-settings-sync-720x540.png", colorScheme: .dark)
-        try assertSettingsGeometry(lightSettingsQuotas, name: "10-light-settings-quotas-720x540.png", colorScheme: .light)
-        try assertSettingsGeometry(darkSettingsDiagnostics, name: "11-dark-settings-diagnostics-720x540.png", colorScheme: .dark)
+        try assertSettingsGeometry(lightSettingsGeneral, name: "08-light-settings-general-720x540.png", colorScheme: .light, expectedCardCount: 3)
+        try assertSettingsGeometry(darkSettingsSync, name: "09-dark-settings-sync-720x540.png", colorScheme: .dark, expectedCardCount: 2)
+        try assertSettingsGeometry(lightSettingsQuotas, name: "10-light-settings-quotas-720x540.png", colorScheme: .light, expectedCardCount: 3, allowsVerticalOverflow: true)
+        try assertSettingsGeometry(darkSettingsDiagnostics, name: "11-dark-settings-diagnostics-720x540.png", colorScheme: .dark, expectedCardCount: 2)
+        try assertSettingsGeometry(darkSettingsQuotasUnavailable, name: "12-dark-settings-quotas-unavailable-720x540.png", colorScheme: .dark, expectedCardCount: 4, allowsVerticalOverflow: true)
         print("verify-ui: all pixel-rail assertions passed.")
     }
 }

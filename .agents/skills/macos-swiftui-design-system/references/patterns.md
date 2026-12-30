@@ -190,15 +190,7 @@ private struct LiquidGlassCapsuleModifier: ViewModifier {
             Capsule()
                 .fill(prominent ? ThemeGradient.primaryCap : ThemeGradient.plate(for: colorScheme))
         )
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            backing.glassEffect(.regular.interactive(interactive), in: Capsule())
-        } else {
-            backing
-        }
-        #else
-        backing
-        #endif
+        backing.optionalGlassEffect(in: Capsule(), interactive: interactive)
     }
 }
 
@@ -230,6 +222,23 @@ private struct SurfacePlateModifier: ViewModifier {
 }
 
 extension View {
+    @ViewBuilder
+    func optionalGlassEffect<S: Shape>(in shape: S, interactive: Bool? = nil) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            if let interactive {
+                glassEffect(.regular.interactive(interactive), in: shape)
+            } else {
+                glassEffect(.regular, in: shape)
+            }
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+
     func liquidGlassCapsule(prominent: Bool = false, interactive: Bool = true) -> some View {
         modifier(LiquidGlassCapsuleModifier(prominent: prominent, interactive: interactive))
     }
@@ -284,7 +293,20 @@ struct WindowBackdropView: NSViewRepresentable {
     }
 }
 
-struct HiddenTitlebarWindowConfigurator: NSViewRepresentable {
+private struct LivePreferredColorSchemeModifier: ViewModifier {
+    let enabled: Bool
+    let colorScheme: ColorScheme
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.preferredColorScheme(colorScheme)
+        } else {
+            content
+        }
+    }
+}
+
+private struct HiddenTitlebarWindowConfigurator: NSViewRepresentable {
     let toolbarIdentifier: NSToolbar.Identifier
     let colorScheme: ColorScheme
     let applyAppearance: Bool
@@ -329,6 +351,36 @@ struct HiddenTitlebarWindowConfigurator: NSViewRepresentable {
             super.viewDidMoveToWindow()
             if let window, let config { HiddenTitlebarWindowConfigurator.configure(window, with: config) }
         }
+    }
+}
+
+extension View {
+    func hiddenTitlebarWindowChrome(
+        toolbarId: String,
+        colorScheme: ColorScheme,
+        isLive: Bool
+    ) -> some View {
+        ignoresSafeArea(.container, edges: .top)
+            .modifier(LivePreferredColorSchemeModifier(enabled: isLive, colorScheme: colorScheme))
+            .background(
+                HiddenTitlebarWindowConfigurator(
+                    toolbarIdentifier: NSToolbar.Identifier(toolbarId),
+                    colorScheme: colorScheme,
+                    applyAppearance: isLive
+                )
+            )
+            .background {
+                if isLive {
+                    ZStack {
+                        WindowBackdropView(material: .underWindowBackground)
+                        ThemeColor.chassisBg.opacity(0.76)
+                    }
+                    .ignoresSafeArea()
+                } else {
+                    ThemeColor.chassisBg
+                        .ignoresSafeArea()
+                }
+            }
     }
 }
 ```

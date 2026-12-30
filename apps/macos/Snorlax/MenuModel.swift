@@ -99,7 +99,7 @@ final class MenuModel: ObservableObject {
         let timeZoneId: String
     }
 
-    init(enableHostEffects: Bool = true, appearanceStore: AppearanceStore? = nil) {
+    init(enableHostEffects: Bool = true, appearanceStore: AppearanceStore? = nil, client: CollectorClient? = nil) {
         self.enableHostEffects = enableHostEffects
         let store = appearanceStore ?? (enableHostEffects ? UserDefaultsAppearanceStore() : InMemoryAppearanceStore())
         self.appearanceStore = store
@@ -107,7 +107,7 @@ final class MenuModel: ObservableObject {
         self.systemColorScheme = enableHostEffects ? Self.currentSystemColorScheme() : .dark
         let directory = DataDirectory.resolve()
         dataDirectory = directory
-        let client = CollectorClient(executable: CollectorBundle.launcherURL())
+        let client = client ?? CollectorClient(executable: CollectorBundle.launcherURL())
         self.client = client
         pricingRebuild = PricingRebuildModel(client: client)
         quotaSettings = QuotaSettingsModel(client: client)

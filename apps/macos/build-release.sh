@@ -95,7 +95,19 @@ BUILD_VERSION=$(git -C "$REPO_ROOT" rev-list --count HEAD 2>/dev/null || echo 1)
 
 cd "$SCRIPT_DIR"
 
-if [ "$REGENERATE" -eq 1 ] || [ ! -d "Snorlax.xcodeproj" ] || [ "project.yml" -nt "Snorlax.xcodeproj/project.pbxproj" ]; then
+needs_xcodegen() {
+  [ "$REGENERATE" -eq 1 ] && return 0
+  PBX="Snorlax.xcodeproj/project.pbxproj"
+  [ ! -f "$PBX" ] && return 0
+  [ "project.yml" -nt "$PBX" ] && return 0
+  [ -n "$(find LaunchAgents -type f -newer "$PBX" -print -quit 2>/dev/null)" ] && return 0
+  disk_swift=$(find Snorlax SnorlaxWidget Launcher SnorlaxKit/Tests/SnorlaxKitTests -name '*.swift' -type f 2>/dev/null | sed 's|.*/||' | LC_ALL=C sort)
+  pbx_swift=$(sed -n -e 's/.*path = "\([^"]*\.swift\)";.*/\1/p' -e 't' -e 's/.*path = \([^;]*\.swift\);.*/\1/p' "$PBX" 2>/dev/null | sed 's|.*/||' | LC_ALL=C sort)
+  [ "$disk_swift" != "$pbx_swift" ] && return 0
+  return 1
+}
+
+if needs_xcodegen; then
   if ! command -v xcodegen >/dev/null 2>&1; then
     echo "error: xcodegen is required to generate Snorlax.xcodeproj" >&2
     exit 1

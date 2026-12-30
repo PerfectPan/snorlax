@@ -337,8 +337,11 @@ struct LiquidGlassSwitch: View {
         .buttonStyle(.plain)
         .animation(.easeOut(duration: 0.14), value: isOn)
         .opacity(isEnabled ? 1.0 : 0.45)
-        .accessibilityLabel(accessibilityLabel)
-        .accessibilityValue(isOn ? "On" : "Off")
+        .accessibilityRepresentation {
+            Toggle(accessibilityLabel, isOn: $isOn)
+                .toggleStyle(.switch)
+                .disabled(!isEnabled)
+        }
 
         return button
     }

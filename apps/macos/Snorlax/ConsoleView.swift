@@ -11,6 +11,8 @@ struct ConsoleView: View {
     @State private var layoutBox = ConsoleLayoutBox()
     @State private var legacyScrollerWidth: CGFloat = Self.currentLegacyScrollerWidth()
     @State private var patchbayOverflows = false
+    @State private var windowBox = ConsoleWindowBox()
+    @State private var visibilityRevision: UInt64 = 0
     @FocusState private var patchbaySearchFocused: Bool
     @Environment(\.openWindow) private var openWindow
     @Environment(\.colorScheme) private var colorScheme
@@ -67,8 +69,22 @@ struct ConsoleView: View {
         .hiddenTitlebarWindowChrome(
             toolbarId: "snorlax-console",
             colorScheme: model.resolvedColorScheme,
-            isLive: referenceNow == nil
+            isLive: referenceNow == nil,
+            onWindowChange: { window in
+                if windowBox.window !== window {
+                    windowBox.window = window
+                    windowBox.wasVisible = window.occlusionState.contains(.visible)
+                }
+            }
         )
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { note in
+            guard let window = note.object as? NSWindow, window === windowBox.window else { return }
+            let isVisible = window.occlusionState.contains(.visible)
+            if isVisible && !windowBox.wasVisible {
+                visibilityRevision &+= 1
+            }
+            windowBox.wasVisible = isVisible
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)) { _ in
             let next = Self.currentLegacyScrollerWidth()
             if abs(next - legacyScrollerWidth) > 0.5 {
@@ -610,6 +626,8 @@ struct ConsoleView: View {
                     filter: effectiveFilter,
                     rows: filtered.rows,
                     columns: columns,
+                    colorScheme: colorScheme,
+                    visibilityRevision: visibilityRevision,
                     tracksOverflow: legacyScrollerWidth > 0,
                     onOverflowChange: { overflows in
                         if patchbayOverflows != overflows {
@@ -729,6 +747,11 @@ struct ConsoleView: View {
 
 private final class ConsoleLayoutBox {
     var upperContentHeight: CGFloat = 390
+}
+
+private final class ConsoleWindowBox {
+    weak var window: NSWindow?
+    var wasVisible = true
 }
 
 private struct ConsoleRow1View: View, Equatable {
@@ -1328,6 +1351,9 @@ private struct PatchbayTableRowsView: View, Equatable {
     let filter: PatchbayFilter
     let rows: [ModelRow]
     let columns: PatchbayColumnLayout
+    // Why: passed explicitly and compared in `==` so large-table `LazyVStack` rematerializes on theme/visibility changes.
+    let colorScheme: ColorScheme
+    let visibilityRevision: UInt64
     let tracksOverflow: Bool
     let onOverflowChange: (Bool) -> Void
 
@@ -1335,7 +1361,24 @@ private struct PatchbayTableRowsView: View, Equatable {
         lhs.deckKey == rhs.deckKey
             && lhs.filter == rhs.filter
             && lhs.columns == rhs.columns
+            && lhs.colorScheme == rhs.colorScheme
+            && (lhs.rows.count <= 80 && rhs.rows.count <= 80 || lhs.visibilityRevision == rhs.visibilityRevision)
             && lhs.tracksOverflow == rhs.tracksOverflow
+    }
+
+    private var rowStack: some View {
+        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+            PatchbayRowView(
+                row: row,
+                compactDollar: UsageFormat.compactDollar(row.metrics),
+                columns: columns
+            )
+            if index < rows.count - 1 {
+                Rectangle()
+                    .fill(FieldMeterColor.subtleDivider)
+                    .frame(height: 1)
+            }
+        }
     }
 
     var body: some View {
@@ -1343,20 +1386,18 @@ private struct PatchbayTableRowsView: View, Equatable {
             tracksOverflow: tracksOverflow,
             onOverflowChange: onOverflowChange
         ) {
-            // Why: `VStack` avoids macOS 27 `AppKitWindow` blanking `LazyVStack` rows after theme switches or order-out;
-            // trade-off is eager layout on horizontal resize steps (quantized at 16pt) when hundreds of models exist.
-            VStack(spacing: 0) {
-                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    PatchbayRowView(
-                        row: row,
-                        compactDollar: UsageFormat.compactDollar(row.metrics),
-                        columns: columns
-                    )
-                    if index < rows.count - 1 {
-                        Rectangle()
-                            .fill(FieldMeterColor.subtleDivider)
-                            .frame(height: 1)
+            // Why: use `VStack` for bounded lists (<= 80 rows) so macOS 27 `AppKitWindow` never blanks cells;
+            // switch to keyed `LazyVStack` above 80 rows so 500-model snapshots stay virtualized on open.
+            Group {
+                if rows.count <= 80 {
+                    VStack(spacing: 0) {
+                        rowStack
                     }
+                } else {
+                    LazyVStack(spacing: 0) {
+                        rowStack
+                    }
+                    .id("\(colorScheme == .dark ? "dark" : "light")-\(visibilityRevision)")
                 }
             }
             .padding(.trailing, 8)

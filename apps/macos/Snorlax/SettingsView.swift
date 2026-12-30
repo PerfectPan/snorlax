@@ -921,7 +921,11 @@ private struct QuotasSettingsPane: View {
             LiquidGlassSettingsGroup(title: "API Accounts") {
                 if apiTargets.isEmpty {
                     HStack {
-                        Text(quotas.loading ? "Loading quota accounts…" : "No API keys configured")
+                        Text(
+                            quotas.loading
+                                ? "Loading quota accounts…"
+                                : (quotas.loaded ? "No API keys configured" : "Quota accounts unavailable")
+                        )
                             .font(FieldMeterFont.display(13, weight: .regular))
                             .foregroundStyle(FieldMeterColor.inkMuted)
                         Spacer(minLength: 0)
@@ -1055,6 +1059,10 @@ private struct QuotasSettingsPane: View {
                         } else if quotas.loading {
                             ProgressView().controlSize(.mini)
                             Text("Loading quota configuration…")
+                                .font(FieldMeterFont.stamp)
+                                .foregroundStyle(FieldMeterColor.inkMuted)
+                        } else if !quotas.loaded {
+                            Text("Quota configuration unavailable")
                                 .font(FieldMeterFont.stamp)
                                 .foregroundStyle(FieldMeterColor.inkMuted)
                         } else {
