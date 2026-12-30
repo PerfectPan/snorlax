@@ -72,16 +72,10 @@ case "$DEST" in
 esac
 
 detect_xcconfig_team() {
-  [ -f "$SCRIPT_DIR/Local.xcconfig" ] || return 1
-  settings=$(xcodebuild -project "$SCRIPT_DIR/Snorlax.xcodeproj" -target Snorlax -configuration Release -showBuildSettings 2>/dev/null) || return 1
-  found=$(printf '%s\n' "$settings" \
+  settings=$(xcodebuild -project "$SCRIPT_DIR/Snorlax.xcodeproj" -target Snorlax -configuration Release -showBuildSettings) || return 1
+  printf '%s\n' "$settings" \
     | sed -n 's/^[[:space:]]*DEVELOPMENT_TEAM =[[:space:]]*\(.*[^[:space:]]\)[[:space:]]*$/\1/p' \
-    | head -n 1)
-  if [ -n "$found" ]; then
-    printf '%s\n' "$found"
-    return 0
-  fi
-  return 1
+    | head -n 1
 }
 
 detect_team() {
@@ -97,6 +91,17 @@ detect_team() {
   return 1
 }
 
+missing_team_error() {
+  echo "error: no DEVELOPMENT_TEAM set and no signed Snorlax.app found to reuse TeamIdentifier from" >&2
+  echo "Pass --team <TEAM_ID>, set DEVELOPMENT_TEAM=<TEAM_ID>, or write 'DEVELOPMENT_TEAM = <TEAM_ID>' to apps/macos/Local.xcconfig (or use --ad-hoc for a local unsigned build)." >&2
+  exit 1
+}
+
+if [ "$AD_HOC" -eq 0 ] && [ -z "$TEAM" ] && [ ! -f "$SCRIPT_DIR/Local.xcconfig" ]; then
+  TEAM=$(detect_team || true)
+  [ -n "$TEAM" ] || missing_team_error
+fi
+
 MARKETING_VERSION=$(node -p "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8')).version" "$REPO_ROOT/packages/collector/package.json")
 BUILD_VERSION=$(git -C "$REPO_ROOT" rev-list --count HEAD 2>/dev/null || echo 1)
 
@@ -109,11 +114,13 @@ fi
 xcodegen generate
 
 if [ "$AD_HOC" -eq 0 ] && [ -z "$TEAM" ]; then
-  TEAM=$(detect_xcconfig_team || detect_team || true)
-  if [ -z "$TEAM" ]; then
-    echo "error: no DEVELOPMENT_TEAM set and no signed Snorlax.app found to reuse TeamIdentifier from" >&2
-    echo "Pass --team <TEAM_ID>, set DEVELOPMENT_TEAM=<TEAM_ID>, or write 'DEVELOPMENT_TEAM = <TEAM_ID>' to apps/macos/Local.xcconfig (or use --ad-hoc for a local unsigned build)." >&2
+  if ! TEAM=$(detect_xcconfig_team); then
+    echo "error: failed to read DEVELOPMENT_TEAM from apps/macos/Local.xcconfig via xcodebuild" >&2
     exit 1
+  fi
+  if [ -z "$TEAM" ]; then
+    TEAM=$(detect_team || true)
+    [ -n "$TEAM" ] || missing_team_error
   fi
 fi
 
