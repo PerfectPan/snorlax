@@ -107,7 +107,7 @@ spacing:
   tight: "6px"
   gutter: "10px"
   pad: "11px"
-  topbar: "48px"
+  topbar: "40px"
 ---
 
 # Design System: Snorlax Liquid Glass
@@ -139,7 +139,7 @@ All text maintains `>= 4.5:1` contrast in both Dark and Light appearances:
 
 ## Shapes, Elevation & Controls
 
-- **Seamless Floating Headers:** Neither `ConsoleView` nor `PopoverView` draws a solid boxed topbar strip or horizontal divider line under its header. `ConsoleView` floats its `[badge Snorlax]` brand pill, range keys, device selector, and controls (`Unpriced`, `Sync`, optional `Rebuild`, `Settings`, status pill) directly over the backdrop (`48pt` height beside traffic lights).
+- **Seamless Floating Headers:** Neither `ConsoleView` nor `PopoverView` draws a solid boxed topbar strip or horizontal divider line under its header. `ConsoleView` floats its `[badge Snorlax]` brand pill, range keys, device selector, and controls (`Unpriced`, `Sync`, optional `Rebuild`, `Settings`, status pill) directly over the backdrop (`40pt` height centered on `.unifiedCompact` traffic lights at `midY = 20pt`, `leftX = 12pt`).
 - **Live Window Materials:** `ConsoleView` uses `NSVisualEffectView` (`.underWindowBackground`) behind a tinted translucent chassis; `PopoverView` uses `.ultraThinMaterial` and delegates outer window framing directly to `MenuBarExtra(.window)`'s native rounded Liquid Glass shell.
 - **Concentric Content Planes:** `13pt` continuous squircles for plates, modules, and the heatmap card; `9pt` continuous squircles for chart and form input wells; `1pt` outer tonal border + `1pt` inset directional specular rim.
 - **Capsules & Switches:** Buttons, toggle pills (`Unpriced`, `Solo`), overflow menus, segmented pickers, and Patchbay `Filter… ⌘F` all use `Capsule()`.
@@ -151,7 +151,7 @@ All text maintains `>= 4.5:1` contrast in both Dark and Light appearances:
 
 - **Menu Bar Popover (`PopoverView`):** Fixed `448pt` width, `11pt` padding, `10pt` vertical gap (`<= 760pt`). Floating brand/sync/device capsules → primary readout plate (`Today | 7 Days | 30 Days`, `100pt` linked chart, 4-cell micro-grid) → optional compact `270°` quota dials → full-width `Agents · <Window>` top 4 with 10-segment VU bars → conditional decode-failure line → floating Liquid Glass action capsules (`Console ⌘O`, `Sync`, optional `Rebuild`, `Settings`, `Quit`).
 - **Console Window (`ConsoleView`):** Default `1200 × 820`, min `1080 × 740`, hidden-titlebar window dedicated to telemetry, with a topbar `Settings` (`⌘,`) capsule button.
-- **Settings Window (`SettingsView`):** Standalone `720 × 540` (min `680 × 480`) macOS Liquid Glass settings window with a clean 4-item floating `196pt` Liquid Glass sidebar (`General`, `Cloud Sync`, `Quotas`, `Diagnostics` — no redundant title row or trailing LED dot), rail-aligned typographic header (`16pt .semibold`, `44pt` height) with inline status readout (no redundant header capsules), soft `8pt` top scroll-edge feathering, unified Settings typography tokens (`settingsTitle`, `settingsSection`, `settingsRowTitle`, `settingsFootnote`), `fieldMeterPlate()` grouped cards, capsule buttons/segmented pickers/switches, and Snorlax-styled **Light / Dark / Auto** thumbnail previews (`io.github.perfectpan.snorlax.appearance`, resolved to a non-nil `ColorScheme` via `NSApp.effectiveAppearance` KVO and applied per content window rather than `NSApp.appearance`). Leaving `Cloud Sync` / `Quotas` or closing Settings clears transient admin tokens and API keys immediately.
+- **Settings Window (`SettingsView`):** Standalone `720 × 540` (min `680 × 480`) macOS Liquid Glass settings window using `.unified` toolbar style with a full-height (`10pt` top/left/bottom) floating `196pt` Liquid Glass sidebar enclosing the traffic lights (`9pt` concentric top/left clearance, `19pt` plumb line shared with sidebar pills). Features a clean 4-item navigation list (`General`, `Cloud Sync`, `Quotas`, `Diagnostics` — no redundant title row or trailing LED dot), rail-aligned typographic header (`16pt .semibold`, `46pt` height centered at `midY = 26pt` with inline status readout and `.legacy` scrollbar width reservation when overflowing), `y = 46pt` horizon aligning the first sidebar row with the detail content top, shared left/right rails (`x = 220pt` for pane title, section titles, footers, and cards), conditional top scroll-edge feathering (`10pt`) active only after scrolling, unified Settings typography tokens (`settingsTitle`, `settingsSection`, `settingsRowTitle`, `settingsFootnote`), `fieldMeterPlate()` grouped cards, capsule buttons/segmented pickers/switches, and Snorlax-styled **Light / Dark / Auto** thumbnail previews (`io.github.perfectpan.snorlax.appearance`, resolved to a non-nil `ColorScheme` via `NSApp.effectiveAppearance` KVO and applied per content window rather than `NSApp.appearance`). Leaving `Cloud Sync` / `Quotas` or closing Settings clears transient admin tokens and API keys immediately.
 
 ## Do's and Don'ts
 

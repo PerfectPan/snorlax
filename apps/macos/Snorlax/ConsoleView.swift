@@ -9,7 +9,7 @@ struct ConsoleView: View {
     @State private var confirmingRebuild = false
     @State private var usesOuterScroll = false
     @State private var layoutBox = ConsoleLayoutBox()
-    @State private var legacyScrollerWidth: CGFloat = Self.currentLegacyScrollerWidth()
+    @State private var legacyScrollerWidth: CGFloat = ScrollerMetrics.legacyWidth()
     @State private var windowBox = ConsoleWindowBox()
     @State private var visibilityRevision: UInt64 = 0
     @FocusState private var patchbaySearchFocused: Bool
@@ -23,18 +23,12 @@ struct ConsoleView: View {
         self.referenceNow = referenceNow
     }
 
-    private static func currentLegacyScrollerWidth() -> CGFloat {
-        NSScroller.preferredScrollerStyle == .legacy
-            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
-            : 0
-    }
-
     var body: some View {
         let deckEntry = model.consoleDeckEntry(referenceNow: referenceNow)
         let deck = deckEntry?.deck
 
         GeometryReader { rootGeo in
-            let bodyHeight = max(0, rootGeo.size.height - 48)
+            let bodyHeight = max(0, rootGeo.size.height - 40)
             VStack(spacing: 0) {
                 topbar(deck, topbarWidth: rootGeo.size.width)
 
@@ -89,7 +83,7 @@ struct ConsoleView: View {
             windowBox.wasVisible = isVisible
         }
         .onReceive(NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)) { _ in
-            let next = Self.currentLegacyScrollerWidth()
+            let next = ScrollerMetrics.legacyWidth()
             if abs(next - legacyScrollerWidth) > 0.5 {
                 legacyScrollerWidth = next
             }
@@ -289,8 +283,7 @@ struct ConsoleView: View {
         }
         .padding(.leading, 78)
         .padding(.trailing, FieldMeterGrid.consoleOuterPadding)
-        .padding(.top, 2)
-        .frame(height: 48)
+        .frame(height: 40)
         .background(WindowDragHandle())
     }
 

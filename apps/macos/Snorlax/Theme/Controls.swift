@@ -209,7 +209,6 @@ struct LiquidGlassSettingsGroup<Content: View>: View {
                 Text(title)
                     .font(FieldMeterFont.settingsSection)
                     .foregroundStyle(FieldMeterColor.inkSecondary)
-                    .padding(.leading, 4)
             }
 
             VStack(spacing: 0) {
@@ -223,7 +222,6 @@ struct LiquidGlassSettingsGroup<Content: View>: View {
                     .font(FieldMeterFont.settingsFootnote)
                     .foregroundStyle(FieldMeterColor.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

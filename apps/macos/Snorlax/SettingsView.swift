@@ -120,7 +120,8 @@ final class LoginItemModel: ObservableObject {
 private enum SettingsMetrics {
     static let sidebarWidth: CGFloat = 196
     static let outerPadding: CGFloat = 10
-    static let headerHeight: CGFloat = 44
+    static let headerHeight: CGFloat = 46
+    static let sidebarTopClearance: CGFloat = 36
     static let detailHorizontalPadding: CGFloat = 14
     static let detailMaxWidth: CGFloat = 640
     static let rowHorizontalPadding: CGFloat = FieldMeterGrid.settingsRowHorizontalPadding
@@ -139,6 +140,11 @@ struct SettingsView: View {
     var isOffscreenRender: Bool = false
     @State private var windowBox = SettingsWindowBox()
     @State private var hoveredPane: SettingsPane?
+    @State private var detailScrolled = false
+    @State private var detailOverflows = false
+    @State private var detailViewportHeight: CGFloat = 0
+    @State private var detailContentHeight: CGFloat = 0
+    @State private var legacyScrollerWidth: CGFloat = ScrollerMetrics.legacyWidth()
     @Namespace private var sidebarNamespace
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -165,6 +171,8 @@ struct SettingsView: View {
             toolbarId: "snorlax-settings",
             colorScheme: model.resolvedColorScheme,
             isLive: !isOffscreenRender,
+            toolbarStyle: .unified,
+            minWindowSize: NSSize(width: 680, height: 480),
             onWindowChange: { window in
                 if windowBox.window !== window {
                     windowBox.window = window
@@ -180,6 +188,11 @@ struct SettingsView: View {
                     openWindow(id: id)
                 }, for: .settings)
             }
+            let nextScrollerWidth = ScrollerMetrics.legacyWidth()
+            if abs(nextScrollerWidth - legacyScrollerWidth) > 0.5 {
+                legacyScrollerWidth = nextScrollerWidth
+            }
+            updateDetailOverflow()
             loginItem.refreshStatus()
             model.loadDeviceName()
             model.pairing.apply(status: model.snapshotStatus)
@@ -188,6 +201,13 @@ struct SettingsView: View {
         }
         .onChange(of: model.snapshotStatus) { _, status in
             model.pairing.apply(status: status)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)) { _ in
+            let next = ScrollerMetrics.legacyWidth()
+            if abs(next - legacyScrollerWidth) > 0.5 {
+                legacyScrollerWidth = next
+            }
+            updateDetailOverflow()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
             guard let closed = note.object as? NSWindow, closed === windowBox.window else { return }
@@ -206,32 +226,34 @@ struct SettingsView: View {
     // MARK: - Left Floating Liquid Glass Sidebar
 
     private var sidebarColumn: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // Clearance for traffic lights inside the hidden-titlebar window.
-            Color.clear
-                .frame(height: SettingsMetrics.headerHeight)
-                .frame(maxWidth: .infinity)
-                .background(WindowDragHandle())
-
-            floatingSidebarCard
-                .frame(width: SettingsMetrics.sidebarWidth)
-                .frame(maxHeight: .infinity)
-                .padding(.leading, SettingsMetrics.outerPadding)
-                .padding(.bottom, SettingsMetrics.outerPadding)
-        }
+        floatingSidebarCard
+            .frame(width: SettingsMetrics.sidebarWidth)
+            .frame(maxHeight: .infinity)
+            .padding(.top, SettingsMetrics.outerPadding)
+            .padding(.leading, SettingsMetrics.outerPadding)
+            .padding(.bottom, SettingsMetrics.outerPadding)
     }
 
     @ViewBuilder
     private var floatingSidebarCard: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        let cardContent = VStack(alignment: .leading, spacing: 4) {
-            ForEach(SettingsPane.allCases) { pane in
-                sidebarRow(pane)
-            }
+        let cardContent = VStack(alignment: .leading, spacing: 0) {
+            // Clearance for .unified traffic lights enclosed inside the sidebar card.
+            Color.clear
+                .frame(height: SettingsMetrics.sidebarTopClearance)
+                .frame(maxWidth: .infinity)
+                .background(WindowDragHandle())
 
-            Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(SettingsPane.allCases) { pane in
+                    sidebarRow(pane)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 9)
+            .padding(.bottom, 9)
         }
-        .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .clipShape(shape)
         .background(
@@ -314,15 +336,40 @@ struct SettingsView: View {
 
     // MARK: - Right Detail Column
 
+    private func updateDetailOverflow() {
+        let overflows = detailViewportHeight > 0 && detailContentHeight > detailViewportHeight + 0.5
+        if detailOverflows != overflows {
+            detailOverflows = overflows
+        }
+    }
+
+    private func updateDetailViewportHeight(_ height: CGFloat) {
+        if abs(height - detailViewportHeight) > 0.5 {
+            detailViewportHeight = height
+            updateDetailOverflow()
+        }
+    }
+
+    private func updateDetailScrollMetrics(minY: CGFloat, height: CGFloat) {
+        let scrolled = minY < -0.5
+        if detailScrolled != scrolled {
+            detailScrolled = scrolled
+        }
+        if abs(height - detailContentHeight) > 0.5 {
+            detailContentHeight = height
+            updateDetailOverflow()
+        }
+    }
+
     private var detailColumn: some View {
         let info = contextStatusInfo
+        let headerTrailingInset = (legacyScrollerWidth > 0 && detailOverflows) ? legacyScrollerWidth : 0
         return VStack(spacing: 0) {
-            HStack(spacing: 8) {
+            HStack(alignment: .center, spacing: 8) {
                 Text(model.settingsPane.title)
                     .font(FieldMeterFont.settingsTitle)
                     .foregroundStyle(FieldMeterColor.inkPrimary)
                     .lineLimit(1)
-                    .padding(.leading, 2)
 
                 Spacer(minLength: 8)
 
@@ -335,11 +382,14 @@ struct SettingsView: View {
                         .lineLimit(1)
                 }
             }
-            .frame(maxWidth: SettingsMetrics.detailMaxWidth)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: SettingsMetrics.detailMaxWidth, alignment: .leading)
             .padding(.horizontal, SettingsMetrics.detailHorizontalPadding)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.trailing, headerTrailingInset)
+            .padding(.top, 6)
             .frame(height: SettingsMetrics.headerHeight)
             .background(WindowDragHandle())
+            .zIndex(1)
 
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 11) {
@@ -359,17 +409,51 @@ struct SettingsView: View {
                 }
                 .frame(maxWidth: SettingsMetrics.detailMaxWidth, alignment: .leading)
                 .padding(.horizontal, SettingsMetrics.detailHorizontalPadding)
-                .padding(.top, 8)
-                .padding(.bottom, 14)
-                .frame(maxWidth: .infinity, alignment: .top)
+                .padding(.top, 0)
+                .padding(.bottom, SettingsMetrics.outerPadding)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .background {
+                    GeometryReader { geo in
+                        let minY = geo.frame(in: .named("settingsDetailScroll")).minY
+                        let height = geo.size.height
+                        Color.clear
+                            .onAppear {
+                                updateDetailScrollMetrics(minY: minY, height: height)
+                            }
+                            .onChange(of: minY) { _, next in
+                                updateDetailScrollMetrics(minY: next, height: height)
+                            }
+                            .onChange(of: height) { _, next in
+                                updateDetailScrollMetrics(minY: minY, height: next)
+                            }
+                    }
+                }
             }
-            .mask(
-                VStack(spacing: 0) {
-                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 8)
+            .coordinateSpace(name: "settingsDetailScroll")
+            .id(model.settingsPane)
+            .clipped()
+            .background {
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear {
+                            updateDetailViewportHeight(geo.size.height)
+                        }
+                        .onChange(of: geo.size.height) { _, next in
+                            updateDetailViewportHeight(next)
+                        }
+                }
+            }
+            .mask {
+                if detailScrolled {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 10)
+                        Color.black
+                    }
+                } else {
                     Color.black
                 }
-            )
+            }
         }
     }
 

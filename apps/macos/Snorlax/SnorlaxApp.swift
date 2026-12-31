@@ -26,7 +26,6 @@ struct SnorlaxApp: App {
 
         Window("Settings", id: "settings") {
             SettingsView(model: model)
-                .frame(minWidth: 680, minHeight: 480)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 720, height: 540)

@@ -529,12 +529,36 @@ private func assertConsoleOuterRails(_ bmp: Bitmap, name: String, colorScheme: C
     print("ok [\(name)] console outer rails: \(rowBands.count) row bands aligned at x=\(expectedLeft)/\(expectedRight) (±1px)")
 }
 
+private func horizontalBorderRow(
+    in bmp: Bitmap,
+    xRange: ClosedRange<Int>,
+    yRange: ClosedRange<Int>,
+    palette: ThemePalette,
+    tolerance: Int = 10,
+    minFraction: Double = 0.75
+) -> Int? {
+    let totalCols = xRange.upperBound - xRange.lowerBound + 1
+    guard totalCols > 0 else { return nil }
+    for y in yRange {
+        var count = 0
+        for x in xRange where bmp.pixel(x: x, y: y).matches(palette.plateBorder, tolerance: tolerance) {
+            count += 1
+        }
+        if Double(count) >= Double(totalCols) * minFraction {
+            return y
+        }
+    }
+    return nil
+}
+
 private func assertSettingsGeometry(
     _ bmp: Bitmap,
     name: String,
     colorScheme: ColorScheme,
     expectedCardCount: Int,
-    allowsVerticalOverflow: Bool = false
+    allowsVerticalOverflow: Bool = false,
+    expectsFlushTopCard: Bool = false,
+    expectsFirstSidebarRowFlush: Bool = false
 ) throws {
     guard bmp.width == 1440, bmp.height == 1080 else {
         throw VerifyError.message("\(name): expected 1440x1080px (720x540pt @2x), got \(bmp.width)x\(bmp.height)px")
@@ -542,14 +566,21 @@ private func assertSettingsGeometry(
 
     let palette = ThemePalette.forScheme(colorScheme)
 
-    // 1. Floating Liquid Glass sidebar left/right borders at x = 20±2 (10pt) and x = 411±2 (206pt)
-    let sidebarY = 140...1020
+    // 1. Full-height floating Liquid Glass sidebar enclosing .unified traffic lights:
+    // left/right borders at x = 20±2 (10pt) and x = 411±2 (206pt), top border at y = 20±2 (10pt).
+    let sidebarY = 60...1020
     guard let sideLeftX = verticalBorderColumn(in: bmp, xRange: 10...30, yRange: sidebarY, palette: palette, minFraction: 0.70),
           let sideRightX = verticalBorderColumn(in: bmp, xRange: 400...422, yRange: sidebarY, palette: palette, minFraction: 0.70) else {
         throw VerifyError.message("\(name): could not locate floating sidebar borders near x=20/411")
     }
     guard abs(sideLeftX - 20) <= 2, abs(sideRightX - 411) <= 2 else {
         throw VerifyError.message("\(name): floating sidebar borders misaligned (left=\(sideLeftX) expected 20±2, right=\(sideRightX) expected 411±2)")
+    }
+    guard let sidebarTopY = horizontalBorderRow(in: bmp, xRange: 100...300, yRange: 12...32, palette: palette) else {
+        throw VerifyError.message("\(name): could not locate floating sidebar top border in y=12...32")
+    }
+    guard abs(sidebarTopY - 20) <= 2 else {
+        throw VerifyError.message("\(name): floating sidebar top border misaligned (sidebarTopY=\(sidebarTopY) expected 20±2)")
     }
 
     // 2. Inset-grouped fieldMeterPlate() cards inside detail pane aligned at left x ≈ 440 and consistent right rail.
@@ -561,7 +592,7 @@ private func assertSettingsGeometry(
     let wideLeft = 416...700
     let wideRight = 701...(bmp.width - 8)
     var borderRows: [Int] = []
-    for y in 96..<(bmp.height - 20) {
+    for y in 88..<(bmp.height - 16) {
         let hasLeft = wideLeft.contains { bmp.isCardBorder(x: $0, y: y, palette: palette) }
         let hasRight = wideRight.contains { bmp.isCardBorder(x: $0, y: y, palette: palette) }
         if hasLeft && hasRight {
@@ -593,7 +624,87 @@ private func assertSettingsGeometry(
             referenceRight = rx
         }
     }
-    print("ok [\(name)] settings geometry: sidebar x=\(sideLeftX)/\(sideRightX), \(cardBands.count) card band(s) aligned at x=\(expectedLeft)/\(referenceRight ?? (bmp.width - 29)) (±2px)")
+
+    // 3. First detail card top aligns on the y=46pt (92px) horizon with the first sidebar row.
+    var topSummary = " sidebarTopY=\(sidebarTopY)"
+    var measuredFirstCardTopY: Int?
+    if expectsFlushTopCard {
+        guard let firstCardTopY = horizontalBorderRow(in: bmp, xRange: 500...900, yRange: 80...104, palette: palette) else {
+            throw VerifyError.message("\(name): could not locate first detail card top border in y=80...104")
+        }
+        guard abs(firstCardTopY - 92) <= 2 else {
+            throw VerifyError.message(
+                "\(name): first detail card top misaligned (firstCardTopY=\(firstCardTopY) expected 92±2)"
+            )
+        }
+        measuredFirstCardTopY = firstCardTopY
+        topSummary += " firstCardTopY=\(firstCardTopY)"
+    }
+    if expectsFirstSidebarRowFlush, let firstCardTopY = measuredFirstCardTopY {
+        let rowRange = 80...340
+        let avgLum: (Int) -> Double = { y in
+            var sum = 0.0
+            for x in rowRange {
+                sum += bmp.pixel(x: x, y: y).luminance
+            }
+            return sum / Double(rowRange.count)
+        }
+        var bestY: Int?
+        var bestJump = 0.0
+        for y in 78...106 {
+            let jump = avgLum(y) - avgLum(y - 1)
+            if jump > bestJump {
+                bestJump = jump
+                bestY = y
+            }
+        }
+        guard let firstSidebarRowTopY = bestY, bestJump >= 8.0 else {
+            throw VerifyError.message(
+                "\(name): could not locate first sidebar row top rim in y=78...106 (max jump=\(String(format: "%.1f", bestJump)))"
+            )
+        }
+        guard abs(firstSidebarRowTopY - firstCardTopY) <= 3 else {
+            throw VerifyError.message(
+                "\(name): first sidebar row top misaligned with first detail card (firstSidebarRowTopY=\(firstSidebarRowTopY), firstCardTopY=\(firstCardTopY), expected diff <= 3px)"
+            )
+        }
+        topSummary += " firstSidebarRowTopY=\(firstSidebarRowTopY)"
+    }
+
+    // 4. Header title & inline status rail and vertical centerline (midY=26pt=52px) alignment.
+    let bg = bmp.pixel(x: 700, y: 12)
+    var headerLeftX: Int?
+    var headerRightX: Int?
+    var headerMinY: Int?
+    var headerMaxY: Int?
+    for y in 24...78 {
+        for x in 420...(bmp.width - 10) {
+            let c = bmp.pixel(x: x, y: y)
+            let dist = abs(c.r - bg.r) + abs(c.g - bg.g) + abs(c.b - bg.b)
+            if dist > 45 {
+                headerLeftX = headerLeftX.map { min($0, x) } ?? x
+                headerRightX = headerRightX.map { max($0, x) } ?? x
+                headerMinY = headerMinY.map { min($0, y) } ?? y
+                headerMaxY = headerMaxY.map { max($0, y) } ?? y
+            }
+        }
+    }
+    guard let hLeft = headerLeftX, let hRight = headerRightX, let hMinY = headerMinY, let hMaxY = headerMaxY else {
+        throw VerifyError.message("\(name): could not locate header text/status ink in y=24...78")
+    }
+    let resolvedRight = referenceRight ?? expectedRight
+    let headerMidY = Double(hMinY + hMaxY) / 2.0
+    guard abs(hLeft - expectedLeft) <= 4 else {
+        throw VerifyError.message("\(name): header left rail misaligned (headerLeftX=\(hLeft) expected \(expectedLeft)±4)")
+    }
+    guard abs(hRight - resolvedRight) <= 6 else {
+        throw VerifyError.message("\(name): header right rail misaligned (headerRightX=\(hRight) expected \(resolvedRight)±6)")
+    }
+    guard abs(headerMidY - 52.0) <= 5.0 else {
+        throw VerifyError.message("\(name): header vertical center misaligned (headerMidY=\(headerMidY) expected 52.0±5.0)")
+    }
+
+    print("ok [\(name)] settings geometry: sidebar x=\(sideLeftX)/\(sideRightX),\(topSummary), \(cardBands.count) card band(s) aligned at x=\(expectedLeft)/\(resolvedRight) (±2px), headerX=\(hLeft)/\(hRight) headerMidY=\(headerMidY)")
 }
 
 private struct FixtureCollectorRunner: ProcessRunning {
@@ -1036,14 +1147,14 @@ struct VerifyUI {
         try assertPopoverGeometry(darkPopover4, name: "02-dark-popover-4dials-edge-7d.png", colorScheme: .dark)
         try assertConsoleOuterRails(darkConsoleMin, name: "03-dark-console-min-1080x740.png", colorScheme: .dark)
         try assertConsoleOuterRails(darkConsoleDefault, name: "04-dark-console-1200x820.png", colorScheme: .dark)
-        try assertSettingsGeometry(darkSettingsGeneral, name: "05-dark-settings-general-720x540.png", colorScheme: .dark, expectedCardCount: 3)
+        try assertSettingsGeometry(darkSettingsGeneral, name: "05-dark-settings-general-720x540.png", colorScheme: .dark, expectedCardCount: 3, expectsFlushTopCard: true, expectsFirstSidebarRowFlush: true)
         try assertPopoverGeometry(lightPopover3, name: "06-light-popover-3dials-today.png", colorScheme: .light)
         try assertConsoleOuterRails(lightConsoleDefault, name: "07-light-console-1200x820.png", colorScheme: .light)
-        try assertSettingsGeometry(lightSettingsGeneral, name: "08-light-settings-general-720x540.png", colorScheme: .light, expectedCardCount: 3)
+        try assertSettingsGeometry(lightSettingsGeneral, name: "08-light-settings-general-720x540.png", colorScheme: .light, expectedCardCount: 3, expectsFlushTopCard: true, expectsFirstSidebarRowFlush: true)
         try assertSettingsGeometry(darkSettingsSync, name: "09-dark-settings-sync-720x540.png", colorScheme: .dark, expectedCardCount: 2)
         try assertSettingsGeometry(lightSettingsQuotas, name: "10-light-settings-quotas-720x540.png", colorScheme: .light, expectedCardCount: 3, allowsVerticalOverflow: true)
         try assertSettingsGeometry(darkSettingsDiagnostics, name: "11-dark-settings-diagnostics-720x540.png", colorScheme: .dark, expectedCardCount: 2)
-        try assertSettingsGeometry(darkSettingsQuotasUnavailable, name: "12-dark-settings-quotas-unavailable-720x540.png", colorScheme: .dark, expectedCardCount: 4, allowsVerticalOverflow: true)
+        try assertSettingsGeometry(darkSettingsQuotasUnavailable, name: "12-dark-settings-quotas-unavailable-720x540.png", colorScheme: .dark, expectedCardCount: 4, allowsVerticalOverflow: true, expectsFlushTopCard: true)
         print("verify-ui: all pixel-rail assertions passed.")
     }
 }

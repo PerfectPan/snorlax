@@ -245,11 +245,21 @@ struct LiveAppearanceModifier: ViewModifier {
     }
 }
 
-/// Configures a hidden-titlebar `NSWindow` with unified compact toolbar chrome and per-window appearance.
+enum ScrollerMetrics {
+    static func legacyWidth() -> CGFloat {
+        NSScroller.preferredScrollerStyle == .legacy
+            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+            : 0
+    }
+}
+
+/// Configures a hidden-titlebar `NSWindow` with configurable unified toolbar chrome and per-window appearance.
 private struct HiddenTitlebarWindowConfigurator: NSViewRepresentable {
     let toolbarIdentifier: NSToolbar.Identifier
     let colorScheme: ColorScheme
     let applyAppearance: Bool
+    var toolbarStyle: NSWindow.ToolbarStyle = .unifiedCompact
+    var minWindowSize: NSSize? = nil
     var onWindowChange: ((NSWindow) -> Void)? = nil
 
     func makeNSView(context: Context) -> ConfiguratorView {
@@ -300,8 +310,11 @@ private struct HiddenTitlebarWindowConfigurator: NSViewRepresentable {
         } else if let toolbar = window.toolbar, !toolbar.isVisible {
             toolbar.isVisible = true
         }
-        if window.toolbarStyle != .unifiedCompact {
-            window.toolbarStyle = .unifiedCompact
+        if window.toolbarStyle != config.toolbarStyle {
+            window.toolbarStyle = config.toolbarStyle
+        }
+        if let minWindowSize = config.minWindowSize, window.minSize != minWindowSize {
+            window.minSize = minWindowSize
         }
     }
 
@@ -323,6 +336,8 @@ extension View {
         toolbarId: String,
         colorScheme: ColorScheme,
         isLive: Bool,
+        toolbarStyle: NSWindow.ToolbarStyle = .unifiedCompact,
+        minWindowSize: NSSize? = nil,
         onWindowChange: ((NSWindow) -> Void)? = nil
     ) -> some View {
         ignoresSafeArea(.container, edges: .top)
@@ -332,6 +347,8 @@ extension View {
                     toolbarIdentifier: NSToolbar.Identifier(toolbarId),
                     colorScheme: colorScheme,
                     applyAppearance: isLive,
+                    toolbarStyle: toolbarStyle,
+                    minWindowSize: minWindowSize,
                     onWindowChange: onWindowChange
                 )
             )
