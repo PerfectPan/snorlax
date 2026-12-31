@@ -14,19 +14,26 @@ struct FieldMeterKeyGroup<Value: Hashable>: View {
     var verticalPadding: CGFloat = 3
     var fixedHeight: CGFloat? = nil
 
+    @State private var hoveredValue: Value? = nil
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var thumbNamespace
 
     var body: some View {
         let track = HStack(spacing: 2) {
             ForEach(items) { item in
                 let isActive = selection == item.value
+                let isHovered = isEnabled && !isActive && hoveredValue == item.value
                 Button {
-                    selection = item.value
+                    guard selection != item.value else { return }
+                    withAnimation(FieldMeterMotion.glassSlide(reduceMotion: reduceMotion)) {
+                        selection = item.value
+                    }
                 } label: {
                     Text(item.label)
                         .font(FieldMeterFont.stampBold)
-                        .foregroundStyle(isActive ? FieldMeterColor.inkPrimary : FieldMeterColor.inkMuted)
+                        .foregroundStyle(isActive || isHovered ? FieldMeterColor.inkPrimary : FieldMeterColor.inkMuted)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, horizontalPadding)
@@ -35,11 +42,32 @@ struct FieldMeterKeyGroup<Value: Hashable>: View {
                         .background {
                             if isActive {
                                 activeThumb
+                            } else if isHovered {
+                                Capsule()
+                                    .fill(FieldMeterColor.controlHover)
                             }
                         }
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .onHover { hovering in
+                    guard isEnabled else {
+                        if hoveredValue != nil { hoveredValue = nil }
+                        return
+                    }
+                    withAnimation(FieldMeterMotion.hover(reduceMotion: reduceMotion)) {
+                        if hovering {
+                            hoveredValue = item.value
+                        } else if hoveredValue == item.value {
+                            hoveredValue = nil
+                        }
+                    }
+                }
+                .onDisappear {
+                    if hoveredValue == item.value {
+                        hoveredValue = nil
+                    }
+                }
             }
         }
         .padding(3)
@@ -50,8 +78,8 @@ struct FieldMeterKeyGroup<Value: Hashable>: View {
                 .overlay(
                     Capsule()
                         .strokeBorder(
-                            colorScheme == .dark ? Color.white.opacity(0.08) : Color(hex: 0x0F172A, opacity: 0.08),
-                            lineWidth: 0.75
+                            colorScheme == .dark ? Color.white.opacity(0.05) : Color(hex: 0x0F172A, opacity: 0.08),
+                            lineWidth: colorScheme == .dark ? 0.5 : 0.75
                         )
                         .allowsHitTesting(false)
                 )
@@ -59,14 +87,37 @@ struct FieldMeterKeyGroup<Value: Hashable>: View {
         .opacity(isEnabled ? 1.0 : 0.5)
 
         track.optionalGlassEffect(in: Capsule(), interactive: isEnabled)
+            .onChange(of: isEnabled) { _, enabled in
+                if !enabled {
+                    hoveredValue = nil
+                }
+            }
+            .onDisappear {
+                hoveredValue = nil
+            }
     }
 
     private var activeThumb: some View {
         Capsule()
             .fill(FieldMeterGradient.activePill(for: colorScheme))
+            .overlay {
+                if colorScheme == .light {
+                    Capsule()
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [.white, .clear],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 0.75
+                        )
+                        .padding(0.75)
+                        .allowsHitTesting(false)
+                }
+            }
             .overlay(
                 Capsule()
-                    .strokeBorder(FieldMeterGradient.glassRim(for: colorScheme), lineWidth: 0.75)
+                    .strokeBorder(FieldMeterGradient.glassRim(for: colorScheme), lineWidth: colorScheme == .dark ? 0.5 : 0.75)
                     .allowsHitTesting(false)
             )
             .shadow(
@@ -75,6 +126,7 @@ struct FieldMeterKeyGroup<Value: Hashable>: View {
                 x: 0,
                 y: 1
             )
+            .matchedGeometryEffect(id: "activeThumb", in: thumbNamespace)
     }
 }
 
@@ -86,14 +138,45 @@ struct FieldMeterCapButtonStyle: ButtonStyle {
     var verticalPadding: CGFloat = 5.5
     var expands: Bool = true
 
-    @Environment(\.isEnabled) private var isEnabled
-
     func makeBody(configuration: Configuration) -> some View {
-        let ink = primary
-            ? FieldMeterColor.inkOnAccent
-            : (destructive ? FieldMeterColor.accentDanger : FieldMeterColor.inkPrimary)
+        CapButtonContent(
+            label: configuration.label,
+            isPressed: configuration.isPressed,
+            primary: primary,
+            destructive: destructive,
+            horizontalPadding: horizontalPadding,
+            verticalPadding: verticalPadding,
+            expands: expands
+        )
+    }
+}
 
-        configuration.label
+private struct CapButtonContent<Label: View>: View {
+    let label: Label
+    let isPressed: Bool
+    let primary: Bool
+    let destructive: Bool
+    let horizontalPadding: CGFloat
+    let verticalPadding: CGFloat
+    let expands: Bool
+
+    @State private var isHovered = false
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let showHover = isEnabled && isHovered
+        let ink: Color = {
+            if primary {
+                return FieldMeterColor.inkOnAccent
+            }
+            if destructive {
+                return showHover ? FieldMeterColor.accentDangerHover : FieldMeterColor.accentDanger
+            }
+            return FieldMeterColor.inkPrimary
+        }()
+
+        label
             .font(FieldMeterFont.stampBold)
             .foregroundStyle(ink)
             .lineLimit(1)
@@ -103,9 +186,26 @@ struct FieldMeterCapButtonStyle: ButtonStyle {
             .padding(.vertical, verticalPadding)
             .liquidGlassCapsule(prominent: primary, interactive: isEnabled)
             .contentShape(Capsule())
-            .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
-            .brightness(configuration.isPressed ? -0.025 : 0)
+            .scaleEffect(isPressed ? 0.98 : 1.0)
+            .brightness(isPressed ? -0.025 : 0)
             .opacity(isEnabled ? 1.0 : 0.45)
+            .onHover { hovering in
+                guard isEnabled else {
+                    if isHovered { isHovered = false }
+                    return
+                }
+                withAnimation(FieldMeterMotion.hover(reduceMotion: reduceMotion)) {
+                    isHovered = hovering
+                }
+            }
+            .onChange(of: isEnabled) { _, enabled in
+                if !enabled {
+                    isHovered = false
+                }
+            }
+            .onDisappear {
+                isHovered = false
+            }
     }
 }
 
@@ -163,7 +263,7 @@ struct FieldMeterInputWell<Content: View>: View {
             .overlay(
                 shape.strokeBorder(
                     isFocused ? FieldMeterColor.accentSignal : FieldMeterColor.inputWellBorder,
-                    lineWidth: isFocused ? 1.25 : 1
+                    lineWidth: isFocused ? 1.25 : (colorScheme == .dark ? 0.75 : 1)
                 )
             )
             .overlay(
@@ -185,12 +285,11 @@ struct LiquidGlassSettingsGroup<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 7) {
             if let title {
                 Text(title)
-                    .font(FieldMeterFont.sectionHeader)
+                    .font(FieldMeterFont.settingsSection)
                     .foregroundStyle(FieldMeterColor.inkSecondary)
-                    .padding(.leading, 4)
             }
 
             VStack(spacing: 0) {
@@ -201,10 +300,9 @@ struct LiquidGlassSettingsGroup<Content: View>: View {
 
             if let footer {
                 Text(footer)
-                    .font(.system(size: 11.5))
+                    .font(FieldMeterFont.settingsFootnote)
                     .foregroundStyle(FieldMeterColor.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -242,16 +340,16 @@ struct SettingsRow<Accessory: View>: View {
             if let subtitle {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(FieldMeterFont.display(13, weight: .medium))
+                        .font(FieldMeterFont.settingsRowTitle)
                         .foregroundStyle(FieldMeterColor.inkPrimary)
                     Text(subtitle)
-                        .font(.system(size: 11.5))
+                        .font(FieldMeterFont.settingsFootnote)
                         .foregroundStyle(FieldMeterColor.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 Text(title)
-                    .font(FieldMeterFont.display(13, weight: .medium))
+                    .font(FieldMeterFont.settingsRowTitle)
                     .foregroundStyle(FieldMeterColor.inkPrimary)
                     .fixedSize(horizontal: true, vertical: false)
             }
@@ -280,7 +378,7 @@ struct SettingsLabeledInputRow<Content: View>: View {
     var body: some View {
         HStack(spacing: 12) {
             Text(label)
-                .font(FieldMeterFont.display(13, weight: .medium))
+                .font(FieldMeterFont.settingsRowTitle)
                 .foregroundStyle(FieldMeterColor.inkPrimary)
                 .frame(width: 96, alignment: .leading)
 
@@ -288,7 +386,7 @@ struct SettingsLabeledInputRow<Content: View>: View {
                 .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, FieldMeterGrid.settingsRowHorizontalPadding)
-        .padding(.vertical, 8)
+        .padding(.vertical, 9.5)
     }
 }
 
@@ -296,10 +394,13 @@ struct SettingsLabeledInputRow<Content: View>: View {
 struct LiquidGlassSwitch: View {
     @Binding var isOn: Bool
     let accessibilityLabel: String
+    @State private var isHovered = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let showHover = isEnabled && isHovered
         let offTrack = colorScheme == .dark ? Color(hex: 0x262B38) : Color(hex: 0xD8DEE8)
         let onTrack = LinearGradient(
             colors: colorScheme == .dark
@@ -311,10 +412,19 @@ struct LiquidGlassSwitch: View {
         let switchBody = ZStack(alignment: isOn ? .trailing : .leading) {
             Capsule()
                 .fill(isOn ? AnyShapeStyle(onTrack) : AnyShapeStyle(offTrack))
+                .overlay {
+                    if showHover {
+                        Capsule()
+                            .fill(isOn ? FieldMeterColor.prominentHover : FieldMeterColor.controlHover)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .overlay(
                     Capsule()
                         .strokeBorder(
-                            isOn ? Color.black.opacity(0.16) : FieldMeterColor.inputWellBorder,
+                            isOn
+                                ? Color.black.opacity(0.16)
+                                : (showHover ? FieldMeterColor.inkMuted.opacity(0.55) : FieldMeterColor.inputWellBorder),
                             lineWidth: 0.75
                         )
                         .allowsHitTesting(false)
@@ -335,6 +445,23 @@ struct LiquidGlassSwitch: View {
             switchBody.optionalGlassEffect(in: Capsule(), interactive: isEnabled)
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            guard isEnabled else {
+                if isHovered { isHovered = false }
+                return
+            }
+            withAnimation(FieldMeterMotion.hover(reduceMotion: reduceMotion)) {
+                isHovered = hovering
+            }
+        }
+        .onChange(of: isEnabled) { _, enabled in
+            if !enabled {
+                isHovered = false
+            }
+        }
+        .onDisappear {
+            isHovered = false
+        }
         .animation(.easeOut(duration: 0.14), value: isOn)
         .opacity(isEnabled ? 1.0 : 0.45)
         .accessibilityRepresentation {

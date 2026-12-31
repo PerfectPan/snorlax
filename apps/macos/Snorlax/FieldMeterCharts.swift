@@ -726,6 +726,7 @@ struct CacheRulerView: View {
                     .font(FieldMeterFont.stampBold)
                     .foregroundStyle(FieldMeterColor.signalGood)
                     .monospacedDigit()
+                    .rollingNumericText(value: hitPercent)
                 Spacer(minLength: 4)
                 HStack(spacing: 4) {
                     RoundedRectangle(cornerRadius: 1.5)
@@ -735,6 +736,7 @@ struct CacheRulerView: View {
                         .font(FieldMeterFont.stampBold)
                         .foregroundStyle(FieldMeterColor.inkSecondary)
                         .monospacedDigit()
+                        .rollingNumericText(value: writePercent)
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 4)
@@ -742,6 +744,7 @@ struct CacheRulerView: View {
                     .font(FieldMeterFont.stampBold)
                     .foregroundStyle(FieldMeterColor.accentCost)
                     .monospacedDigit()
+                    .rollingNumericText(value: missPercent)
             }
         }
     }

@@ -7,8 +7,10 @@ struct PopoverView: View {
     @ObservedObject private var pricingRebuild: PricingRebuildModel
     var referenceNow: Date?
     @State private var confirmingRebuild = false
+    @Namespace private var windowTabNamespace
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
     init(model: MenuModel, referenceNow: Date? = nil) {
@@ -63,8 +65,22 @@ struct PopoverView: View {
         .modifier(LiveAppearanceModifier(enabled: referenceNow == nil, colorScheme: model.resolvedColorScheme))
         .pricingRebuildAlert(isPresented: $confirmingRebuild, model: model, pricingRebuild: pricingRebuild)
         .onAppear {
+            if referenceNow == nil {
+                AppWindowRouter.shared.registerOpenWindowHandler({ id in
+                    openWindow(id: id)
+                }, for: .popover)
+                AppWindowRouter.shared.dismissPopoverHandler = {
+                    dismiss()
+                }
+            }
             model.reloadSnapshot()
             model.loadDeviceName()
+        }
+        .onDisappear {
+            if referenceNow == nil {
+                AppWindowRouter.shared.unregisterOpenWindowHandler(for: .popover)
+                AppWindowRouter.shared.dismissPopoverHandler = nil
+            }
         }
     }
 
@@ -197,11 +213,18 @@ struct PopoverView: View {
             // 3-column clickable window strip
             HStack(spacing: 0) {
                 ForEach(Array(deck.popoverWindows.enumerated()), id: \.element.id) { index, row in
-                    windowCell(
-                        row,
+                    PopoverWindowCell(
+                        row: row,
+                        allWindows: deck.popoverWindows,
                         isSelected: model.popoverWindow == row.key,
-                        showDivider: index < deck.popoverWindows.count - 1
-                    )
+                        showDivider: index < deck.popoverWindows.count - 1,
+                        referenceNow: referenceNow,
+                        namespace: windowTabNamespace
+                    ) {
+                        withAnimation(FieldMeterMotion.glassSlide(reduceMotion: reduceMotion)) {
+                            model.popoverWindow = row.key
+                        }
+                    }
                 }
             }
             .overlay(alignment: .bottom) {
@@ -254,87 +277,10 @@ struct PopoverView: View {
                     showDivider: false
                 )
             }
+            .animation(referenceNow == nil ? FieldMeterMotion.readout(reduceMotion: reduceMotion) : nil, value: activeMetrics)
         }
         .fieldMeterPlate()
-    }
-
-    private func windowCell(_ row: ReferenceWindowRow, isSelected: Bool, showDivider: Bool) -> some View {
-        let subText: String = {
-            switch row.key {
-            case .today:
-                return "\(UsageFormat.groupedInt(row.metrics.requests)) req"
-            case .last7d:
-                let dailyLabel = UsageFormat.costLabel(
-                    costText: UsageFormat.cost(row.metrics.costUsd / 7.0),
-                    requests: row.metrics.requests,
-                    unpricedRequests: row.metrics.unpricedRequests
-                )
-                return dailyLabel == "unpriced" ? "unpriced" : "\(dailyLabel)/day"
-            case .last30d, .last180d:
-                let days = row.key == .last180d ? 180.0 : 30.0
-                let dailyLabel = UsageFormat.costLabel(
-                    costText: UsageFormat.cost(row.metrics.costUsd / days),
-                    requests: row.metrics.requests,
-                    unpricedRequests: row.metrics.unpricedRequests
-                )
-                return dailyLabel == "unpriced" ? "unpriced" : "\(dailyLabel)/day"
-            }
-        }()
-
-        return Button {
-            model.popoverWindow = row.key
-        } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(row.key.title)
-                        .font(FieldMeterFont.stampBold)
-                        .foregroundStyle(FieldMeterColor.inkMuted)
-                        .lineLimit(1)
-                    Spacer(minLength: 2)
-                    Text(UsageFormat.compactDollar(row.metrics))
-                        .font(FieldMeterFont.tableRowBold)
-                        .foregroundStyle(FieldMeterColor.accentCost)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                }
-                Text(UsageFormat.shortTokens(row.metrics.tokens))
-                    .font(FieldMeterFont.windowTotal)
-                    .tracking(-0.6)
-                    .foregroundStyle(FieldMeterColor.inkPrimary)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                Text(subText)
-                    .font(FieldMeterFont.stamp)
-                    .foregroundStyle(FieldMeterColor.inkMuted)
-                    .monospacedDigit()
-                    .lineLimit(1)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(EdgeInsets(top: 8, leading: FieldMeterGrid.cardInset, bottom: 8, trailing: FieldMeterGrid.cardInset))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                if isSelected {
-                    FieldMeterGradient.plateActive(for: colorScheme)
-                } else {
-                    Color.clear
-                }
-            }
-            .overlay(alignment: .top) {
-                Rectangle()
-                    .fill(isSelected ? FieldMeterColor.accentSignal : Color.clear)
-                    .frame(height: 2)
-            }
-            .overlay(alignment: .trailing) {
-                if showDivider {
-                    Rectangle()
-                        .fill(FieldMeterColor.plateHairline)
-                        .frame(width: 1)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        .animation(referenceNow == nil ? FieldMeterMotion.readout(reduceMotion: reduceMotion) : nil, value: model.deviceScope)
     }
 
     private func microCell(label: String, value: String, valueColor: Color, sub: String, showDivider: Bool) -> some View {
@@ -347,11 +293,13 @@ struct PopoverView: View {
                 .font(FieldMeterFont.popoverMicroValue)
                 .foregroundStyle(valueColor)
                 .monospacedDigit()
+                .rollingNumericText()
                 .lineLimit(1)
             Text(sub)
                 .font(FieldMeterFont.stamp)
                 .foregroundStyle(FieldMeterColor.inkMuted)
                 .monospacedDigit()
+                .rollingNumericText()
                 .lineLimit(1)
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -406,12 +354,14 @@ struct PopoverView: View {
                                 .font(FieldMeterFont.stamp)
                                 .foregroundStyle(FieldMeterColor.inkMuted)
                                 .monospacedDigit()
+                                .rollingNumericText()
                                 .frame(width: 52, alignment: .trailing)
                                 .lineLimit(1)
                             Text(UsageFormat.compactDollar(row.metrics, abbreviateThousands: true))
                                 .font(FieldMeterFont.tableRowBold)
                                 .foregroundStyle(FieldMeterColor.inkPrimary)
                                 .monospacedDigit()
+                                .rollingNumericText()
                                 .frame(width: 56, alignment: .trailing)
                                 .lineLimit(1)
                         }
@@ -424,6 +374,9 @@ struct PopoverView: View {
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .fieldMeterModule(padding: EdgeInsets(top: 9, leading: FieldMeterGrid.cardInset, bottom: 9, trailing: FieldMeterGrid.cardInset))
+        .animation(referenceNow == nil ? FieldMeterMotion.readout(reduceMotion: reduceMotion) : nil, value: model.popoverWindow)
+        .animation(referenceNow == nil ? FieldMeterMotion.readout(reduceMotion: reduceMotion) : nil, value: model.deviceScope)
+        .animation(referenceNow == nil ? FieldMeterMotion.readout(reduceMotion: reduceMotion) : nil, value: deck.channels)
     }
 
     // MARK: - Bottom Keycap Bar
@@ -436,10 +389,7 @@ struct PopoverView: View {
         return GlassGroupContainer(spacing: 6) {
             ProportionalHStack(ratios: ratios, spacing: 6) {
                 Button {
-                    // Close menu bar panel and activate app before opening Console.
-                    dismiss()
-                    NSApplication.shared.activate()
-                    openWindow(id: "console")
+                    AppWindowRouter.shared.openConsole(using: openWindow, dismissPopover: { dismiss() })
                 } label: {
                     Text("Console ⌘O")
                         .lineLimit(1)
@@ -475,9 +425,7 @@ struct PopoverView: View {
                 }
 
                 Button {
-                    dismiss()
-                    NSApplication.shared.activate()
-                    openWindow(id: "settings")
+                    AppWindowRouter.shared.openSettings(using: openWindow, dismissPopover: { dismiss() })
                 } label: {
                     Text("Settings")
                         .lineLimit(1)
@@ -496,6 +444,119 @@ struct PopoverView: View {
                 .buttonStyle(FieldMeterCapButtonStyle(horizontalPadding: 4, verticalPadding: 6, expands: true))
                 .help("Quit Snorlax")
             }
+        }
+    }
+}
+
+private struct PopoverWindowCell: View {
+    let row: ReferenceWindowRow
+    let allWindows: [ReferenceWindowRow]
+    let isSelected: Bool
+    let showDivider: Bool
+    let referenceNow: Date?
+    let namespace: Namespace.ID
+    let onSelect: () -> Void
+
+    @State private var isHovered = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let readoutAnimation = referenceNow == nil ? FieldMeterMotion.readout(reduceMotion: reduceMotion) : nil
+        let showHover = !isSelected && isHovered
+        let subText: String = {
+            switch row.key {
+            case .today:
+                return "\(UsageFormat.groupedInt(row.metrics.requests)) req"
+            case .last7d:
+                let dailyLabel = UsageFormat.costLabel(
+                    costText: UsageFormat.cost(row.metrics.costUsd / 7.0),
+                    requests: row.metrics.requests,
+                    unpricedRequests: row.metrics.unpricedRequests
+                )
+                return dailyLabel == "unpriced" ? "unpriced" : "\(dailyLabel)/day"
+            case .last30d, .last180d:
+                let days = row.key == .last180d ? 180.0 : 30.0
+                let dailyLabel = UsageFormat.costLabel(
+                    costText: UsageFormat.cost(row.metrics.costUsd / days),
+                    requests: row.metrics.requests,
+                    unpricedRequests: row.metrics.unpricedRequests
+                )
+                return dailyLabel == "unpriced" ? "unpriced" : "\(dailyLabel)/day"
+            }
+        }()
+
+        Button(action: onSelect) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(row.key.title)
+                        .font(FieldMeterFont.stampBold)
+                        .foregroundStyle(showHover ? FieldMeterColor.inkPrimary : FieldMeterColor.inkMuted)
+                        .lineLimit(1)
+                    Spacer(minLength: 2)
+                    Text(UsageFormat.compactDollar(row.metrics))
+                        .font(FieldMeterFont.tableRowBold)
+                        .foregroundStyle(FieldMeterColor.accentCost)
+                        .monospacedDigit()
+                        .rollingNumericText()
+                        .animation(readoutAnimation, value: allWindows)
+                        .lineLimit(1)
+                }
+                Text(UsageFormat.shortTokens(row.metrics.tokens))
+                    .font(FieldMeterFont.windowTotal)
+                    .tracking(-0.6)
+                    .foregroundStyle(FieldMeterColor.inkPrimary)
+                    .monospacedDigit()
+                    .rollingNumericText()
+                    .animation(readoutAnimation, value: allWindows)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Text(subText)
+                    .font(FieldMeterFont.stamp)
+                    .foregroundStyle(showHover ? FieldMeterColor.inkSecondary : FieldMeterColor.inkMuted)
+                    .monospacedDigit()
+                    .rollingNumericText()
+                    .animation(readoutAnimation, value: allWindows)
+                    .lineLimit(1)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(EdgeInsets(top: 8, leading: FieldMeterGrid.cardInset, bottom: 8, trailing: FieldMeterGrid.cardInset))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                if isSelected {
+                    FieldMeterGradient.plateActive(for: colorScheme)
+                        .matchedGeometryEffect(id: "popoverWindowBg", in: namespace)
+                } else if showHover {
+                    FieldMeterColor.rowHover
+                } else {
+                    Color.clear
+                }
+            }
+            .overlay(alignment: .top) {
+                if isSelected {
+                    Rectangle()
+                        .fill(FieldMeterColor.accentSignal)
+                        .frame(height: 2)
+                        .matchedGeometryEffect(id: "popoverWindowBar", in: namespace)
+                }
+            }
+            .overlay(alignment: .trailing) {
+                if showDivider {
+                    Rectangle()
+                        .fill(FieldMeterColor.plateHairline)
+                        .frame(width: 1)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(FieldMeterMotion.hover(reduceMotion: reduceMotion)) {
+                isHovered = hovering
+            }
+        }
+        .onDisappear {
+            isHovered = false
         }
     }
 }

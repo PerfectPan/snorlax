@@ -1,6 +1,156 @@
 import AppKit
 import SwiftUI
 
+/// Routes Console and Settings window activation across MenuBarExtra popovers,
+/// CommandGroup shortcuts, and local key monitors.
+/// Why: `LSUIElement` + `MenuBarExtra(.window)` can drop SwiftUI menu shortcuts when no
+/// regular window is key, so a local `keyDown` monitor pairs with `CommandGroup(replacing: .newItem)`
+/// to keep `Cmd+O` and `Cmd+,` responsive from any Snorlax window or panel.
+@MainActor
+final class AppWindowRouter {
+    static let shared = AppWindowRouter()
+
+    enum WindowSource: Hashable {
+        case popover
+        case console
+        case settings
+    }
+
+    weak var consoleWindow: NSWindow?
+    weak var settingsWindow: NSWindow?
+    var dismissPopoverHandler: (() -> Void)?
+    private var openWindowHandlers: [WindowSource: (String) -> Void] = [:]
+    private var keyMonitor: Any?
+
+    func registerOpenWindowHandler(_ handler: @escaping (String) -> Void, for source: WindowSource) {
+        openWindowHandlers[source] = handler
+    }
+
+    func unregisterOpenWindowHandler(for source: WindowSource) {
+        openWindowHandlers.removeValue(forKey: source)
+    }
+
+    func openConsole(using openWindow: OpenWindowAction? = nil, dismissPopover: (() -> Void)? = nil) {
+        open(
+            id: "console",
+            title: "Snorlax",
+            cachedWindow: { self.consoleWindow },
+            using: openWindow,
+            dismissPopover: dismissPopover
+        )
+    }
+
+    func openSettings(using openWindow: OpenWindowAction? = nil, dismissPopover: (() -> Void)? = nil) {
+        open(
+            id: "settings",
+            title: "Settings",
+            cachedWindow: { self.settingsWindow },
+            using: openWindow,
+            dismissPopover: dismissPopover
+        )
+    }
+
+    func installShortcutMonitorIfNeeded() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let consumed = MainActor.assumeIsolated { () -> Bool in
+                guard NSApplication.shared.modalWindow == nil,
+                      event.window?.attachedSheet == nil,
+                      event.window?.sheetParent == nil,
+                      event.window?.isSheet != true,
+                      NSApplication.shared.keyWindow?.attachedSheet == nil,
+                      NSApplication.shared.keyWindow?.sheetParent == nil,
+                      NSApplication.shared.keyWindow?.isSheet != true,
+                      event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command else {
+                    return false
+                }
+                switch event.charactersIgnoringModifiers?.lowercased() {
+                case "o":
+                    AppWindowRouter.shared.openConsole()
+                    return true
+                case ",":
+                    AppWindowRouter.shared.openSettings()
+                    return true
+                default:
+                    return false
+                }
+            }
+            return consumed ? nil : event
+        }
+    }
+
+    private func open(
+        id: String,
+        title: String,
+        cachedWindow: @escaping () -> NSWindow?,
+        using openWindow: OpenWindowAction?,
+        dismissPopover: (() -> Void)?
+    ) {
+        // Why: invoke openWindow before dismissing MenuBarExtra so SwiftUI processes the scene request
+        // while the popover action environment is still live.
+        if let openWindow {
+            openWindow(id: id)
+        } else {
+            preferredOpenWindowHandler()?(id)
+        }
+
+        let keyPanel = NSApplication.shared.keyWindow
+        (dismissPopover ?? dismissPopoverHandler)?()
+        if let panel = keyPanel,
+           panel !== consoleWindow,
+           panel !== settingsWindow,
+           panel.level != .normal,
+           !panel.isSheet,
+           panel.sheetParent == nil {
+            panel.orderOut(nil)
+        }
+
+        if let window = resolveWindow(title: title, cached: cachedWindow()) {
+            bringToFront(window)
+        }
+
+        DispatchQueue.main.async {
+            NSApplication.shared.activate()
+            if let window = self.resolveWindow(title: title, cached: cachedWindow()) {
+                self.bringToFront(window)
+            }
+        }
+    }
+
+    private func preferredOpenWindowHandler() -> ((String) -> Void)? {
+        if let keyWindow = NSApplication.shared.keyWindow {
+            if keyWindow === consoleWindow, let handler = openWindowHandlers[.console] {
+                return handler
+            }
+            if keyWindow === settingsWindow, let handler = openWindowHandlers[.settings] {
+                return handler
+            }
+            if keyWindow.level != .normal, let handler = openWindowHandlers[.popover] {
+                return handler
+            }
+        }
+        for source in [WindowSource.console, .settings, .popover] {
+            if let handler = openWindowHandlers[source] {
+                return handler
+            }
+        }
+        return nil
+    }
+
+    private func resolveWindow(title: String, cached: NSWindow?) -> NSWindow? {
+        if let cached { return cached }
+        return NSApplication.shared.windows.first { $0.title == title && $0.level == .normal }
+    }
+
+    private func bringToFront(_ window: NSWindow) {
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
+        window.orderFrontRegardless()
+        window.makeKeyAndOrderFront(nil)
+    }
+}
+
 /// Subtle translucent under-window backdrop for live windows (never used in offscreen `verify-ui` renders).
 struct WindowBackdropView: NSViewRepresentable {
     var material: NSVisualEffectView.Material = .underWindowBackground
@@ -95,11 +245,21 @@ struct LiveAppearanceModifier: ViewModifier {
     }
 }
 
-/// Configures a hidden-titlebar `NSWindow` with unified compact toolbar chrome and per-window appearance.
+enum ScrollerMetrics {
+    static func legacyWidth() -> CGFloat {
+        NSScroller.preferredScrollerStyle == .legacy
+            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+            : 0
+    }
+}
+
+/// Configures a hidden-titlebar `NSWindow` with configurable unified toolbar chrome and per-window appearance.
 private struct HiddenTitlebarWindowConfigurator: NSViewRepresentable {
     let toolbarIdentifier: NSToolbar.Identifier
     let colorScheme: ColorScheme
     let applyAppearance: Bool
+    var toolbarStyle: NSWindow.ToolbarStyle = .unifiedCompact
+    var minWindowSize: NSSize? = nil
     var onWindowChange: ((NSWindow) -> Void)? = nil
 
     func makeNSView(context: Context) -> ConfiguratorView {
@@ -150,8 +310,11 @@ private struct HiddenTitlebarWindowConfigurator: NSViewRepresentable {
         } else if let toolbar = window.toolbar, !toolbar.isVisible {
             toolbar.isVisible = true
         }
-        if window.toolbarStyle != .unifiedCompact {
-            window.toolbarStyle = .unifiedCompact
+        if window.toolbarStyle != config.toolbarStyle {
+            window.toolbarStyle = config.toolbarStyle
+        }
+        if let minWindowSize = config.minWindowSize, window.minSize != minWindowSize {
+            window.minSize = minWindowSize
         }
     }
 
@@ -173,6 +336,8 @@ extension View {
         toolbarId: String,
         colorScheme: ColorScheme,
         isLive: Bool,
+        toolbarStyle: NSWindow.ToolbarStyle = .unifiedCompact,
+        minWindowSize: NSSize? = nil,
         onWindowChange: ((NSWindow) -> Void)? = nil
     ) -> some View {
         ignoresSafeArea(.container, edges: .top)
@@ -182,6 +347,8 @@ extension View {
                     toolbarIdentifier: NSToolbar.Identifier(toolbarId),
                     colorScheme: colorScheme,
                     applyAppearance: isLive,
+                    toolbarStyle: toolbarStyle,
+                    minWindowSize: minWindowSize,
                     onWindowChange: onWindowChange
                 )
             )

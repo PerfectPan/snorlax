@@ -42,25 +42,27 @@ enum FieldMeterColor {
 
     static let plateBg = Color.adaptive(light: 0xFFFFFF, dark: 0x1E222C)
     static let plateActive = Color.adaptive(light: 0xF3F6FA, dark: 0x262B38)
-    static let plateBorder = Color.adaptive(light: 0xD8DEE8, dark: 0x2D3240)
+    static let plateBorder = Color.adaptive(light: 0xD8DEE8, dark: 0x262B37)
     static let plateHairline = Color.adaptive(light: 0xE5E9F1, dark: 0x282D3A)
 
-    static let moduleBorder = Color.adaptive(light: 0xDCE1EA, dark: 0x292E3B)
+    static let moduleBorder = Color.adaptive(light: 0xDCE1EA, dark: 0x242935)
     static let moduleDivider = Color.adaptive(light: 0xE5E9F1, dark: 0x262B37)
     static let subtleDivider = Color.adaptive(light: 0x0F172A, lightAlpha: 0.055, dark: 0xFFFFFF, darkAlpha: 0.06)
     static let strongDivider = Color.adaptive(light: 0x0F172A, lightAlpha: 0.13, dark: 0xFFFFFF, darkAlpha: 0.14)
 
-    static let wellBorder = Color.adaptive(light: 0xD5DBE5, dark: 0x252A36)
-    static let inputWellBorder = Color.adaptive(light: 0xCDD4E0, dark: 0x2E3443)
+    static let wellBorder = Color.adaptive(light: 0xD5DBE5, dark: 0x212631)
+    static let inputWellBorder = Color.adaptive(light: 0xCDD4E0, dark: 0x252A36)
 
     static let inkPrimary = Color.adaptive(light: 0x111827, dark: 0xF4F6FA)
     static let inkSecondary = Color.adaptive(light: 0x334155, dark: 0xB8BFCB)
     static let inkMuted = Color.adaptive(light: 0x526071, dark: 0x8C95A6)
 
     static let accentCost = Color.adaptive(light: 0xC2410C, dark: 0xFF9852)
+    static let accentCostHover = Color.adaptive(light: 0x9A3412, dark: 0xFDBA74)
     static let accentSignal = Color.adaptive(light: 0xEA580C, dark: 0xFF692E)
     static let accentBadgeFill = Color(hex: 0xC23D0A)
     static let accentDanger = Color.adaptive(light: 0xDC2626, dark: 0xFB7185)
+    static let accentDangerHover = Color.adaptive(light: 0xB91C1C, dark: 0xFDA4AF)
     static let inkOnAccent = Color.white
 
     static let signalGood = Color.adaptive(light: 0x15803D, dark: 0x32D74B)
@@ -69,6 +71,8 @@ enum FieldMeterColor {
     static let heatmapStroke = Color.adaptive(light: 0x1B1F23, lightAlpha: 0.05, dark: 0xFFFFFF, darkAlpha: 0.04)
 
     static let rowHover = Color.adaptive(light: 0x0F172A, lightAlpha: 0.035, dark: 0xFFFFFF, darkAlpha: 0.045)
+    static let controlHover = Color.adaptive(light: 0x0F172A, lightAlpha: 0.055, dark: 0xFFFFFF, darkAlpha: 0.075)
+    static let prominentHover = Color.black.opacity(0.09)
     static let footerWash = Color.adaptive(light: 0x0F172A, lightAlpha: 0.025, dark: 0xFFFFFF, darkAlpha: 0.03)
     static let peakBandWash = Color.adaptive(light: 0xEA580C, lightAlpha: 0.10, dark: 0xFF692E, darkAlpha: 0.14)
 
@@ -257,7 +261,7 @@ enum FieldMeterGradient {
     static func specularRim(for scheme: ColorScheme) -> LinearGradient {
         LinearGradient(
             colors: scheme == .dark
-                ? [.white.opacity(0.16), .white.opacity(0.03), .clear]
+                ? [.white.opacity(0.06), .clear, .clear]
                 : [.white.opacity(0.95), .white.opacity(0.28), .clear],
             startPoint: .top,
             endPoint: .bottom
@@ -267,7 +271,7 @@ enum FieldMeterGradient {
     static func glassRim(for scheme: ColorScheme) -> LinearGradient {
         LinearGradient(
             colors: scheme == .dark
-                ? [.white.opacity(0.26), .white.opacity(0.07)]
+                ? [.white.opacity(0.14), .white.opacity(0.04)]
                 : [Color.white.opacity(0.95), Color(hex: 0x0F172A, opacity: 0.12)],
             startPoint: .top,
             endPoint: .bottom
@@ -305,7 +309,7 @@ enum FieldMeterGrid {
     static let popoverOuterPadding: CGFloat = 11
     static let consoleOuterPadding: CGFloat = 10
     static let settingsRowHorizontalPadding: CGFloat = 14
-    static let settingsRowVerticalPadding: CGFloat = 10
+    static let settingsRowVerticalPadding: CGFloat = 11.5
 }
 
 /// `SF Pro` UI & tabular numerals with `>= 11pt` floor; `SF Mono` strictly for identifiers and timestamps.
@@ -326,6 +330,10 @@ enum FieldMeterFont {
     static let popoverMicroValue = display(12.5, weight: .semibold)
     static let tableRow = display(12, weight: .regular)
     static let tableRowBold = display(12, weight: .semibold)
+    static let settingsTitle = display(16, weight: .semibold)
+    static let settingsSection = display(12, weight: .semibold)
+    static let settingsRowTitle = display(13, weight: .medium)
+    static let settingsFootnote = display(11.5, weight: .regular)
     static let codeRow = mono(11.5, weight: .medium)
     static let brand = display(12.5, weight: .semibold)
     static let sectionHeader = display(11.5, weight: .semibold)
@@ -333,4 +341,19 @@ enum FieldMeterFont {
     static let stampBold = display(11, weight: .semibold)
     static let monoStamp = mono(11, weight: .medium)
     static let monoStampBold = mono(11, weight: .semibold)
+}
+
+/// Motion curves shared by Liquid Glass selection pills and numeric/gauge readouts.
+enum FieldMeterMotion {
+    static func glassSlide(reduceMotion: Bool) -> Animation {
+        reduceMotion ? .easeOut(duration: 0.14) : .spring(response: 0.25, dampingFraction: 0.88)
+    }
+
+    static func readout(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .snappy(duration: 0.22, extraBounce: 0)
+    }
+
+    static func hover(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .easeOut(duration: 0.12)
+    }
 }

@@ -10,12 +10,7 @@ struct SnorlaxApp: App {
         MenuBarExtra {
             PopoverView(model: model)
         } label: {
-            HStack(spacing: 4) {
-                Image(nsImage: MenuBarMeterIcon.templateImage)
-                    .accessibilityHidden(true)
-                Text(model.menuTitle)
-                    .monospacedDigit()
-            }
+            MenuBarLabelView(title: model.menuTitle)
         }
         .menuBarExtraStyle(.window)
 
@@ -31,10 +26,9 @@ struct SnorlaxApp: App {
 
         Window("Settings", id: "settings") {
             SettingsView(model: model)
-                .frame(minWidth: 680, minHeight: 480)
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 720, height: 540)
+        .defaultSize(width: 720, height: 600)
     }
 }
 
@@ -42,12 +36,34 @@ private struct SnorlaxCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("Open Console") {
+                AppWindowRouter.shared.openConsole(using: openWindow)
+            }
+            .keyboardShortcut("o", modifiers: .command)
+        }
+
         CommandGroup(replacing: .appSettings) {
             Button("Settings…") {
-                NSApplication.shared.activate()
-                openWindow(id: "settings")
+                AppWindowRouter.shared.openSettings(using: openWindow)
             }
             .keyboardShortcut(",", modifiers: .command)
+        }
+    }
+}
+
+private struct MenuBarLabelView: View {
+    let title: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(nsImage: MenuBarMeterIcon.templateImage)
+                .accessibilityHidden(true)
+            Text(title)
+                .monospacedDigit()
+                .rollingNumericText()
+                .animation(FieldMeterMotion.readout(reduceMotion: reduceMotion), value: title)
         }
     }
 }

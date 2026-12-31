@@ -25,17 +25,28 @@ struct GlassGroupContainer<Content: View>: View {
 private struct LiquidGlassCapsuleModifier: ViewModifier {
     var prominent: Bool
     var interactive: Bool
+    @State private var isHovered = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
+        let showHover = interactive && isEnabled && isHovered
         let backing = content.background(
             Capsule()
                 .fill(prominent ? FieldMeterGradient.primaryCap : FieldMeterGradient.neutralCap(for: colorScheme))
+                .overlay {
+                    if showHover {
+                        Capsule()
+                            .fill(prominent ? FieldMeterColor.prominentHover : FieldMeterColor.controlHover)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .overlay(
                     Capsule()
                         .strokeBorder(
                             prominent ? FieldMeterGradient.primaryRim : FieldMeterGradient.glassRim(for: colorScheme),
-                            lineWidth: 0.75
+                            lineWidth: (!prominent && colorScheme == .dark) ? 0.5 : 0.75
                         )
                         .allowsHitTesting(false)
                 )
@@ -52,6 +63,28 @@ private struct LiquidGlassCapsuleModifier: ViewModifier {
         // which GlassEffectContainer hoists over foreground text) and avoid Glass.tint (which blanks
         // sibling layers in AppKit offscreen cacheDisplay).
         backing.optionalGlassEffect(in: Capsule(), interactive: interactive)
+            .onHover { hovering in
+                guard interactive && isEnabled else {
+                    if isHovered { isHovered = false }
+                    return
+                }
+                withAnimation(FieldMeterMotion.hover(reduceMotion: reduceMotion)) {
+                    isHovered = hovering
+                }
+            }
+            .onChange(of: interactive) { _, value in
+                if !value {
+                    isHovered = false
+                }
+            }
+            .onChange(of: isEnabled) { _, enabled in
+                if !enabled {
+                    isHovered = false
+                }
+            }
+            .onDisappear {
+                isHovered = false
+            }
     }
 }
 
@@ -96,7 +129,7 @@ struct FieldMeterLED: View {
     }
 }
 
-/// Restrained tonal satin badge used solely inside the topbar brand capsule, Settings sidebar/header capsules, and quota source rows.
+/// Restrained tonal satin badge used solely inside the topbar brand capsule, Settings sidebar, and quota source rows.
 struct FieldMeterKeycapBadge: View {
     enum Glyph {
         case meterBars
@@ -116,6 +149,7 @@ struct FieldMeterKeycapBadge: View {
 
     var body: some View {
         let tint = colorScheme == .dark ? darkTint : lightTint
+        let borderWidth: CGFloat = colorScheme == .dark ? 0.5 : 0.75
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         ZStack {
             shape
@@ -126,13 +160,13 @@ struct FieldMeterKeycapBadge: View {
                     x: 0,
                     y: 0.75
                 )
-            RoundedRectangle(cornerRadius: max(3.5, cornerRadius - 0.75), style: .continuous)
-                .strokeBorder(FieldMeterGradient.specularRim(for: colorScheme), lineWidth: 0.75)
-                .padding(0.75)
+            RoundedRectangle(cornerRadius: max(3.5, cornerRadius - borderWidth), style: .continuous)
+                .strokeBorder(FieldMeterGradient.specularRim(for: colorScheme), lineWidth: borderWidth)
+                .padding(borderWidth)
             shape
                 .strokeBorder(
                     colorScheme == .dark ? Color.black.opacity(0.55) : Color(hex: 0xCBD2DE),
-                    lineWidth: 0.75
+                    lineWidth: borderWidth
                 )
 
             switch glyph {
@@ -295,15 +329,17 @@ private struct FieldMeterPlateModifier: ViewModifier {
                     y: 2
                 )
             }
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(FieldMeterGradient.specularRim(for: colorScheme), lineWidth: 1)
-                    .padding(1)
-                    .allowsHitTesting(false)
-            )
+            .overlay {
+                if colorScheme == .light {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(FieldMeterGradient.specularRim(for: colorScheme), lineWidth: 1)
+                        .padding(1)
+                        .allowsHitTesting(false)
+                }
+            }
             .overlay(
                 shape
-                    .strokeBorder(FieldMeterColor.plateBorder, lineWidth: 1)
+                    .strokeBorder(FieldMeterColor.plateBorder, lineWidth: colorScheme == .dark ? 0.75 : 1)
                     .allowsHitTesting(false)
             )
     }
@@ -329,15 +365,17 @@ private struct FieldMeterModuleModifier: ViewModifier {
                         y: 1.5
                     )
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(FieldMeterGradient.specularRim(for: colorScheme), lineWidth: 1)
-                    .padding(1)
-                    .allowsHitTesting(false)
-            )
+            .overlay {
+                if colorScheme == .light {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(FieldMeterGradient.specularRim(for: colorScheme), lineWidth: 1)
+                        .padding(1)
+                        .allowsHitTesting(false)
+                }
+            }
             .overlay(
                 shape
-                    .strokeBorder(FieldMeterColor.moduleBorder, lineWidth: 1)
+                    .strokeBorder(FieldMeterColor.moduleBorder, lineWidth: colorScheme == .dark ? 0.75 : 1)
                     .allowsHitTesting(false)
             )
     }
@@ -367,7 +405,7 @@ private struct FieldMeterWellModifier: ViewModifier {
             )
             .overlay(
                 shape
-                    .strokeBorder(FieldMeterColor.wellBorder, lineWidth: 1)
+                    .strokeBorder(FieldMeterColor.wellBorder, lineWidth: colorScheme == .dark ? 0.75 : 1)
                     .allowsHitTesting(false)
             )
     }
@@ -409,6 +447,15 @@ extension View {
 
     func fieldMeterCapSurface(isActive: Bool = false) -> some View {
         liquidGlassCapsule(prominent: isActive, interactive: true)
+    }
+
+    @ViewBuilder
+    func rollingNumericText(value: Double? = nil) -> some View {
+        if let value {
+            contentTransition(.numericText(value: value))
+        } else {
+            contentTransition(.numericText())
+        }
     }
 }
 

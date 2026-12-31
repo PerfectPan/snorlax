@@ -136,6 +136,7 @@ final class MenuModel: ObservableObject {
             self?.reloadSnapshot()
         }
         if enableHostEffects {
+            AppWindowRouter.shared.installShortcutMonitorIfNeeded()
             systemAppearanceObservation = NSApplication.shared.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
                 Task { @MainActor in
                     guard let self else { return }
