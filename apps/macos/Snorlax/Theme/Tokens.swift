@@ -58,9 +58,11 @@ enum FieldMeterColor {
     static let inkMuted = Color.adaptive(light: 0x526071, dark: 0x8C95A6)
 
     static let accentCost = Color.adaptive(light: 0xC2410C, dark: 0xFF9852)
+    static let accentCostHover = Color.adaptive(light: 0x9A3412, dark: 0xFDBA74)
     static let accentSignal = Color.adaptive(light: 0xEA580C, dark: 0xFF692E)
     static let accentBadgeFill = Color(hex: 0xC23D0A)
     static let accentDanger = Color.adaptive(light: 0xDC2626, dark: 0xFB7185)
+    static let accentDangerHover = Color.adaptive(light: 0xB91C1C, dark: 0xFDA4AF)
     static let inkOnAccent = Color.white
 
     static let signalGood = Color.adaptive(light: 0x15803D, dark: 0x32D74B)
@@ -69,6 +71,8 @@ enum FieldMeterColor {
     static let heatmapStroke = Color.adaptive(light: 0x1B1F23, lightAlpha: 0.05, dark: 0xFFFFFF, darkAlpha: 0.04)
 
     static let rowHover = Color.adaptive(light: 0x0F172A, lightAlpha: 0.035, dark: 0xFFFFFF, darkAlpha: 0.045)
+    static let controlHover = Color.adaptive(light: 0x0F172A, lightAlpha: 0.055, dark: 0xFFFFFF, darkAlpha: 0.075)
+    static let prominentHover = Color.black.opacity(0.09)
     static let footerWash = Color.adaptive(light: 0x0F172A, lightAlpha: 0.025, dark: 0xFFFFFF, darkAlpha: 0.03)
     static let peakBandWash = Color.adaptive(light: 0xEA580C, lightAlpha: 0.10, dark: 0xFF692E, darkAlpha: 0.14)
 
@@ -347,5 +351,9 @@ enum FieldMeterMotion {
 
     static func readout(reduceMotion: Bool) -> Animation? {
         reduceMotion ? nil : .snappy(duration: 0.22, extraBounce: 0)
+    }
+
+    static func hover(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .easeOut(duration: 0.12)
     }
 }

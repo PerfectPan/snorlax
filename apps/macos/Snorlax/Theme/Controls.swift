@@ -14,6 +14,7 @@ struct FieldMeterKeyGroup<Value: Hashable>: View {
     var verticalPadding: CGFloat = 3
     var fixedHeight: CGFloat? = nil
 
+    @State private var hoveredValue: Value? = nil
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -23,6 +24,7 @@ struct FieldMeterKeyGroup<Value: Hashable>: View {
         let track = HStack(spacing: 2) {
             ForEach(items) { item in
                 let isActive = selection == item.value
+                let isHovered = isEnabled && !isActive && hoveredValue == item.value
                 Button {
                     guard selection != item.value else { return }
                     withAnimation(FieldMeterMotion.glassSlide(reduceMotion: reduceMotion)) {
@@ -31,7 +33,7 @@ struct FieldMeterKeyGroup<Value: Hashable>: View {
                 } label: {
                     Text(item.label)
                         .font(FieldMeterFont.stampBold)
-                        .foregroundStyle(isActive ? FieldMeterColor.inkPrimary : FieldMeterColor.inkMuted)
+                        .foregroundStyle(isActive || isHovered ? FieldMeterColor.inkPrimary : FieldMeterColor.inkMuted)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, horizontalPadding)
@@ -40,11 +42,32 @@ struct FieldMeterKeyGroup<Value: Hashable>: View {
                         .background {
                             if isActive {
                                 activeThumb
+                            } else if isHovered {
+                                Capsule()
+                                    .fill(FieldMeterColor.controlHover)
                             }
                         }
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .onHover { hovering in
+                    guard isEnabled else {
+                        if hoveredValue != nil { hoveredValue = nil }
+                        return
+                    }
+                    withAnimation(FieldMeterMotion.hover(reduceMotion: reduceMotion)) {
+                        if hovering {
+                            hoveredValue = item.value
+                        } else if hoveredValue == item.value {
+                            hoveredValue = nil
+                        }
+                    }
+                }
+                .onDisappear {
+                    if hoveredValue == item.value {
+                        hoveredValue = nil
+                    }
+                }
             }
         }
         .padding(3)
@@ -64,6 +87,14 @@ struct FieldMeterKeyGroup<Value: Hashable>: View {
         .opacity(isEnabled ? 1.0 : 0.5)
 
         track.optionalGlassEffect(in: Capsule(), interactive: isEnabled)
+            .onChange(of: isEnabled) { _, enabled in
+                if !enabled {
+                    hoveredValue = nil
+                }
+            }
+            .onDisappear {
+                hoveredValue = nil
+            }
     }
 
     private var activeThumb: some View {
@@ -107,14 +138,45 @@ struct FieldMeterCapButtonStyle: ButtonStyle {
     var verticalPadding: CGFloat = 5.5
     var expands: Bool = true
 
-    @Environment(\.isEnabled) private var isEnabled
-
     func makeBody(configuration: Configuration) -> some View {
-        let ink = primary
-            ? FieldMeterColor.inkOnAccent
-            : (destructive ? FieldMeterColor.accentDanger : FieldMeterColor.inkPrimary)
+        CapButtonContent(
+            label: configuration.label,
+            isPressed: configuration.isPressed,
+            primary: primary,
+            destructive: destructive,
+            horizontalPadding: horizontalPadding,
+            verticalPadding: verticalPadding,
+            expands: expands
+        )
+    }
+}
 
-        configuration.label
+private struct CapButtonContent<Label: View>: View {
+    let label: Label
+    let isPressed: Bool
+    let primary: Bool
+    let destructive: Bool
+    let horizontalPadding: CGFloat
+    let verticalPadding: CGFloat
+    let expands: Bool
+
+    @State private var isHovered = false
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let showHover = isEnabled && isHovered
+        let ink: Color = {
+            if primary {
+                return FieldMeterColor.inkOnAccent
+            }
+            if destructive {
+                return showHover ? FieldMeterColor.accentDangerHover : FieldMeterColor.accentDanger
+            }
+            return FieldMeterColor.inkPrimary
+        }()
+
+        label
             .font(FieldMeterFont.stampBold)
             .foregroundStyle(ink)
             .lineLimit(1)
@@ -124,9 +186,26 @@ struct FieldMeterCapButtonStyle: ButtonStyle {
             .padding(.vertical, verticalPadding)
             .liquidGlassCapsule(prominent: primary, interactive: isEnabled)
             .contentShape(Capsule())
-            .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
-            .brightness(configuration.isPressed ? -0.025 : 0)
+            .scaleEffect(isPressed ? 0.98 : 1.0)
+            .brightness(isPressed ? -0.025 : 0)
             .opacity(isEnabled ? 1.0 : 0.45)
+            .onHover { hovering in
+                guard isEnabled else {
+                    if isHovered { isHovered = false }
+                    return
+                }
+                withAnimation(FieldMeterMotion.hover(reduceMotion: reduceMotion)) {
+                    isHovered = hovering
+                }
+            }
+            .onChange(of: isEnabled) { _, enabled in
+                if !enabled {
+                    isHovered = false
+                }
+            }
+            .onDisappear {
+                isHovered = false
+            }
     }
 }
 
@@ -315,10 +394,13 @@ struct SettingsLabeledInputRow<Content: View>: View {
 struct LiquidGlassSwitch: View {
     @Binding var isOn: Bool
     let accessibilityLabel: String
+    @State private var isHovered = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let showHover = isEnabled && isHovered
         let offTrack = colorScheme == .dark ? Color(hex: 0x262B38) : Color(hex: 0xD8DEE8)
         let onTrack = LinearGradient(
             colors: colorScheme == .dark
@@ -330,10 +412,19 @@ struct LiquidGlassSwitch: View {
         let switchBody = ZStack(alignment: isOn ? .trailing : .leading) {
             Capsule()
                 .fill(isOn ? AnyShapeStyle(onTrack) : AnyShapeStyle(offTrack))
+                .overlay {
+                    if showHover {
+                        Capsule()
+                            .fill(isOn ? FieldMeterColor.prominentHover : FieldMeterColor.controlHover)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .overlay(
                     Capsule()
                         .strokeBorder(
-                            isOn ? Color.black.opacity(0.16) : FieldMeterColor.inputWellBorder,
+                            isOn
+                                ? Color.black.opacity(0.16)
+                                : (showHover ? FieldMeterColor.inkMuted.opacity(0.55) : FieldMeterColor.inputWellBorder),
                             lineWidth: 0.75
                         )
                         .allowsHitTesting(false)
@@ -354,6 +445,23 @@ struct LiquidGlassSwitch: View {
             switchBody.optionalGlassEffect(in: Capsule(), interactive: isEnabled)
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            guard isEnabled else {
+                if isHovered { isHovered = false }
+                return
+            }
+            withAnimation(FieldMeterMotion.hover(reduceMotion: reduceMotion)) {
+                isHovered = hovering
+            }
+        }
+        .onChange(of: isEnabled) { _, enabled in
+            if !enabled {
+                isHovered = false
+            }
+        }
+        .onDisappear {
+            isHovered = false
+        }
         .animation(.easeOut(duration: 0.14), value: isOn)
         .opacity(isEnabled ? 1.0 : 0.45)
         .accessibilityRepresentation {

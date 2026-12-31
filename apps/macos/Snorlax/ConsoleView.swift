@@ -559,15 +559,9 @@ struct ConsoleView: View {
                                 }
                             }
                         if !model.patchbayFilter.query.isEmpty {
-                            Button {
+                            PatchbayClearQueryButton {
                                 model.patchbayFilter.query = ""
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(FieldMeterColor.inkMuted)
                             }
-                            .buttonStyle(.plain)
-                            .help("Clear filter")
                         }
                     }
                 }
@@ -738,28 +732,112 @@ struct ConsoleView: View {
     ) -> some View {
         let isSorted = model.sortColumn == column
         let indicator = isSorted ? (model.sortDirection == .ascending ? " ↑" : " ↓") : ""
-        Button {
+        PatchbaySortHeaderButton(
+            title: title + indicator,
+            isSorted: isSorted,
+            alignment: alignment,
+            width: width
+        ) {
             model.toggleSort(column)
-        } label: {
-            if let width {
-                Text(title + indicator)
-                    .font(FieldMeterFont.stampBold)
-                    .foregroundStyle(isSorted ? FieldMeterColor.inkPrimary : FieldMeterColor.inkMuted)
-                    .lineLimit(1)
-                    .frame(width: width, alignment: alignment)
-                    .contentShape(Rectangle())
-            } else {
-                Text(title + indicator)
-                    .font(FieldMeterFont.stampBold)
-                    .foregroundStyle(isSorted ? FieldMeterColor.inkPrimary : FieldMeterColor.inkMuted)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: alignment)
-                    .contentShape(Rectangle())
-            }
         }
-        .buttonStyle(.plain)
     }
 
+}
+
+private struct PatchbaySortHeaderButton: View {
+    let title: String
+    let isSorted: Bool
+    let alignment: Alignment
+    let width: CGFloat?
+    let action: () -> Void
+
+    @State private var isHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let fg = (isSorted || isHovered) ? FieldMeterColor.inkPrimary : FieldMeterColor.inkMuted
+        Button(action: action) {
+            Text(title)
+                .font(FieldMeterFont.stampBold)
+                .foregroundStyle(fg)
+                .lineLimit(1)
+                .background {
+                    if isHovered {
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(FieldMeterColor.controlHover)
+                            .padding(.horizontal, -4)
+                            .padding(.vertical, -1.5)
+                    }
+                }
+                .frame(width: width, alignment: alignment)
+                .frame(maxWidth: width == nil ? .infinity : nil, alignment: alignment)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(FieldMeterMotion.hover(reduceMotion: reduceMotion)) {
+                isHovered = hovering
+            }
+        }
+        .onDisappear {
+            isHovered = false
+        }
+    }
+}
+
+private struct PatchbayClearQueryButton: View {
+    let action: () -> Void
+
+    @State private var isHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark.circle.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(isHovered ? FieldMeterColor.inkPrimary : FieldMeterColor.inkMuted)
+        }
+        .buttonStyle(.plain)
+        .help("Clear filter")
+        .onHover { hovering in
+            withAnimation(FieldMeterMotion.hover(reduceMotion: reduceMotion)) {
+                isHovered = hovering
+            }
+        }
+        .onDisappear {
+            isHovered = false
+        }
+    }
+}
+
+private struct ConsoleClearSoloButton: View {
+    let action: () -> Void
+
+    @State private var isHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button("Clear solo", action: action)
+            .buttonStyle(.plain)
+            .font(FieldMeterFont.stampBold)
+            .foregroundStyle(isHovered ? FieldMeterColor.accentCostHover : FieldMeterColor.accentCost)
+            .background {
+                if isHovered {
+                    Capsule()
+                        .fill(FieldMeterColor.controlHover)
+                        .padding(.horizontal, -5)
+                        .padding(.vertical, -1.5)
+                }
+            }
+            .onHover { hovering in
+                withAnimation(FieldMeterMotion.hover(reduceMotion: reduceMotion)) {
+                    isHovered = hovering
+                }
+            }
+            .onDisappear {
+                isHovered = false
+            }
+    }
 }
 
 private final class ConsoleLayoutBox {
@@ -819,10 +897,7 @@ private struct ConsoleRow1View: View, Equatable {
                                 .background(Capsule().fill(FieldMeterColor.accentBadgeFill))
                         }
                         if deck.soloAgent != nil {
-                            Button("Clear solo", action: onClearSolo)
-                                .buttonStyle(.plain)
-                                .font(FieldMeterFont.stampBold)
-                                .foregroundStyle(FieldMeterColor.accentCost)
+                            ConsoleClearSoloButton(action: onClearSolo)
                         }
                     }
 

@@ -25,12 +25,23 @@ struct GlassGroupContainer<Content: View>: View {
 private struct LiquidGlassCapsuleModifier: ViewModifier {
     var prominent: Bool
     var interactive: Bool
+    @State private var isHovered = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
+        let showHover = interactive && isEnabled && isHovered
         let backing = content.background(
             Capsule()
                 .fill(prominent ? FieldMeterGradient.primaryCap : FieldMeterGradient.neutralCap(for: colorScheme))
+                .overlay {
+                    if showHover {
+                        Capsule()
+                            .fill(prominent ? FieldMeterColor.prominentHover : FieldMeterColor.controlHover)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .overlay(
                     Capsule()
                         .strokeBorder(
@@ -52,6 +63,28 @@ private struct LiquidGlassCapsuleModifier: ViewModifier {
         // which GlassEffectContainer hoists over foreground text) and avoid Glass.tint (which blanks
         // sibling layers in AppKit offscreen cacheDisplay).
         backing.optionalGlassEffect(in: Capsule(), interactive: interactive)
+            .onHover { hovering in
+                guard interactive && isEnabled else {
+                    if isHovered { isHovered = false }
+                    return
+                }
+                withAnimation(FieldMeterMotion.hover(reduceMotion: reduceMotion)) {
+                    isHovered = hovering
+                }
+            }
+            .onChange(of: interactive) { _, value in
+                if !value {
+                    isHovered = false
+                }
+            }
+            .onChange(of: isEnabled) { _, enabled in
+                if !enabled {
+                    isHovered = false
+                }
+            }
+            .onDisappear {
+                isHovered = false
+            }
     }
 }
 

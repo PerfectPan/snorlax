@@ -139,7 +139,6 @@ struct SettingsView: View {
     @ObservedObject private var pairing: PairingModel
     var isOffscreenRender: Bool = false
     @State private var windowBox = SettingsWindowBox()
-    @State private var hoveredPane: SettingsPane?
     @State private var detailScrolled = false
     @State private var detailOverflows = false
     @State private var detailViewportHeight: CGFloat = 0
@@ -246,7 +245,20 @@ struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 5) {
                 ForEach(SettingsPane.allCases) { pane in
-                    sidebarRow(pane)
+                    SettingsSidebarRow(
+                        pane: pane,
+                        isSelected: model.settingsPane == pane,
+                        isOffscreenRender: isOffscreenRender,
+                        namespace: sidebarNamespace
+                    ) {
+                        if isOffscreenRender {
+                            model.settingsPane = pane
+                        } else {
+                            withAnimation(FieldMeterMotion.glassSlide(reduceMotion: reduceMotion)) {
+                                model.settingsPane = pane
+                            }
+                        }
+                    }
                 }
 
                 Spacer(minLength: 0)
@@ -282,58 +294,6 @@ struct SettingsView: View {
         )
 
         cardContent.optionalGlassEffect(in: shape)
-    }
-
-    private func sidebarRow(_ pane: SettingsPane) -> some View {
-        let isSelected = model.settingsPane == pane
-        let isHovered = !isSelected && hoveredPane == pane
-        let rowShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        return Button {
-            if isOffscreenRender {
-                model.settingsPane = pane
-            } else {
-                withAnimation(FieldMeterMotion.glassSlide(reduceMotion: reduceMotion)) {
-                    model.settingsPane = pane
-                }
-            }
-        } label: {
-            HStack(spacing: 9) {
-                FieldMeterKeycapBadge.forSettingsPane(pane, size: 20)
-                Text(pane.title)
-                    .font(FieldMeterFont.display(13, weight: isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? FieldMeterColor.inkPrimary : FieldMeterColor.inkSecondary)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 7.5)
-            .background {
-                if isSelected {
-                    rowShape
-                        .fill(FieldMeterGradient.activePill(for: colorScheme))
-                        .overlay(
-                            rowShape
-                                .strokeBorder(FieldMeterGradient.glassRim(for: colorScheme), lineWidth: colorScheme == .dark ? 0.5 : 0.75)
-                                .allowsHitTesting(false)
-                        )
-                        .shadow(
-                            color: colorScheme == .dark ? .black.opacity(0.32) : Color(hex: 0x0F172A, opacity: 0.08),
-                            radius: 3,
-                            x: 0,
-                            y: 1
-                        )
-                        .matchedGeometryEffect(id: "sidebarActivePill", in: sidebarNamespace)
-                } else if isHovered {
-                    rowShape.fill(FieldMeterColor.rowHover)
-                }
-            }
-            .contentShape(rowShape)
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering in
-            hoveredPane = hovering ? pane : (hoveredPane == pane ? nil : hoveredPane)
-        }
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     // MARK: - Right Detail Column
@@ -664,8 +624,20 @@ private struct AppearanceThumbnailOption: View {
     let appearance: AppAppearance
     let isSelected: Bool
     let action: () -> Void
+    @State private var isHovered = false
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let showHover = isEnabled && isHovered
+        let innerBorderColor = isSelected
+            ? FieldMeterColor.accentSignal
+            : (showHover ? FieldMeterColor.inkMuted.opacity(0.65) : FieldMeterColor.plateBorder)
+        let innerBorderWidth: CGFloat = isSelected ? 2 : (showHover ? 1.25 : 1)
+        let outerHaloColor = isSelected
+            ? FieldMeterColor.accentSignal.opacity(showHover ? 0.34 : 0.24)
+            : (showHover ? FieldMeterColor.controlHover : Color.clear)
+
         Button(action: action) {
             VStack(spacing: 6) {
                 thumbnailPreview
@@ -673,27 +645,38 @@ private struct AppearanceThumbnailOption: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(
-                                isSelected ? FieldMeterColor.accentSignal : FieldMeterColor.plateBorder,
-                                lineWidth: isSelected ? 2 : 1
-                            )
+                            .strokeBorder(innerBorderColor, lineWidth: innerBorderWidth)
                     )
                     .padding(2.5)
                     .overlay(
                         RoundedRectangle(cornerRadius: 10.5, style: .continuous)
-                            .strokeBorder(
-                                isSelected ? FieldMeterColor.accentSignal.opacity(0.24) : Color.clear,
-                                lineWidth: 2.5
-                            )
+                            .strokeBorder(outerHaloColor, lineWidth: 2.5)
                     )
 
                 Text(appearance.title)
                     .font(isSelected ? FieldMeterFont.stampBold : FieldMeterFont.stamp)
-                    .foregroundStyle(isSelected ? FieldMeterColor.inkPrimary : FieldMeterColor.inkMuted)
+                    .foregroundStyle(isSelected || showHover ? FieldMeterColor.inkPrimary : FieldMeterColor.inkMuted)
                     .lineLimit(1)
             }
         }
         .buttonStyle(AppearanceOptionButtonStyle())
+        .onHover { hovering in
+            guard isEnabled else {
+                if isHovered { isHovered = false }
+                return
+            }
+            withAnimation(FieldMeterMotion.hover(reduceMotion: reduceMotion)) {
+                isHovered = hovering
+            }
+        }
+        .onChange(of: isEnabled) { _, enabled in
+            if !enabled {
+                isHovered = false
+            }
+        }
+        .onDisappear {
+            isHovered = false
+        }
         .accessibilityLabel("\(appearance.title) appearance")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
@@ -1371,6 +1354,70 @@ private struct DiagnosticsSettingsPane: View {
 }
 
 // MARK: - Window Configuration
+
+private struct SettingsSidebarRow: View {
+    let pane: SettingsPane
+    let isSelected: Bool
+    let isOffscreenRender: Bool
+    let namespace: Namespace.ID
+    let onSelect: () -> Void
+
+    @State private var isHovered = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let showHover = !isSelected && isHovered
+        let rowShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        Button(action: onSelect) {
+            HStack(spacing: 9) {
+                FieldMeterKeycapBadge.forSettingsPane(pane, size: 20)
+                Text(pane.title)
+                    .font(FieldMeterFont.display(13, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected || showHover ? FieldMeterColor.inkPrimary : FieldMeterColor.inkSecondary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 7.5)
+            .background {
+                if isSelected {
+                    rowShape
+                        .fill(FieldMeterGradient.activePill(for: colorScheme))
+                        .overlay(
+                            rowShape
+                                .strokeBorder(FieldMeterGradient.glassRim(for: colorScheme), lineWidth: colorScheme == .dark ? 0.5 : 0.75)
+                                .allowsHitTesting(false)
+                        )
+                        .shadow(
+                            color: colorScheme == .dark ? .black.opacity(0.32) : Color(hex: 0x0F172A, opacity: 0.08),
+                            radius: 3,
+                            x: 0,
+                            y: 1
+                        )
+                        .matchedGeometryEffect(id: "sidebarActivePill", in: namespace)
+                } else if showHover {
+                    rowShape.fill(FieldMeterColor.controlHover)
+                }
+            }
+            .contentShape(rowShape)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            if isOffscreenRender {
+                isHovered = hovering
+            } else {
+                withAnimation(FieldMeterMotion.hover(reduceMotion: reduceMotion)) {
+                    isHovered = hovering
+                }
+            }
+        }
+        .onDisappear {
+            isHovered = false
+        }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
 
 private final class SettingsWindowBox {
     weak var window: NSWindow?

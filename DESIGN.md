@@ -146,6 +146,7 @@ All text maintains `>= 4.5:1` contrast in both Dark and Light appearances:
 - **Badges:** `FieldMeterKeycapBadge` appears strictly inside the topbar brand capsule pill, Settings sidebar rows, and Settings quota source rows. Agent lists in `PopoverView` and `Channels` stay clean and typographic.
 - **Row Rules:** Quiet `1pt` translucent hairlines (`subtleDivider`, `strongDivider`).
 - **Motion (`FieldMeterMotion`):** Sliding Liquid Glass active pills and matched-geometry selection transitions use `glassSlide` (`spring(response: 0.25, dampingFraction: 0.88)`, or `easeOut(0.14)` under Reduce Motion); numeric rollovers via `.contentTransition(.numericText())` and animated `QuotaDialArcCanvas` arcs use `readout` (`snappy(0.22, extraBounce: 0)`, or `nil` under Reduce Motion). Patchbay row stacks disable inherited animations (`.transaction { $0.animation = nil }`) to stay jitter-free.
+- **Pointer & Hover:** Native macOS arrow pointer is preserved across all UI controls per Apple HIG (no `pointingHand` on buttons or tabs); interactive controls provide `120ms` (`FieldMeterMotion.hover`) tactile hover highlights (`controlHover`, `rowHover`, darkening `prominentHover`, and contrast-safe `accentCostHover`/`accentDangerHover` text tokens) isolated in leaf views so non-hovered visuals and geometry stay unchanged.
 
 ## Layout
 
