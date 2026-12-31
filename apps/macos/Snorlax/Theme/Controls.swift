@@ -55,8 +55,8 @@ struct FieldMeterKeyGroup<Value: Hashable>: View {
                 .overlay(
                     Capsule()
                         .strokeBorder(
-                            colorScheme == .dark ? Color.white.opacity(0.08) : Color(hex: 0x0F172A, opacity: 0.08),
-                            lineWidth: 0.75
+                            colorScheme == .dark ? Color.white.opacity(0.05) : Color(hex: 0x0F172A, opacity: 0.08),
+                            lineWidth: colorScheme == .dark ? 0.5 : 0.75
                         )
                         .allowsHitTesting(false)
                 )
@@ -69,22 +69,24 @@ struct FieldMeterKeyGroup<Value: Hashable>: View {
     private var activeThumb: some View {
         Capsule()
             .fill(FieldMeterGradient.activePill(for: colorScheme))
+            .overlay {
+                if colorScheme == .light {
+                    Capsule()
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [.white, .clear],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 0.75
+                        )
+                        .padding(0.75)
+                        .allowsHitTesting(false)
+                }
+            }
             .overlay(
                 Capsule()
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [.white.opacity(colorScheme == .dark ? 0.34 : 1.0), .clear],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 0.75
-                    )
-                    .padding(0.75)
-                    .allowsHitTesting(false)
-            )
-            .overlay(
-                Capsule()
-                    .strokeBorder(FieldMeterGradient.glassRim(for: colorScheme), lineWidth: 0.75)
+                    .strokeBorder(FieldMeterGradient.glassRim(for: colorScheme), lineWidth: colorScheme == .dark ? 0.5 : 0.75)
                     .allowsHitTesting(false)
             )
             .shadow(
@@ -182,7 +184,7 @@ struct FieldMeterInputWell<Content: View>: View {
             .overlay(
                 shape.strokeBorder(
                     isFocused ? FieldMeterColor.accentSignal : FieldMeterColor.inputWellBorder,
-                    lineWidth: isFocused ? 1.25 : 1
+                    lineWidth: isFocused ? 1.25 : (colorScheme == .dark ? 0.75 : 1)
                 )
             )
             .overlay(
@@ -204,7 +206,7 @@ struct LiquidGlassSettingsGroup<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 7) {
             if let title {
                 Text(title)
                     .font(FieldMeterFont.settingsSection)
@@ -305,7 +307,7 @@ struct SettingsLabeledInputRow<Content: View>: View {
                 .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, FieldMeterGrid.settingsRowHorizontalPadding)
-        .padding(.vertical, 6.5)
+        .padding(.vertical, 9.5)
     }
 }
 

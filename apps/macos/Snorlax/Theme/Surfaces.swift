@@ -35,7 +35,7 @@ private struct LiquidGlassCapsuleModifier: ViewModifier {
                     Capsule()
                         .strokeBorder(
                             prominent ? FieldMeterGradient.primaryRim : FieldMeterGradient.glassRim(for: colorScheme),
-                            lineWidth: 0.75
+                            lineWidth: (!prominent && colorScheme == .dark) ? 0.5 : 0.75
                         )
                         .allowsHitTesting(false)
                 )
@@ -116,6 +116,7 @@ struct FieldMeterKeycapBadge: View {
 
     var body: some View {
         let tint = colorScheme == .dark ? darkTint : lightTint
+        let borderWidth: CGFloat = colorScheme == .dark ? 0.5 : 0.75
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         ZStack {
             shape
@@ -126,13 +127,13 @@ struct FieldMeterKeycapBadge: View {
                     x: 0,
                     y: 0.75
                 )
-            RoundedRectangle(cornerRadius: max(3.5, cornerRadius - 0.75), style: .continuous)
-                .strokeBorder(FieldMeterGradient.specularRim(for: colorScheme), lineWidth: 0.75)
-                .padding(0.75)
+            RoundedRectangle(cornerRadius: max(3.5, cornerRadius - borderWidth), style: .continuous)
+                .strokeBorder(FieldMeterGradient.specularRim(for: colorScheme), lineWidth: borderWidth)
+                .padding(borderWidth)
             shape
                 .strokeBorder(
                     colorScheme == .dark ? Color.black.opacity(0.55) : Color(hex: 0xCBD2DE),
-                    lineWidth: 0.75
+                    lineWidth: borderWidth
                 )
 
             switch glyph {
@@ -295,15 +296,17 @@ private struct FieldMeterPlateModifier: ViewModifier {
                     y: 2
                 )
             }
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(FieldMeterGradient.specularRim(for: colorScheme), lineWidth: 1)
-                    .padding(1)
-                    .allowsHitTesting(false)
-            )
+            .overlay {
+                if colorScheme == .light {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(FieldMeterGradient.specularRim(for: colorScheme), lineWidth: 1)
+                        .padding(1)
+                        .allowsHitTesting(false)
+                }
+            }
             .overlay(
                 shape
-                    .strokeBorder(FieldMeterColor.plateBorder, lineWidth: 1)
+                    .strokeBorder(FieldMeterColor.plateBorder, lineWidth: colorScheme == .dark ? 0.75 : 1)
                     .allowsHitTesting(false)
             )
     }
@@ -329,15 +332,17 @@ private struct FieldMeterModuleModifier: ViewModifier {
                         y: 1.5
                     )
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(FieldMeterGradient.specularRim(for: colorScheme), lineWidth: 1)
-                    .padding(1)
-                    .allowsHitTesting(false)
-            )
+            .overlay {
+                if colorScheme == .light {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(FieldMeterGradient.specularRim(for: colorScheme), lineWidth: 1)
+                        .padding(1)
+                        .allowsHitTesting(false)
+                }
+            }
             .overlay(
                 shape
-                    .strokeBorder(FieldMeterColor.moduleBorder, lineWidth: 1)
+                    .strokeBorder(FieldMeterColor.moduleBorder, lineWidth: colorScheme == .dark ? 0.75 : 1)
                     .allowsHitTesting(false)
             )
     }
@@ -367,7 +372,7 @@ private struct FieldMeterWellModifier: ViewModifier {
             )
             .overlay(
                 shape
-                    .strokeBorder(FieldMeterColor.wellBorder, lineWidth: 1)
+                    .strokeBorder(FieldMeterColor.wellBorder, lineWidth: colorScheme == .dark ? 0.75 : 1)
                     .allowsHitTesting(false)
             )
     }

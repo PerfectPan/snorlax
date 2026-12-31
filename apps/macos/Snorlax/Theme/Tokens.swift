@@ -42,16 +42,16 @@ enum FieldMeterColor {
 
     static let plateBg = Color.adaptive(light: 0xFFFFFF, dark: 0x1E222C)
     static let plateActive = Color.adaptive(light: 0xF3F6FA, dark: 0x262B38)
-    static let plateBorder = Color.adaptive(light: 0xD8DEE8, dark: 0x2D3240)
+    static let plateBorder = Color.adaptive(light: 0xD8DEE8, dark: 0x262B37)
     static let plateHairline = Color.adaptive(light: 0xE5E9F1, dark: 0x282D3A)
 
-    static let moduleBorder = Color.adaptive(light: 0xDCE1EA, dark: 0x292E3B)
+    static let moduleBorder = Color.adaptive(light: 0xDCE1EA, dark: 0x242935)
     static let moduleDivider = Color.adaptive(light: 0xE5E9F1, dark: 0x262B37)
     static let subtleDivider = Color.adaptive(light: 0x0F172A, lightAlpha: 0.055, dark: 0xFFFFFF, darkAlpha: 0.06)
     static let strongDivider = Color.adaptive(light: 0x0F172A, lightAlpha: 0.13, dark: 0xFFFFFF, darkAlpha: 0.14)
 
-    static let wellBorder = Color.adaptive(light: 0xD5DBE5, dark: 0x252A36)
-    static let inputWellBorder = Color.adaptive(light: 0xCDD4E0, dark: 0x2E3443)
+    static let wellBorder = Color.adaptive(light: 0xD5DBE5, dark: 0x212631)
+    static let inputWellBorder = Color.adaptive(light: 0xCDD4E0, dark: 0x252A36)
 
     static let inkPrimary = Color.adaptive(light: 0x111827, dark: 0xF4F6FA)
     static let inkSecondary = Color.adaptive(light: 0x334155, dark: 0xB8BFCB)
@@ -257,7 +257,7 @@ enum FieldMeterGradient {
     static func specularRim(for scheme: ColorScheme) -> LinearGradient {
         LinearGradient(
             colors: scheme == .dark
-                ? [.white.opacity(0.16), .white.opacity(0.03), .clear]
+                ? [.white.opacity(0.06), .clear, .clear]
                 : [.white.opacity(0.95), .white.opacity(0.28), .clear],
             startPoint: .top,
             endPoint: .bottom
@@ -267,7 +267,7 @@ enum FieldMeterGradient {
     static func glassRim(for scheme: ColorScheme) -> LinearGradient {
         LinearGradient(
             colors: scheme == .dark
-                ? [.white.opacity(0.26), .white.opacity(0.07)]
+                ? [.white.opacity(0.14), .white.opacity(0.04)]
                 : [Color.white.opacity(0.95), Color(hex: 0x0F172A, opacity: 0.12)],
             startPoint: .top,
             endPoint: .bottom
@@ -305,7 +305,7 @@ enum FieldMeterGrid {
     static let popoverOuterPadding: CGFloat = 11
     static let consoleOuterPadding: CGFloat = 10
     static let settingsRowHorizontalPadding: CGFloat = 14
-    static let settingsRowVerticalPadding: CGFloat = 10
+    static let settingsRowVerticalPadding: CGFloat = 11.5
 }
 
 /// `SF Pro` UI & tabular numerals with `>= 11pt` floor; `SF Mono` strictly for identifiers and timestamps.

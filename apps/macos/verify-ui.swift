@@ -71,9 +71,9 @@ private struct ThemePalette {
     )
 
     static let dark = ThemePalette(
-        plateBorder: RGB(hex: 0x2D3240),
-        moduleBorder: RGB(hex: 0x292E3B),
-        wellBorder: RGB(hex: 0x252A36),
+        plateBorder: RGB(hex: 0x262B37),
+        moduleBorder: RGB(hex: 0x242935),
+        wellBorder: RGB(hex: 0x212631),
         plateHairline: RGB(hex: 0x282D3A),
         colorScheme: .dark
     )
@@ -111,12 +111,25 @@ private struct Bitmap {
         )
     }
 
+    func cardBorderDistance(x: Int, y: Int, palette: ThemePalette, includeWell: Bool = false) -> Int {
+        let c = pixel(x: x, y: y)
+        let dPlate = abs(c.r - palette.plateBorder.r) + abs(c.g - palette.plateBorder.g) + abs(c.b - palette.plateBorder.b)
+        let dMod = abs(c.r - palette.moduleBorder.r) + abs(c.g - palette.moduleBorder.g) + abs(c.b - palette.moduleBorder.b)
+        var best = min(dPlate, dMod)
+        if includeWell {
+            let dWell = abs(c.r - palette.wellBorder.r) + abs(c.g - palette.wellBorder.g) + abs(c.b - palette.wellBorder.b)
+            best = min(best, dWell)
+        }
+        return best
+    }
+
     func isCardBorder(x: Int, y: Int, palette: ThemePalette, includeWell: Bool = false) -> Bool {
         let c = pixel(x: x, y: y)
-        if c.matches(palette.plateBorder, tolerance: 8) || c.matches(palette.moduleBorder, tolerance: 8) {
+        let tolerance = palette.colorScheme == .dark ? 4 : 8
+        if c.matches(palette.plateBorder, tolerance: tolerance) || c.matches(palette.moduleBorder, tolerance: tolerance) {
             return true
         }
-        return includeWell && c.matches(palette.wellBorder, tolerance: 8)
+        return includeWell && c.matches(palette.wellBorder, tolerance: tolerance)
     }
 
     func isHairline(x: Int, y: Int, palette: ThemePalette) -> Bool {
@@ -154,13 +167,17 @@ private func verticalBorderColumn(
     guard totalRows > 0 else { return nil }
     var bestX: Int?
     var bestCount = 0
+    var bestError = Int.max
     for x in xRange {
         var count = 0
+        var totalError = 0
         for y in yRange where bmp.isCardBorder(x: x, y: y, palette: palette, includeWell: includeWell) {
             count += 1
+            totalError += bmp.cardBorderDistance(x: x, y: y, palette: palette, includeWell: includeWell)
         }
-        if count > bestCount {
+        if count > bestCount || (count == bestCount && count > 0 && totalError < bestError) {
             bestCount = count
+            bestError = totalError
             bestX = x
         }
     }
@@ -534,21 +551,37 @@ private func horizontalBorderRow(
     xRange: ClosedRange<Int>,
     yRange: ClosedRange<Int>,
     palette: ThemePalette,
-    tolerance: Int = 10,
+    tolerance: Int? = nil,
     minFraction: Double = 0.75
 ) -> Int? {
     let totalCols = xRange.upperBound - xRange.lowerBound + 1
     guard totalCols > 0 else { return nil }
+    let resolvedTolerance = tolerance ?? (palette.colorScheme == .dark ? 4 : 10)
+    let minMatches = Double(totalCols) * minFraction
+    var bestY: Int?
+    var bestAvgError = Double.infinity
+    var bestCount = 0
     for y in yRange {
         var count = 0
-        for x in xRange where bmp.pixel(x: x, y: y).matches(palette.plateBorder, tolerance: tolerance) {
-            count += 1
+        var totalError = 0
+        for x in xRange {
+            let c = bmp.pixel(x: x, y: y)
+            if c.matches(palette.plateBorder, tolerance: resolvedTolerance) {
+                count += 1
+                totalError += abs(c.r - palette.plateBorder.r)
+                    + abs(c.g - palette.plateBorder.g)
+                    + abs(c.b - palette.plateBorder.b)
+            }
         }
-        if Double(count) >= Double(totalCols) * minFraction {
-            return y
+        guard Double(count) >= minMatches else { continue }
+        let avgError = Double(totalError) / Double(count)
+        if avgError < bestAvgError || (avgError == bestAvgError && count > bestCount) {
+            bestAvgError = avgError
+            bestCount = count
+            bestY = y
         }
     }
-    return nil
+    return bestY
 }
 
 private func assertSettingsGeometry(
@@ -605,7 +638,8 @@ private func assertSettingsGeometry(
     }
     var referenceRight: Int?
     for (idx, band) in cardBands.enumerated() {
-        let interior = (band.start + 16)...(band.end - 16)
+        let cornerInset = min(26, max(16, (band.end - band.start) / 2 - 6))
+        let interior = (band.start + cornerInset)...(band.end - cornerInset)
         guard interior.lowerBound <= interior.upperBound else { continue }
         guard let lx = verticalBorderColumn(in: bmp, xRange: wideLeft, yRange: interior, palette: palette, minFraction: 0.70),
               let rx = verticalBorderColumn(in: bmp, xRange: wideRight, yRange: interior, palette: palette, minFraction: 0.70) else {
@@ -625,16 +659,16 @@ private func assertSettingsGeometry(
         }
     }
 
-    // 3. First detail card top aligns on the y=46pt (92px) horizon with the first sidebar row.
+    // 3. First detail card top aligns on the y=48pt (96px) horizon with the first sidebar row.
     var topSummary = " sidebarTopY=\(sidebarTopY)"
     var measuredFirstCardTopY: Int?
     if expectsFlushTopCard {
-        guard let firstCardTopY = horizontalBorderRow(in: bmp, xRange: 500...900, yRange: 80...104, palette: palette) else {
-            throw VerifyError.message("\(name): could not locate first detail card top border in y=80...104")
+        guard let firstCardTopY = horizontalBorderRow(in: bmp, xRange: 500...900, yRange: 84...108, palette: palette) else {
+            throw VerifyError.message("\(name): could not locate first detail card top border in y=84...108")
         }
-        guard abs(firstCardTopY - 92) <= 2 else {
+        guard abs(firstCardTopY - 96) <= 2 else {
             throw VerifyError.message(
-                "\(name): first detail card top misaligned (firstCardTopY=\(firstCardTopY) expected 92±2)"
+                "\(name): first detail card top misaligned (firstCardTopY=\(firstCardTopY) expected 96±2)"
             )
         }
         measuredFirstCardTopY = firstCardTopY
@@ -651,7 +685,7 @@ private func assertSettingsGeometry(
         }
         var bestY: Int?
         var bestJump = 0.0
-        for y in 78...106 {
+        for y in 82...110 {
             let jump = avgLum(y) - avgLum(y - 1)
             if jump > bestJump {
                 bestJump = jump
@@ -660,7 +694,7 @@ private func assertSettingsGeometry(
         }
         guard let firstSidebarRowTopY = bestY, bestJump >= 8.0 else {
             throw VerifyError.message(
-                "\(name): could not locate first sidebar row top rim in y=78...106 (max jump=\(String(format: "%.1f", bestJump)))"
+                "\(name): could not locate first sidebar row top rim in y=82...110 (max jump=\(String(format: "%.1f", bestJump)))"
             )
         }
         guard abs(firstSidebarRowTopY - firstCardTopY) <= 3 else {

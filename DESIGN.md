@@ -9,17 +9,17 @@ colors:
   plate-bg-light: "#FFFFFF"
   plate-bg-dark: "#1E222C"
   plate-border-light: "#D8DEE8"
-  plate-border-dark: "#2D3240"
+  plate-border-dark: "#262B37"
   plate-hairline-light: "#E5E9F1"
   plate-hairline-dark: "#282D3A"
   module-bg-light: "#FAFBFD"
   module-bg-dark: "#1B1F28"
   module-border-light: "#DCE1EA"
-  module-border-dark: "#292E3B"
+  module-border-dark: "#242935"
   well-bg-light: "#EDF0F5"
   well-bg-dark: "#12151C"
   well-border-light: "#D5DBE5"
-  well-border-dark: "#252A36"
+  well-border-dark: "#212631"
   ink-primary-light: "#111827"
   ink-primary-dark: "#F4F6FA"
   ink-muted-light: "#526071"
@@ -141,7 +141,7 @@ All text maintains `>= 4.5:1` contrast in both Dark and Light appearances:
 
 - **Seamless Floating Headers:** Neither `ConsoleView` nor `PopoverView` draws a solid boxed topbar strip or horizontal divider line under its header. `ConsoleView` floats its `[badge Snorlax]` brand pill, range keys, device selector, and controls (`Unpriced`, `Sync`, optional `Rebuild`, `Settings`, status pill) directly over the backdrop (`40pt` height centered on `.unifiedCompact` traffic lights at `midY = 20pt`, `leftX = 12pt`).
 - **Live Window Materials:** `ConsoleView` uses `NSVisualEffectView` (`.underWindowBackground`) behind a tinted translucent chassis; `PopoverView` uses `.ultraThinMaterial` and delegates outer window framing directly to `MenuBarExtra(.window)`'s native rounded Liquid Glass shell.
-- **Concentric Content Planes:** `13pt` continuous squircles for plates, modules, and the heatmap card; `9pt` continuous squircles for chart and form input wells; `1pt` outer tonal border + `1pt` inset directional specular rim.
+- **Concentric Content Planes:** `13pt` continuous squircles for plates, modules, and the heatmap card; `9pt` continuous squircles for chart and form input wells. Light Mode uses a `1pt` outer tonal border + `1pt` inset directional specular rim; Dark Mode uses a single `0.75pt` tonal hairline border (omitting the inner `specularRim` overlay on plates, modules, and sidebar to avoid double-ring buildup).
 - **Capsules & Switches:** Buttons, toggle pills (`Unpriced`, `Solo`), overflow menus, segmented pickers, and Patchbay `Filter… ⌘F` all use `Capsule()`.
 - **Badges:** `FieldMeterKeycapBadge` appears strictly inside the topbar brand capsule pill, Settings sidebar rows, and Settings quota source rows. Agent lists in `PopoverView` and `Channels` stay clean and typographic.
 - **Row Rules:** Quiet `1pt` translucent hairlines (`subtleDivider`, `strongDivider`).
@@ -151,7 +151,7 @@ All text maintains `>= 4.5:1` contrast in both Dark and Light appearances:
 
 - **Menu Bar Popover (`PopoverView`):** Fixed `448pt` width, `11pt` padding, `10pt` vertical gap (`<= 760pt`). Floating brand/sync/device capsules → primary readout plate (`Today | 7 Days | 30 Days`, `100pt` linked chart, 4-cell micro-grid) → optional compact `270°` quota dials → full-width `Agents · <Window>` top 4 with 10-segment VU bars → conditional decode-failure line → floating Liquid Glass action capsules (`Console ⌘O`, `Sync`, optional `Rebuild`, `Settings`, `Quit`).
 - **Console Window (`ConsoleView`):** Default `1200 × 820`, min `1080 × 740`, hidden-titlebar window dedicated to telemetry, with a topbar `Settings` (`⌘,`) capsule button.
-- **Settings Window (`SettingsView`):** Standalone `720 × 540` (min `680 × 480`) macOS Liquid Glass settings window using `.unified` toolbar style with a full-height (`10pt` top/left/bottom) floating `196pt` Liquid Glass sidebar enclosing the traffic lights (`9pt` concentric top/left clearance, `19pt` plumb line shared with sidebar pills). Features a clean 4-item navigation list (`General`, `Cloud Sync`, `Quotas`, `Diagnostics` — no redundant title row or trailing LED dot), rail-aligned typographic header (`16pt .semibold`, `46pt` height centered at `midY = 26pt` with inline status readout and `.legacy` scrollbar width reservation when overflowing), `y = 46pt` horizon aligning the first sidebar row with the detail content top, shared left/right rails (`x = 220pt` for pane title, section titles, footers, and cards), conditional top scroll-edge feathering (`10pt`) active only after scrolling, unified Settings typography tokens (`settingsTitle`, `settingsSection`, `settingsRowTitle`, `settingsFootnote`), `fieldMeterPlate()` grouped cards, capsule buttons/segmented pickers/switches, and Snorlax-styled **Light / Dark / Auto** thumbnail previews (`io.github.perfectpan.snorlax.appearance`, resolved to a non-nil `ColorScheme` via `NSApp.effectiveAppearance` KVO and applied per content window rather than `NSApp.appearance`). Leaving `Cloud Sync` / `Quotas` or closing Settings clears transient admin tokens and API keys immediately.
+- **Settings Window (`SettingsView`):** Standalone `720 × 600` (min `680 × 480`; offscreen verifier `720 × 540`) macOS Liquid Glass settings window using `.unified` toolbar style with a full-height (`10pt` top/left/bottom) floating `196pt` Liquid Glass sidebar enclosing the traffic lights (`9pt` concentric top/left clearance, `19pt` plumb line shared with sidebar pills). Features a clean 4-item navigation list (`General`, `Cloud Sync`, `Quotas`, `Diagnostics` — no redundant title row or trailing LED dot), rail-aligned typographic header (`16pt .semibold`, `48pt` height centered at `midY = 26pt` with inline status readout and `.legacy` scrollbar width reservation when overflowing), `y = 48pt` (`96px` @2x) horizon aligning the first sidebar row with the detail content top, shared left/right rails (`x = 220pt` for pane title, section titles, footers, and cards), conditional top scroll-edge feathering (`10pt`) active only after scrolling, unified Settings typography tokens (`settingsTitle`, `settingsSection`, `settingsRowTitle`, `settingsFootnote`), `fieldMeterPlate()` grouped cards, capsule buttons/segmented pickers/switches, and Snorlax-styled **Light / Dark / Auto** thumbnail previews (`io.github.perfectpan.snorlax.appearance`, resolved to a non-nil `ColorScheme` via `NSApp.effectiveAppearance` KVO and applied per content window rather than `NSApp.appearance`). Leaving `Cloud Sync` / `Quotas` or closing Settings clears transient admin tokens and API keys immediately.
 
 ## Do's and Don'ts
 

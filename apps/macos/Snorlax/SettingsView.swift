@@ -120,8 +120,8 @@ final class LoginItemModel: ObservableObject {
 private enum SettingsMetrics {
     static let sidebarWidth: CGFloat = 196
     static let outerPadding: CGFloat = 10
-    static let headerHeight: CGFloat = 46
-    static let sidebarTopClearance: CGFloat = 36
+    static let headerHeight: CGFloat = 48
+    static let sidebarTopClearance: CGFloat = 38
     static let detailHorizontalPadding: CGFloat = 14
     static let detailMaxWidth: CGFloat = 640
     static let rowHorizontalPadding: CGFloat = FieldMeterGrid.settingsRowHorizontalPadding
@@ -244,7 +244,7 @@ struct SettingsView: View {
                 .frame(maxWidth: .infinity)
                 .background(WindowDragHandle())
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 5) {
                 ForEach(SettingsPane.allCases) { pane in
                     sidebarRow(pane)
                 }
@@ -267,15 +267,17 @@ struct SettingsView: View {
                     y: 2
                 )
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .strokeBorder(FieldMeterGradient.specularRim(for: colorScheme), lineWidth: 1)
-                .padding(1)
-                .allowsHitTesting(false)
-        )
+        .overlay {
+            if colorScheme == .light {
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(FieldMeterGradient.specularRim(for: colorScheme), lineWidth: 1)
+                    .padding(1)
+                    .allowsHitTesting(false)
+            }
+        }
         .overlay(
             shape
-                .strokeBorder(FieldMeterColor.plateBorder, lineWidth: 1)
+                .strokeBorder(FieldMeterColor.plateBorder, lineWidth: colorScheme == .dark ? 0.75 : 1)
                 .allowsHitTesting(false)
         )
 
@@ -304,14 +306,14 @@ struct SettingsView: View {
                 Spacer(minLength: 4)
             }
             .padding(.horizontal, 9)
-            .padding(.vertical, 7)
+            .padding(.vertical, 7.5)
             .background {
                 if isSelected {
                     rowShape
                         .fill(FieldMeterGradient.activePill(for: colorScheme))
                         .overlay(
                             rowShape
-                                .strokeBorder(FieldMeterGradient.glassRim(for: colorScheme), lineWidth: 0.75)
+                                .strokeBorder(FieldMeterGradient.glassRim(for: colorScheme), lineWidth: colorScheme == .dark ? 0.5 : 0.75)
                                 .allowsHitTesting(false)
                         )
                         .shadow(
@@ -386,13 +388,13 @@ struct SettingsView: View {
             .padding(.horizontal, SettingsMetrics.detailHorizontalPadding)
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.trailing, headerTrailingInset)
-            .padding(.top, 6)
+            .padding(.top, 4)
             .frame(height: SettingsMetrics.headerHeight)
             .background(WindowDragHandle())
             .zIndex(1)
 
             ScrollView(.vertical, showsIndicators: true) {
-                VStack(alignment: .leading, spacing: 11) {
+                VStack(alignment: .leading, spacing: 15) {
                     switch model.settingsPane {
                     case .general:
                         GeneralSettingsPane(model: model, loginItem: loginItem)
@@ -410,7 +412,7 @@ struct SettingsView: View {
                 .frame(maxWidth: SettingsMetrics.detailMaxWidth, alignment: .leading)
                 .padding(.horizontal, SettingsMetrics.detailHorizontalPadding)
                 .padding(.top, 0)
-                .padding(.bottom, SettingsMetrics.outerPadding)
+                .padding(.bottom, 14)
                 .frame(maxWidth: .infinity, alignment: .center)
                 .background {
                     GeometryReader { geo in

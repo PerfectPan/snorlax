@@ -28,7 +28,7 @@ struct SnorlaxApp: App {
             SettingsView(model: model)
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 720, height: 540)
+        .defaultSize(width: 720, height: 600)
     }
 }
 
